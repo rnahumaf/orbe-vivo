@@ -1,0 +1,41 @@
+{
+  "inicio": "2031-03-14T08:32:15-03:00",
+  "fim": "2031-03-14T09:14:38-03:00",
+  "imagem": "percurso-no-pomar.png",
+  "grade": { "largura": 320, "altura": 200, "origem": "canto superior esquerdo" },
+  "lugares": [
+    {
+      "id": "A",
+      "nome": "Árvore",
+      "x": 63,
+      "y": 88,
+      "observacoes": [
+        { "instante": "2031-03-14T08:34:06-03:00", "ordem": 1, "local": "A", "percepcao": "Três frutos" },
+        { "instante": "2031-03-14T08:48:11-03:00", "ordem": 4, "local": "A", "percepcao": "Dois frutos" },
+        { "instante": "2031-03-14T09:02:07-03:00", "ordem": 7, "local": "A", "percepcao": "Um fruto" }
+      ]
+    },
+    {
+      "id": "B",
+      "nome": "Placa",
+      "x": 257,
+      "y": 88,
+      "observacoes": [
+        { "instante": "2031-03-14T08:38:10-03:00", "ordem": 2, "local": "B", "percepcao": "Vento fraco" },
+        { "instante": "2031-03-14T08:52:44-03:00", "ordem": 5, "local": "B", "percepcao": "Chuva leve" },
+        { "instante": "2031-03-14T09:06:40-03:00", "ordem": 8, "local": "B", "percepcao": "Chuva forte" }
+      ]
+    },
+    {
+      "id": "C",
+      "nome": "Margem",
+      "x": 160,
+      "y": 132,
+      "observacoes": [
+        { "instante": "2031-03-14T08:43:52-03:00", "ordem": 3, "local": "C", "percepcao": "Pedra seca" },
+        { "instante": "2031-03-14T08:57:51-03:00", "ordem": 6, "local": "C", "percepcao": "Pedra molhada" },
+        { "instante": "2031-03-14T09:11:52-03:00", "ordem": 9, "local": "C", "percepcao": "Pedra submersa" }
+      ]
+    }
+  ]
+}
