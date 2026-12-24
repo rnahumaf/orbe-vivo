@@ -15,6 +15,63 @@ export const AVENUE_ORIGIN = 226
 export const NORTH_ROAD_Y = 24
 export const SOUTH_ROAD_Y = 234
 
+// Arquétipos arquitetônicos variados (compartilhados entre geração de mundo, física e atlas PBR)
+export const HOUSE_ARCH = [
+  { name: 'Chalé de duas águas', w: 152, h: 182, r: 15 },
+  { name: 'Casa colonial com varanda', w: 242, h: 192, r: 23 },
+  { name: 'Casa em L com pátio', w: 256, h: 202, r: 24 },
+  { name: 'Casa moderna de platibanda', w: 218, h: 174, r: 21 },
+  { name: 'Sobradinho estreito de vila', w: 148, h: 238, r: 15 },
+  { name: 'Casa de tijolo com garagem', w: 248, h: 192, r: 23 },
+  { name: 'Casarão de frontão', w: 236, h: 228, r: 22 },
+  { name: 'Casa rústica com alpendre', w: 194, h: 184, r: 19 },
+  { name: 'Residência de pedra e madeira', w: 224, h: 194, r: 21 },
+  { name: 'Casa térrea de bairro', w: 162, h: 168, r: 16 },
+  { name: 'Casas geminadas', w: 272, h: 194, r: 25 },
+  { name: 'Casa artesanal do Orbe', w: 166, h: 178, r: 16 },
+]
+export const CRAFTED_HOUSE_VARIANT = 11
+
+export const BUILDING_ARCH = [
+  { name: 'Sobrado histórico de 2 andares', w: 204, h: 250, r: 20 },
+  { name: 'Edifício residencial de 3 andares', w: 282, h: 324, r: 26 },
+  { name: 'Torre residencial de 4 andares', w: 180, h: 398, r: 18 },
+  { name: 'Prédio misto com comércio', w: 268, h: 312, r: 25 },
+  { name: 'Edifício modernista de pilotis', w: 296, h: 318, r: 27 },
+  { name: 'Edifício de tijolinho (4 andares)', w: 238, h: 384, r: 23 },
+  { name: 'Sobrado de esquina escalonado', w: 228, h: 260, r: 21 },
+  { name: 'Bloco residencial em terraços', w: 276, h: 364, r: 26 },
+]
+
+export const SHOP_ARCH = {
+  loja: [
+    { name: 'Mercearia de esquina', w: 204, h: 186, r: 19 },
+    { name: 'Empório e padaria de bairro', w: 228, h: 194, r: 21 },
+  ],
+  farmacia: [
+    { name: 'Farmácia de bairro', w: 204, h: 186, r: 19 },
+    { name: 'Drogaria de esquina', w: 228, h: 198, r: 21 },
+  ],
+}
+
+export function buildingVariant(o) {
+  if (o.type === 'casa') {
+    if (o.crafted) return CRAFTED_HOUSE_VARIANT
+    return o.variant ?? (o.id || 0) % (HOUSE_ARCH.length - 1)
+  }
+  if (o.type === 'predio') return o.variant ?? (o.id || 0) % BUILDING_ARCH.length
+  if (o.type === 'loja' || o.type === 'farmacia') return o.variant ?? (o.id || 0) % 2
+  return 0
+}
+
+export function buildingSpec(o) {
+  const v = buildingVariant(o)
+  if (o.type === 'casa') return HOUSE_ARCH[v] ?? HOUSE_ARCH[0]
+  if (o.type === 'predio') return BUILDING_ARCH[v] ?? BUILDING_ARCH[0]
+  if (o.type === 'loja' || o.type === 'farmacia') return SHOP_ARCH[o.type][v] ?? SHOP_ARCH[o.type][0]
+  return null
+}
+
 // Distância horizontal até a avenida norte-sul mais próxima
 export function distToAvenue(x) {
   const k = Math.round((x - AVENUE_ORIGIN) / BLOCK_W)

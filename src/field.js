@@ -53,6 +53,13 @@ export function uncover(s, point) {
 export function fertile(s, site) {
   return site && s.soil[cell(site.x, site.y)] === 'terra' && s.items.every((o) => dist(o, site) >= 10)
 }
+export function irrigated(s, point, flooded) {
+  if (!flooded?.size) return false
+  const [cx, cy] = cell(point.x, point.y).split(',').map(Number)
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) if (flooded.has(cx + dx + ',' + (cy + dy))) return true
+  return false
+}
 export function plantingSites(s) {
   return bearings.filter((key) => fertile(s, workSite(s, key, 9)))
 }

@@ -208,6 +208,27 @@ footer strong.vital::after {
   border-color: rgba(232, 134, 86, 0.45);
   --bar: #e4715a;
 }
+#joy {
+  --bar: #f0c96e;
+  color: #f9ecc4;
+}
+#feed-orbe:hover:enabled {
+  border-color: rgba(238, 178, 92, 0.5);
+  background: rgba(68, 52, 26, 0.86);
+}
+#pet-orbe:hover:enabled {
+  border-color: rgba(240, 152, 168, 0.52);
+  background: rgba(68, 34, 44, 0.86);
+}
+#tickle-orbe:hover:enabled {
+  border-color: rgba(132, 232, 186, 0.55);
+  background: rgba(26, 62, 52, 0.9);
+}
+button.care-pop {
+  transform: scale(0.95);
+  border-color: rgba(246, 212, 136, 0.65);
+  box-shadow: 0 0 12px rgba(242, 194, 110, 0.35);
+}
 #status {
   color: var(--copper);
   margin-left: auto;
@@ -502,6 +523,32 @@ aside {
 .entry.refletir small,
 .entry.planejar small {
   color: #f0b177;
+}
+.entry.carinho {
+  background: rgba(188, 92, 122, 0.11);
+  border-left-color: #ec8ea8;
+}
+.entry.carinho small {
+  color: #f4acc0;
+  font-weight: 600;
+}
+.entry.cocegas,
+.entry.brincadeira {
+  background: rgba(62, 168, 132, 0.11);
+  border-left-color: #6ce0b8;
+}
+.entry.cocegas small,
+.entry.brincadeira small {
+  color: #8cf0ce;
+  font-weight: 600;
+}
+.entry.alimento {
+  background: rgba(196, 138, 54, 0.11);
+  border-left-color: #ebb663;
+}
+.entry.alimento small {
+  color: #f4cb86;
+  font-weight: 600;
 }
 .empty:not([hidden]) {
   display: block;

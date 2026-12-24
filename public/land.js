@@ -78,7 +78,8 @@ export const portable = (o) =>
 export const builds = (o) =>
   portable(o) ? (o.traits ? o.traits.build : { pedra: 'mureta', tronco: 'abrigo' }[o.type]) : undefined
 export const radius = (o) =>
-  ['farmacia', 'loja', 'casa', 'predio'].includes(o.type)
+  o.radius ??
+  (['farmacia', 'loja', 'casa', 'predio'].includes(o.type)
     ? 17
     : o.type === 'fonte'
       ? 11
@@ -92,7 +93,7 @@ export const radius = (o) =>
               ? ([4, 5, 6][o.stage] ?? 6)
               : solid(o)
                 ? 6
-                : 3
+                : 3)
 export function blocked(world, p) {
   if (!world.tiles[tile(p.x, p.y)]) return 'limite'
   if (ground(p.x, p.y, world.seed, world.level) === 'rio') return 'água profunda'

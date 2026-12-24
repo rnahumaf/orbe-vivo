@@ -1,6 +1,6 @@
 import { cell, clamp, ground, noise, stream, tile, TILE } from '../public/land.js'
 import { shade, sky } from '../public/environment.js'
-import { indexAt, moisture, side, spacing, texture, threshold } from '../public/soil.js'
+import { canalFlow, indexAt, moisture, side, spacing, texture, threshold } from '../public/soil.js'
 
 // A topografia é fixa. Só a água e o desgaste precisam ser salvos.
 const basins = new WeakMap()
@@ -116,6 +116,48 @@ function canopies(items) {
   return shadeByCell
 }
 
+function canalReach(flooded) {
+  if (!flooded.size) return null
+  const reach = new Map()
+  for (const key of flooded) {
+    const [cx, cy] = key.split(',').map(Number)
+    for (let dy = -2; dy <= 2; dy++)
+      for (let dx = -2; dx <= 2; dx++) {
+        const d = Math.hypot(dx, dy)
+        if (d > 2.3) continue
+        const nk = cx + dx + ',' + (cy + dy)
+        const strength = clamp(1 - d / 2.5, 0, 1)
+        reach.set(nk, Math.max(reach.get(nk) ?? 0, strength))
+      }
+  }
+  return reach
+}
+
+export function syncCanalMoisture(s) {
+  const flooded = canalFlow(s)
+  if (!flooded.size) return flooded
+  prepareGround(s)
+  for (const key of flooded) {
+    const [cx, cy] = key.split(',').map(Number)
+    const x = cx * spacing + 4,
+      y = cy * spacing + 4
+    const reg = s.moisture[tile(x, y)]
+    if (reg) reg[indexAt(x, y)] = 10000
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue
+        const nx = (cx + dx) * spacing + 4,
+          ny = (cy + dy) * spacing + 4
+        const nreg = s.moisture[tile(nx, ny)]
+        if (nreg) {
+          const ni = indexAt(nx, ny)
+          nreg[ni] = Math.max(nreg[ni], 6200)
+        }
+      }
+  }
+  return flooded
+}
+
 export function updateGround(s) {
   const elapsed = s.t - s.waterAt
   if (elapsed <= 0 || (elapsed < horizon && s.t < s.climateAt)) return
@@ -126,6 +168,8 @@ export function updateGround(s) {
   const horizonRate = air.rain ? 0.012 : 0.0015 + 0.003 * air.sun
   s.rainIndex += (Number(air.rain) - s.rainIndex) * -Math.expm1(-elapsed * horizonRate)
   const crowns = canopies(s.items)
+  const flooded = canalFlow(s)
+  const irrigated = canalReach(flooded)
   const inflow = new Map()
   // Com o solo saturado, parte da chuva escoa para a vizinha mais baixa.
   // O fluxo é calculado antes da absorção para não depender da ordem das regiões.
@@ -149,16 +193,20 @@ export function updateGround(s) {
       const rain = air.rain && !sheltered(air, c)
       const flow = inflow.get(c) ?? 0
       const shore = clamp(1 - (bank - s.level) / 14, 0, 1)
+      const canalSeep = irrigated?.get(key) ?? 0
       const soak =
         (rain ? absorption[soil] * (1 - 0.36 * cover) * (1 - 0.22 * slope) : 0) +
         0.003 * flow +
-        shore * shore * 0.009
+        shore * shore * 0.009 +
+        canalSeep * canalSeep * 0.011
       const loss =
         drainage[soil] * (1 + 0.22 * slope) +
         (air.rain ? 0.00016 : 0.00042 + daylight * (s.weather === 'Nublado' ? 0.00155 : 0.0035))
       const target = (soak + loss * (0.07 + soil * 0.04)) / (soak + loss)
       const wet =
-        bank < s.level ? 1 : target + (water[i] / 10000 - target) * Math.exp(-(soak + loss) * elapsed)
+        bank < s.level || flooded.has(key)
+          ? 1
+          : target + (water[i] / 10000 - target) * Math.exp(-(soak + loss) * elapsed)
       water[i] = Math.round(wet * 10000)
       const old = s.wear[key] ?? 0
       if (s.soil[key] || (!old && !flow)) continue

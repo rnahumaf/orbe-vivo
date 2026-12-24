@@ -125,6 +125,7 @@ uniform sampler2D u_turf;
 uniform sampler2D u_gravel;
 uniform sampler2D u_asphalt;
 uniform sampler2D u_fieldB; // R: grassSpecies, G: grassStage, B: roofShade, A: knownLevel/32
+uniform sampler2D u_fieldC; // R: flooded canal water, G: dry canal trench
 
 uniform float u_time;
 uniform int u_seedInt;
@@ -305,6 +306,7 @@ void main() {
   float moist = fA.g;
   float bareWear = fA.b;
   float pathSand = fA.a;
+  vec2 canalSample = texture(u_fieldC, clamp(fuv, 0.001, 0.999)).rg * inField;
   float grassSp = fB.r * 2.0;
   float grassStage = fB.g * 2.0;
   float roofShade = fBExact.b;
@@ -337,7 +339,12 @@ void main() {
   float distToRiver = abs(w.y - ry);
   bool urbanEmbankment = abs(w.x - 226.0) < 130.0;
   float bankJitter = (fbm3(w * 0.14 + vec2(u_seedMod5 * 3.7)) - 0.5) * (urbanEmbankment ? 0.85 : 3.2);
-  float waterDepth = level - distToRiver + bankJitter * 0.65;
+  float riverDepth = level - distToRiver + bankJitter * 0.65;
+  float canalDepth = (canalSample.r - 0.24) * 9.5 + bankJitter * 0.35;
+  float waterDepth = max(riverDepth, canalDepth);
+  if (canalSample.g > 0.14 && waterDepth <= 0.0) {
+    bareWear = max(bareWear, smoothstep(0.14, 0.52, canalSample.g) * 0.96);
+  }
 
   // Ponte urbana de pedra e asfalto/madeira em x = 226
   float bridgeX = abs(w.x - 226.0);
@@ -576,8 +583,8 @@ void main() {
     // Deslocamento físico da grama sob o corpo rolante do Orbe!
     vec2 toBody = w - u_bodyPos.xy;
     float dBody = length(toBody);
-    float pressZone = (1.0 - smoothstep(2.2, 13.5, dBody)) * (1.0 - smoothstep(0.0, 9.0, u_bodyPos.z));
-    vec2 bodyPush = dBody > 0.01 ? (toBody / dBody) * pressZone * 2.0 : vec2(0.0);
+    float pressZone = (1.0 - smoothstep(1.0, 5.8, dBody)) * (1.0 - smoothstep(0.0, 7.0, u_bodyPos.z));
+    vec2 bodyPush = dBody > 0.01 ? (toBody / dBody) * pressZone * 1.15 : vec2(0.0);
 
     vec2 grassP = w - bodyPush;
 
@@ -645,19 +652,17 @@ void main() {
     rough = mix(0.90, mix(0.82, 0.16, wetBank), bankT);
     specBoost = mix(0.02, mix(0.04, 0.30, wetBank), bankT);
 
-    // Quintais e pátios pavimentados dentro dos quarteirões urbanos (calçadinhas e jardins privados)
+    // Quintais e pátios orgânicos dentro dos quarteirões urbanos (sem malha repetitiva!)
     if (isUrbanLot) {
-      float lotX = fract((w.x - 18.0) / 38.0);
-      float lotY = fract((w.y - 18.0) / 36.0);
-      bool patio = (lotX > 0.12 && lotX < 0.88 && lotY > 0.18 && lotY < 0.78);
-      if (patio) {
-        vec2 puv = fract(w * 0.58);
+      float yardNoise = fbm3(w * 0.045 + vec2(u_seedMod5 * 4.1, 13.7));
+      float patioMask = smoothstep(0.46, 0.64, yardNoise);
+      if (patioMask > 0.02) {
+        vec2 puv = fract(w * 0.52);
         float pseam = smoothstep(0.0, 0.1, puv.x) * smoothstep(1.0, 0.9, puv.x) * smoothstep(0.0, 0.1, puv.y) * smoothstep(1.0, 0.9, puv.y);
-        float pvar = hash12(floor(w * 0.58) + 3.1);
-        vec3 courtyard = mix(vec3(0.19, 0.185, 0.172), vec3(0.25, 0.242, 0.224), pvar) * (0.78 + 0.22 * pseam);
-        float edgeBlend = smoothstep(0.12, 0.18, lotX) * smoothstep(0.88, 0.82, lotX) * smoothstep(0.18, 0.24, lotY) * smoothstep(0.78, 0.72, lotY);
-        albedo = mix(albedo, courtyard * mix(1.0, 0.58, u_rain * 0.7), edgeBlend * 0.78);
-        rough = mix(rough, mix(0.84, 0.22, u_rain * 0.7), edgeBlend * 0.78);
+        float pvar = hash12(floor(w * 0.52) + 3.1);
+        vec3 courtyard = mix(vec3(0.18, 0.175, 0.162), vec3(0.24, 0.232, 0.214), pvar) * (0.78 + 0.22 * pseam);
+        albedo = mix(albedo, courtyard * mix(1.0, 0.58, u_rain * 0.7), patioMask * 0.72);
+        rough = mix(rough, mix(0.84, 0.22, u_rain * 0.7), patioMask * 0.72);
       }
     }
     float wearNoise = fbm3(w * 0.19 + 7.1);
@@ -672,7 +677,7 @@ void main() {
 
       float mudWet = smoothstep(0.34, 0.78, moist + u_rain * 0.22);
       float puddle = smoothstep(0.54, 0.82, moist + u_rain * 0.25 - clod * 0.22);
-      soilCol *= mix(1.0, 0.36, mudWet) * mineral;
+      soilCol *= mix(1.0, 0.36, mudWet) * mineral * (1.0 - smoothstep(0.18, 0.62, canalSample.g) * 0.38);
       vec3 soilN = normalize(vec3((clod - clodDx) * 1.8, (clod - clodDy) * 1.8, 1.0));
       float pRip = puddle > 0.05 ? rainRipples(w * 1.3, u_time) * 0.38 : 0.0;
       soilN = normalize(mix(soilN, vec3(pRip, pRip * 0.8, 1.0), puddle * 0.88));
@@ -722,13 +727,13 @@ void main() {
   }
 
   // Cáustica e bioluminescência do Orbe no chão
-  vec2 bodyShadowOff = u_sunDir.xy / max(0.35, u_sunDir.z) * (u_bodyPos.z * 0.65 + 1.5);
+  vec2 bodyShadowOff = u_sunDir.xy / max(0.35, u_sunDir.z) * (u_bodyPos.z * 0.55 + 0.8);
   float dOrbeGround = length(w - (u_bodyPos.xy - bodyShadowOff));
-  float orbeCaustic = exp(-pow(dOrbeGround / 4.2, 2.0)) * sunVis * u_sunAmt * 0.18 * (1.0 - waterMask);
+  float orbeCaustic = exp(-pow(dOrbeGround / 2.2, 2.0)) * sunVis * u_sunAmt * 0.18 * (1.0 - waterMask);
   color += vec3(0.55, 0.88, 0.58) * orbeCaustic;
   if (u_bodyGlow > 0.01) {
     float dGlow = length(w - u_bodyPos.xy);
-    float att = exp(-dGlow * dGlow / (28.0 * 28.0));
+    float att = exp(-dGlow * dGlow / (17.0 * 17.0));
     color += (waterMask > 0.5 ? vec3(0.3, 0.55, 0.48) : albedo * 2.0 + vec3(0.035)) * vec3(0.50, 0.92, 0.72) * att * u_bodyGlow * 0.88;
   }
 
@@ -1078,6 +1083,9 @@ uniform float u_wet;
 uniform float u_energy;
 uniform float u_pulse;
 uniform float u_blink;
+uniform float u_happy;
+uniform float u_bliss;
+uniform float u_wiggle;
 uniform vec2 u_gaze;
 uniform mat3 u_rotMat;
 uniform vec3 u_sunDir;
@@ -1112,13 +1120,15 @@ vec3 cornea(vec2 e, float aa, vec3 sky, vec3 light, vec3 H) {
 
 vec3 expression(vec3 lit, vec2 face, vec3 shell, vec3 sky, vec3 light, vec3 H, float px) {
   float closed = max(u_blink, u_sleep);
+  float happyEye = clamp(u_bliss * 0.95 + u_wiggle * 0.65, 0.0, 1.0) * (1.0 - u_sleep) * (1.0 - u_ill);
   float opening = 1.0 - closed;
   for (float side = -1.0; side <= 1.0; side += 2.0) {
     vec2 eye = vec2(side * 0.38, -0.078);
     vec2 radii = 0.17 * vec2(1.0 - side * u_gaze.x * 0.15, 1.16);
     vec2 e = (face - eye) / radii;
     float aa = clamp(px / radii.x * 0.6, 0.02, 0.42);
-    float lid = abs(e.y - 0.11 * (e.x * e.x - 0.35) * closed);
+    float arch = mix(0.11, 0.42, happyEye);
+    float lid = abs(e.y - arch * (e.x * e.x - 0.38) * closed);
     // As pálpebras cobrem a íris sem comprimir o globo ocular.
     float cut = length(vec2(e.x, lid / max(0.012, opening)));
     float mask = (1.0 - smoothstep(0.95 - aa, 0.95 + aa, cut)) * smoothstep(0.0, 0.1, opening);
@@ -1129,11 +1139,14 @@ vec3 expression(vec3 lit, vec2 face, vec3 shell, vec3 sky, vec3 light, vec3 H, f
     if (mask > 0.0) lit = mix(lit, cornea(e, aa, sky, light, H), mask);
     float seam = 1.0 - smoothstep(0.044, 0.14 + aa, lid);
     lit = mix(lit, vec3(0.005, 0.012, 0.009), closed * seam * (1.0 - smoothstep(0.68, 1.01, abs(e.x))));
+    float blush = falloff((face - vec2(side * 0.47, 0.11)) / vec2(0.20, 0.12));
+    lit = mix(lit, lit + vec3(0.32, 0.10, 0.09) * (light * 0.45 + sky * 0.4 + 0.18), blush * u_happy * (1.0 - u_ill) * (1.0 - u_sleep) * 0.62);
   }
   vec2 mouth = face - vec2(0.0, 0.21);
-  float curve = (0.021 - 0.05 * u_ill) * (1.0 - smoothstep(0.0, 0.136, abs(mouth.x)));
+  float width = mix(0.136, 0.195, clamp(u_happy * 0.7 + u_wiggle * 0.5, 0.0, 1.0) * (1.0 - u_ill));
+  float curve = (0.021 + 0.052 * u_happy + 0.028 * u_wiggle - 0.05 * u_ill) * (1.0 - smoothstep(0.0, width, abs(mouth.x)));
   float line = 1.0 - smoothstep(0.009, 0.022 + px * 0.55, abs(mouth.y - curve));
-  return mix(lit, vec3(0.006, 0.017, 0.010), line * 0.88 * (1.0 - smoothstep(0.066, 0.138, abs(mouth.x))));
+  return mix(lit, vec3(0.006, 0.017, 0.010), line * 0.88 * (1.0 - smoothstep(width * 0.48, width, abs(mouth.x))));
 }
 
 // Misture as três projeções pelo ângulo da superfície para que as manchas
@@ -1183,6 +1196,11 @@ vec3 moss(vec2 q, float px, float down, vec3 light) {
   float scatter = falloff((q - vec2(-0.02, 0.18)) * 1.46);
   float glow = (0.73 + 0.27 * u_energy) * u_pulse;
   lit += core * glow * (scatter * (0.009 + 0.105 * u_nightAmt) + 0.035 * rim);
+  float careGlow = clamp(u_bliss * 0.75 + u_wiggle * 0.65, 0.0, 1.0);
+  if (careGlow > 0.01) {
+    vec3 warmTint = mix(vec3(0.55, 0.96, 0.72), vec3(1.0, 0.72, 0.58), u_bliss);
+    lit += warmTint * (0.08 * rim + 0.045 * scatter) * careGlow;
+  }
 
   float wet = max(u_wet, u_rain * 0.74);
   float source = clamp(dot(N, H), 0.0, 1.0);
@@ -1197,22 +1215,23 @@ vec3 moss(vec2 q, float px, float down, vec3 light) {
 
 void main() {
   float clear = (1.0 - u_cloudShade * 0.78) * (1.0 - u_rain * 0.62);
-  vec2 rad = vec2(8.85, 8.25) * u_squash;
+  // Raio compacto (~5,3 px de diâmetro vs portas simples de ~9,0 px e duplas de ~11–14 px)
+  vec2 rad = vec2(2.65, 2.48) * u_squash;
   // A base fica ancorada ao chão quando o tórax se expande ou o corpo cede.
-  vec2 center = vec2(0.0, mix(7.25 - rad.y, -0.7, smoothstep(0.0, 3.0, u_height)) - u_height);
+  vec2 center = vec2(0.0, mix(2.20 - rad.y, -0.25, smoothstep(0.0, 2.0, u_height)) - u_height);
   vec2 q = (v_local - center) / rad;
-  float down = 1.0 - smoothstep(0.0, 4.0, u_height);
+  float down = 1.0 - smoothstep(0.0, 3.0, u_height);
   q.y += smoothstep(0.58, 1.0, q.y) * 0.055 * down;
   float px = max(0.001, length(fwidth(q)) * 0.66);
-  vec2 floorP = v_local - vec2(0.0, 6.45);
-  vec2 proj = u_sunDir.xy / max(0.42, u_sunDir.z) * vec2(0.90, 0.65) * (6.1 + u_height);
-  vec2 projected = (floorP + proj) / (vec2(9.8, 4.5) + u_height * 0.23);
-  float contact = falloff(floorP / vec2(6.1 * u_squash.x, 1.75)) * down;
+  vec2 floorP = v_local - vec2(0.0, 2.05);
+  vec2 proj = u_sunDir.xy / max(0.42, u_sunDir.z) * vec2(0.90, 0.65) * (2.1 + u_height);
+  vec2 projected = (floorP + proj) / (vec2(3.15, 1.50) + u_height * 0.20);
+  float contact = falloff(floorP / vec2(1.95 * u_squash.x, 0.64)) * down;
   float shadow = (1.0 - smoothstep(0.32, 1.32 + u_height * 0.06, length(projected))) * clear;
   float shadeA = contact * 0.90 + shadow * mix(0.59, 0.18, u_nightAmt) * (1.0 - u_height * 0.045);
   vec4 result = vec4(0.003, 0.007, 0.006, min(0.93, shadeA));
   if (u_held > 0.0) {
-    float ringD = (length(v_local - center) - 11.2 - sin(u_time * 5.0) * 0.8) / 2.2;
+    float ringD = (length(v_local - center) - 3.85 - sin(u_time * 5.0) * 0.35) / 0.95;
     float ring = exp(-ringD * ringD);
     result.rgb = mix(result.rgb, vec3(0.34, 0.83, 0.69), 0.58 * ring);
     result.a = max(result.a, ring * 0.42);

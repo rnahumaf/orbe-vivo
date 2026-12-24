@@ -45,7 +45,7 @@ export function exposure(sky, p) {
 
 export function surfaceHeat(sky, x, y, kind, water = 0) {
   const light = sky.sun * (1 - 0.88 * shade(sky, x, y))
-  if (kind === 'rio') return 17 + 3 * sky.sun
+  if (kind === 'rio' || kind === 'canal') return 17 + 3 * sky.sun
   const gain = { grama: 10, barro: 6, areia: 19, terra: 16, trilha: 14, caminho: 14, ponte: 12 }[kind] ?? 10
   return (
     17 +

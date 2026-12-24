@@ -314,18 +314,18 @@ function drawObject(b, o, x, y) {
 function sprite(b, x, y, p, phase, animated = false) {
   const moving = phase > 0,
     hold = p.held
-  const h = hold ? 11 : p.sleepUntil ? 5 : moving && !animated ? 7 + Math.round(Math.sin(phase) * 0.7) : 7
-  const r = hold ? 7 : 16 - h
-  const up = hold ? 8 : p.height || 0
-  b.blob(x, y + 6, 9, 2, 2)
+  const h = hold ? 5 : p.sleepUntil ? 3 : moving && !animated ? 4 + Math.round(Math.sin(phase) * 0.4) : 4
+  const r = hold ? 3 : 8 - h
+  const up = hold ? 6 : p.height || 0
+  b.blob(x, y + 3, 5, 1, 2)
   y -= up
   b.blob(x, y, r + 1, h + 1, 0)
   b.blob(x, y, r, h, 2)
   b.blob(x, y - 1, r, h - 1, 4)
-  b.blob(x, y - 2, r - 1, h - 2, p.ill ? 25 : 13)
-  for (const k of [-4, 3]) b.rect(x + k, y - 2, 2, p.sleepUntil || p.end ? 1 : 3, 0)
-  b.rect(x - 1, y + 2, 2, 1, 0)
-  if (moving) b.dot(x + Math.cos(phase) * 6, y + Math.sin(phase) * 5, 3)
+  b.blob(x, y - 2, Math.max(1, r - 1), Math.max(1, h - 2), p.ill ? 25 : 13)
+  for (const k of [-2, 1]) b.rect(x + k, y - 1, 1, p.sleepUntil || p.end ? 1 : 2, 0)
+  b.rect(x - 1, y + 1, 2, 1, 0)
+  if (moving) b.dot(x + Math.cos(phase) * 3, y + Math.sin(phase) * 2.5, 3)
 }
 export function renderBody(p, phase) {
   const b = brush(32, 40)
@@ -366,7 +366,17 @@ export function foreground(items, p) {
 }
 
 export const sensory = (mode) => ['sensor', 'terreno', 'objetos', 'termica'].includes(mode)
-const floorColors = { grama: 3, terra: 27, barro: 28, rio: 30, areia: 6, trilha: 7, caminho: 29, ponte: 8 }
+const floorColors = {
+  grama: 3,
+  terra: 27,
+  barro: 28,
+  rio: 30,
+  canal: 31,
+  areia: 6,
+  trilha: 7,
+  caminho: 29,
+  ponte: 8,
+}
 const thermalColor = (value) => 30 + clamp(Math.floor((value - 16) / 4), 0, 5)
 export function shadowMap(scene, width, height, left, top, step) {
   const air = sky(scene)
@@ -439,6 +449,8 @@ export function render(scene, mode, w, h, center = scene.body, phase = 0, withBo
         const edge = level - Math.abs(y - stream(x, seed))
         k = edge < 1 ? 12 : edge < 3 ? 11 : v < 0.028 ? 11 : 10
         if (noise(Math.floor(x / 5), y, seed + 3) < 0.019 && x % 5 !== 0) k = 12
+      } else if (t === 'canal') {
+        k = v < 0.14 ? 12 : v < 0.42 ? 11 : 10
       } else if (t === 'ponte' || (bridge(x) && Math.abs(y - stream(x, seed)) <= level + 4)) {
         const u = Math.abs(x - 226)
         k = u >= 9 ? 9 : u >= 7 ? 7 : y % 3 === 0 ? 8 : v < 0.54 ? 7 : 6

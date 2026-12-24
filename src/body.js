@@ -17,12 +17,13 @@ import {
 } from '../public/land.js'
 import { exposure, regulate, sky, terrain } from '../public/environment.js'
 import { appearance, fruit } from '../public/nature.js'
-import { tread } from './hydrology.js'
+import { syncCanalMoisture, tread } from './hydrology.js'
 import { moisture } from '../public/soil.js'
 import { moveAnimals } from './fauna.js'
 import { exert, watchMovement } from './organism.js'
 import { ecology, expand, landmark, look, nearObjects, object } from './world.js'
 import { MANUAL } from './mind.js'
+import { CRAFTED_HOUSE_VARIANT } from '../public/city.js'
 import { resistance, turnAside } from './contact.js'
 import { fertile, price, scent, smellChange, uncover, viableSeed, workSite } from './field.js'
 import { bearings, direction, nextPassage, passage } from './navigation.js'
@@ -250,6 +251,29 @@ function finishDigging(s, emit) {
   interrupt(s, emit, result)
 }
 
+function finishCanal(s, emit) {
+  const point =
+    workSite(s, s.plan.direction, 9) ||
+    workSite(s, s.plan.direction, 6) ||
+    workSite(s, s.plan.direction, 3)
+  let result = 'O solo resistiu à escavação do canal'
+  if (point && changeSoil(s, point, 'canal', emit)) {
+    const flooded = syncCanalMoisture(s)
+    const key = cell(point.x, point.y)
+    if (flooded.has(key)) {
+      s.joy = clamp((s.joy ?? 0.28) + 0.14, 0, 1)
+      s.learned.affect = clamp(s.learned.affect + 0.28, -1, 1)
+      result = 'Canal escavado e preenchido com água desviada do rio'
+    } else {
+      result = 'Vala de canal escavada; conecte ao rio para desviar a água'
+    }
+  }
+  refresh(s)
+  remember(s, result)
+  note(s, emit, result)
+  interrupt(s, emit, result)
+}
+
 function handleObject(s, d, emit) {
   const p = s.body,
     item = target(s, d)
@@ -272,25 +296,79 @@ function handleObject(s, d, emit) {
     return 'Plantei uma semente de ' + fruit[bag.species].name.toLowerCase() + '.'
   }
   if (d.ato === 'construir') {
-    const kind = bag && builds(bag)
+    const requested = d.obra
+    const kind = requested || (bag && builds(bag))
     if (!kind) return 'Sem material de construção nessa posição da bolsa'
+    if (kind === 'casa') {
+      const buildable = p.items
+        .map((item, idx) => ({ item, idx }))
+        .filter(({ item }) => Boolean(builds(item)))
+      if (buildable.length < 2)
+        return 'Preciso de dois materiais de construção na bolsa para erguer uma casa.'
+      const firstEntry = buildable.find((e) => e.idx === index) ?? buildable[0]
+      const secondEntry = buildable.find((e) => e.idx !== firstEntry.idx)
+      const point = workSite(s, d.direcao, 24)
+      if (!point || s.items.some((o) => dist(o, point) < radius(o) + 17))
+        return 'Sem espaço livre para construir uma casa'
+      const built = object(s, 'casa', point.x, point.y)
+      built.crafted = true
+      built.variant = CRAFTED_HOUSE_VARIANT
+      built.scale = 1
+      built.radius = 16
+      built.source = firstEntry.item.id
+      built.traits = {
+        form: 'casa artesanal',
+        material: firstEntry.item.traits?.material || 'madeira e pedra',
+        strength: Math.max(firstEntry.item.traits?.strength ?? 65, secondEntry.item.traits?.strength ?? 65),
+        portable: false,
+      }
+      s.roofs.push(position(built))
+      for (const removeIdx of [firstEntry.idx, secondEntry.idx].sort((a, b) => b - a))
+        p.items.splice(removeIdx, 1)
+      p.energy = Math.max(0, p.energy - 1.1)
+      s.joy = clamp((s.joy ?? 0.28) + 0.22, 0, 1)
+      s.learned.affect = clamp(s.learned.affect + 0.35, -1, 1)
+      emit('construcao', {
+        turno: s.turn,
+        insumo: firstEntry.item.id,
+        extra: secondEntry.item.id,
+        objeto: built,
+      })
+      return 'Casa artesanal construída'
+    }
+    const buildEntry =
+      bag && builds(bag)
+        ? { item: bag, idx: index }
+        : (() => {
+            const idx = p.items.findIndex((item) => builds(item) === kind || (requested && builds(item)))
+            return idx >= 0 ? { item: p.items[idx], idx } : null
+          })()
+    if (!buildEntry) return 'Sem material de construção nessa posição da bolsa'
     const point = workSite(s, d.direcao, 15)
     if (!point || s.items.some((o) => dist(o, point) < radius(o) + 6)) return 'Sem espaço para construir'
     const built = object(s, kind, point.x, point.y)
-    built.source = bag.id
-    built.traits = { material: bag.traits?.material, strength: bag.traits?.strength, portable: false }
+    built.crafted = true
+    built.source = buildEntry.item.id
+    built.traits = {
+      material: buildEntry.item.traits?.material,
+      strength: buildEntry.item.traits?.strength,
+      portable: false,
+    }
     if (kind === 'abrigo') s.roofs.push(position(built))
-    p.items.splice(index, 1)
+    p.items.splice(buildEntry.idx, 1)
     p.energy = Math.max(0, p.energy - 0.65)
-    emit('construcao', { turno: s.turn, insumo: bag.id, objeto: built })
+    s.joy = clamp((s.joy ?? 0.28) + 0.08, 0, 1)
+    emit('construcao', { turno: s.turn, insumo: buildEntry.item.id, objeto: built })
     return kind === 'abrigo' ? 'Abrigo construído' : 'Mureta construída'
   }
   if (d.ato === 'soltar') {
     if (!bag) return 'Bolsa vazia'
-    const loc = { x: p.x + 14, y: p.y }
+    const v = d.direcao ? direction(d.direcao) : { x: 1, y: 0 }
+    const loc = position({ x: p.x + v.x * 14, y: p.y + v.y * 14 })
     if (blocked(s, loc)) return 'Sem espaço para soltar'
-    s.items.push({ ...p.items.splice(index, 1)[0], ...loc })
-    return 'Objeto retirado da bolsa'
+    s.items.push({ ...p.items.splice(index, 1)[0], ...loc, placed: true })
+    s.joy = clamp((s.joy ?? 0.28) + 0.04, 0, 1)
+    return d.direcao ? 'Objeto posicionado em ' + d.direcao : 'Objeto retirado da bolsa'
   }
   if (d.ato === 'comer' || d.ato === 'tratar') {
     const usable = (o) => (d.ato === 'comer' ? o?.type === 'fruto' : ['erva', 'remedio'].includes(o?.type))
@@ -307,11 +385,15 @@ function handleObject(s, d, emit) {
         p.ill = true
       } else p.health = Math.min(100, p.health + 3)
       s.learned.sweet = clamp(s.learned.sweet + (o.rot ? -0.6 : 0.3), -1, 1)
-      s.learned.affect = o.rot ? -0.8 : 0.65
+      s.learned.affect = o.rot ? -0.8 : clamp(0.65 + (o.gifted ? 0.25 : 0), -1, 1)
+      if (!o.rot) s.joy = clamp((s.joy ?? 0.28) + (o.gifted ? 0.22 : 0.06), 0, 1)
       s.concepts[appearance(o, description[o.type])] = 'Possível alimento'
       return o.rot
         ? 'Sabor azedo e desconforto'
-        : 'Sabor doce. Ganho de reserva de ' + round(p.reserve - before) + ' pontos.'
+        : (o.gifted ? 'Sabor doce do presente da pessoa. ' : 'Sabor doce. ') +
+            'Ganho de reserva de ' +
+            round(p.reserve - before) +
+            ' pontos.'
     }
     p.ill = false
     p.health = clamp(p.health + (o.type === 'erva' ? 6 : 12), 0, 100)
@@ -359,6 +441,29 @@ export function act(s, d, emit, recall, consulta) {
   if (d.ato === 'cavar') {
     s.plan = { kind: 'escavação', direction: d.direcao, until: s.t + 6 }
     note(s, emit, 'Início da escavação')
+    return
+  }
+  if (d.ato === 'canal') {
+    s.plan = { kind: 'canal', direction: d.direcao, until: s.t + 5 }
+    note(s, emit, 'Início da escavação de canal')
+    return
+  }
+  if (d.ato === 'brincar') {
+    const gesture = d.gesto || 'pirueta'
+    const text =
+      {
+        pirueta: 'Pirueta alegre para divertir a pessoa',
+        salto_alegre: 'Pulinhos animados para celebrar',
+        desafio: 'Gesto brincalhão convidando a pessoa para um jogo',
+      }[gesture] ?? 'Gesto brincalhão para divertir a pessoa'
+    s.care = { kind: 'brincar', gesture, at: s.t, until: s.t + 3.8 }
+    s.joy = clamp((s.joy ?? 0.28) + 0.14, 0, 1)
+    s.learned.affect = clamp(s.learned.affect + 0.22, -1, 1)
+    s.lastTouch = text
+    remember(s, text)
+    note(s, emit, text)
+    emit('brincadeira', { turno: s.turn, gesto: gesture, texto: text })
+    s.plan = { kind: 'brincadeira', gesture, start: s.t, until: s.t + 3.5, weather: s.weather }
     return
   }
   const o = target(s, d)
@@ -480,7 +585,7 @@ export function advance(s, dt, emit) {
   const p = s.body
   if (!p.held && !p.sleepUntil) checkArrival(s, emit)
   const before = s.distance
-  const working = s.plan?.kind === 'escavação' || s.plan?.paving
+  const working = s.plan?.kind === 'escavação' || s.plan?.kind === 'canal' || s.plan?.paving
   step(s, dt, emit, working)
   exert(s, dt, s.distance - before, working)
   watchMovement(s)
@@ -510,6 +615,8 @@ function step(s, dt, emit, working) {
   s.lastLight = light
   s.learned.affect *= Math.exp(-dt / 160)
   s.learned.alarm *= Math.exp(-dt / 32)
+  if (s.joy != null) s.joy = clamp(0.28 + (s.joy - 0.28) * Math.exp(-dt / 420), 0, 1)
+  if (s.care && s.t > s.care.until) s.care = null
   p.reserve = clamp(p.reserve - dt * (0.0015 + speed * 0.0002 + (p.ill ? 0.001 : 0)), 0, 100)
   p.energy = clamp(
     p.energy +
@@ -578,6 +685,10 @@ function step(s, dt, emit, working) {
   }
   if (!moving) {
     if (plan.kind === 'escavação' && s.t >= plan.until) return finishDigging(s, emit)
+    if (plan.kind === 'canal' && s.t >= plan.until) return finishCanal(s, emit)
+    if (plan.kind === 'brincadeira') {
+      p.height = round(Math.max(0, Math.sin((s.t - plan.start) * 5.2) * (plan.gesture === 'salto_alegre' ? 5.2 : 3.2)))
+    }
     if (plan.untilFull && p.energy >= 100) {
       note(s, emit, 'Energia recuperada')
       return interrupt(s, emit, 'Energia recuperada')
@@ -595,7 +706,7 @@ function step(s, dt, emit, working) {
   if (s.t < plan.blockedUntil) return
   const speedFactor = plan.jump
     ? 1
-    : ({ areia: 0.68, grama: 0.85, barro: 0.54, terra: 0.76, caminho: 1.15 }[plan.terreno] ?? 1) *
+    : ({ areia: 0.68, grama: 0.85, barro: 0.54, terra: 0.76, canal: 0.72, caminho: 1.15 }[plan.terreno] ?? 1) *
       (1 - 0.24 * Math.max(0, water - 0.28)) *
       (0.85 + p.skill * 0.15) *
       (p.reserve < 10 ? 0.55 : 1) *

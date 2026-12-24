@@ -1,12 +1,13 @@
 import { clamp, noise } from './land.js'
+import { BUILDING_ARCH, HOUSE_ARCH, SHOP_ARCH } from './city.js'
 
 // Atlas PBR procedural de alta resolução (Albedo+Alpha e Normal+AO+Material).
 // Zero brilho plástico em vegetação e frutos; arquitetura urbana brasileira
-// (casas de telha colonial, sobrados, lojas, farmácias, postes, bancos, chafariz)
-// e botânica fiel para pitangueira, amoreira, laranjeira, mangueira, goiabeira, araucária e ipê.
+// variada em dimensões e tipologias (12 casas, 8 edifícios, comércios com portas
+// em escala humana compatíveis com a passagem do Orbe) e botânica brasileira fiel.
 
 const ATLAS_W = 2048
-const ATLAS_H = 1536
+const ATLAS_H = 2560
 const PAD = 4
 
 function rng(a, b, seed) {
@@ -697,301 +698,723 @@ function drawClayRoof(buf, x0, y0, w, h, zBase, ridgeY, tileRgb, darkRgb, seed) 
 
 // O reboco acumula sujeira junto ao chão e nas linhas de escoamento.
 // A oclusão sob a cornija cai com a distância ao beiral.
-function finishFacade(buf, cx, baseY, height, seed) {
-  const top = baseY - height
-  for (let x = cx - 64; x < cx + 64; x++) {
-    for (let y = top; y < baseY; y++) {
+function finishFacade(buf, x0, x1, baseY, height, seed) {
+  const left = Math.max(0, Math.floor(x0))
+  const right = Math.min(buf.w, Math.ceil(x1))
+  const top = Math.max(0, Math.floor(baseY - height))
+  const bot = Math.min(buf.h, Math.ceil(baseY))
+  for (let x = left; x < right; x++) {
+    for (let y = top; y < bot; y++) {
       const i = (x + y * buf.w) * 4
+      if (buf.albedo[i + 3] < 40) continue
       const streak = fbm2(x * 0.23, y * 0.045, seed, 3)
-      const splash = smoothstep(19, 0, baseY - y + (streak - 0.5) * 12)
-      const contact = Math.exp((top - y) / 6)
-      const factor = (0.91 + 0.16 * streak) * (1 - 0.29 * splash - 0.36 * contact)
+      const splash = smoothstep(18, 0, baseY - y + (streak - 0.5) * 11)
+      const contact = Math.exp((top - y) / 6.5)
+      const factor = (0.91 + 0.16 * streak) * (1 - 0.27 * splash - 0.34 * contact)
       for (let c = 0; c < 3; c++) buf.albedo[i + c] *= factor
-      buf.normal[i + 2] *= 1 - 0.52 * contact
+      buf.normal[i + 2] *= 1 - 0.48 * contact
     }
   }
-  const pipe = cx + (seed % 2 ? 60 : -60)
-  buf.box(pipe - 3, top, 5, height, 19, [74, 72, 64], 0, 0.24, 0.52)
-  buf.box(pipe - 1, top, 3, height, 20, [132, 125, 111], 0.38, 0.1, 0.81, 24, 0.18, seed)
-  for (let y = top + 10; y < baseY; y += 32) buf.box(pipe - 2, y, 5, 2, 21, [76, 73, 69], 0, -0.3, 0.84)
+  const pipe = seed % 2 ? right - 4 : left + 3
+  buf.box(pipe - 2, top, 4, bot - top, 19, [74, 72, 64], 0, 0.24, 0.52)
+  buf.box(pipe - 1, top, 2.5, bot - top, 20, [132, 125, 111], 0.38, 0.1, 0.81, 24, 0.18, seed)
+  for (let y = top + 10; y < bot; y += 30) buf.box(pipe - 2, y, 4.5, 2, 21, [76, 73, 69], 0, -0.3, 0.84)
+}
+
+function drawBrickTexture(buf, x, y, w, h, z, baseRgb, seed) {
+  const x0 = Math.max(0, Math.floor(x)),
+    x1 = Math.min(buf.w - 1, Math.ceil(x + w - 1))
+  const y0 = Math.max(0, Math.floor(y)),
+    y1 = Math.min(buf.h - 1, Math.ceil(y + h - 1))
+  for (let py = y0; py <= y1; py++) {
+    const row = Math.floor((py - y0) / 5)
+    const mortarY = (py - y0) % 5 === 0
+    for (let px = x0; px <= x1; px++) {
+      const colF = (px - x0 + (row % 2) * 5) / 11
+      const mortarX = Math.floor(colF * 11) % 11 === 0
+      if (mortarY || mortarX) {
+        buf.plot(px, py, z, 152, 146, 136, 1, 0, 0.15, 0.68, 18)
+      } else {
+        const v = 0.82 + noise(Math.floor(colF), row, seed) * 0.34
+        buf.plot(px, py, z, baseRgb[0] * v, baseRgb[1] * v, baseRgb[2] * v, 1, 0, 0.24, 0.84, 20)
+      }
+    }
+  }
+}
+
+function drawFlatRoof(buf, x0, y0, w, h, zBase, parapetRgb, roofRgb, seed, opts = {}) {
+  buf.box(x0, y0, w, h, zBase, parapetRgb, 0, -0.1, 0.9, 20, 0.16, seed)
+  const pad = opts.pad ?? 7
+  const ix = x0 + pad,
+    iy = y0 + pad,
+    iw = Math.max(8, w - pad * 2),
+    ih = Math.max(8, h - pad * 2)
+  buf.box(ix, iy, iw, ih, zBase + 2, roofRgb, 0, 0, 0.74, 20, 0.28, seed + 1)
+  buf.box(ix, iy, iw, 7, zBase + 3, roofRgb.map((c) => c * 0.64), 0, 0, 0.5, 20)
+  buf.box(ix, iy, 7, ih, zBase + 3, roofRgb.map((c) => c * 0.68), 0, 0, 0.54, 20)
+  if (opts.penthouse !== false && iw > 48 && ih > 28) {
+    const pw = Math.round(iw * 0.3),
+      ph = Math.round(ih * 0.45)
+    buf.box(ix + 10, iy + 8, pw, ph, zBase + 7, parapetRgb.map((c) => c * 0.94), 0, -0.12, 0.88, 20, 0.14, seed + 2)
+    buf.box(ix + 10, iy + 8, pw, 4, zBase + 8, parapetRgb.map((c) => c * 1.06), 0, -0.25, 0.92, 20)
+  }
+  if (opts.tank !== false && iw > 56 && ih > 26) {
+    buf.sphere(ix + iw - 18, iy + Math.round(ih * 0.45), 10, 9.5, zBase + 9, [78, 110, 128], 0.88, 28, seed + 3, 0.35, 0.25)
+  }
+  if (opts.garden) {
+    for (let i = 0; i < 16; i++) {
+      const gx = ix + 10 + noise(i, 1, seed + 9) * Math.max(8, iw - 20)
+      const gy = iy + 10 + noise(i, 2, seed + 9) * Math.max(8, ih - 20)
+      buf.sphere(gx, gy, 5.5, 4.4, zBase + 8 + i * 0.1, i % 3 ? [68, 108, 46] : [92, 130, 56], 0.85, 64, seed + i, 0.5)
+    }
+  }
+}
+
+function drawGableRoof(buf, x0, y0, w, h, zBase, wallRgb, roofRgb, darkRgb, seed) {
+  // Telhado em duas águas voltado para a frente (chalé / sobradinho)
+  const midX = x0 + w * 0.5
+  for (let py = Math.floor(y0); py <= Math.ceil(y0 + h); py++) {
+    const t = clamp((py - y0) / Math.max(1, h), 0, 1)
+    const halfSpan = Math.max(4, w * 0.5 * (0.28 + 0.72 * t))
+    for (let px = Math.floor(midX - halfSpan); px <= Math.ceil(midX + halfSpan); px++) {
+      const side = px < midX ? -1 : 1
+      const distEdge = halfSpan - Math.abs(px - midX)
+      const isTrim = distEdge < 4.5
+      if (isTrim) {
+        buf.plot(px, py, zBase + 16, 82, 58, 42, 1, side * 0.4, 0.2, 0.84, 22)
+        continue
+      }
+      const rowF = (py - y0) * 0.24
+      const rowFrac = rowF - Math.floor(rowF)
+      const colF = Math.abs(px - midX) * 0.22
+      const colFrac = (colF - Math.floor(colF)) * 2 - 1
+      const curve = Math.sqrt(Math.max(0.05, 1 - colFrac * colFrac * 0.8))
+      const varT = 0.84 + noise(Math.floor(colF), Math.floor(rowF), seed) * 0.32
+      const shade = rowFrac < 0.16 ? 0.76 : 0.94 + (1 - rowFrac) * 0.12
+      const r = (darkRgb[0] + (roofRgb[0] - darkRgb[0]) * (0.45 + 0.55 * curve)) * varT * shade
+      const g = (darkRgb[1] + (roofRgb[1] - darkRgb[1]) * (0.45 + 0.55 * curve)) * varT * shade
+      const b = (darkRgb[2] + (roofRgb[2] - darkRgb[2]) * (0.45 + 0.55 * curve)) * varT * shade
+      buf.plot(px, py, zBase + (1 - Math.abs(px - midX) / Math.max(1, halfSpan)) * 16, r, g, b, 1, side * 0.52, 0.34, 0.84, 20)
+    }
+  }
+  // Empena triangular frontal sob o beiral
+  const gableH = Math.round(h * 0.44)
+  const gableTop = y0 + h - gableH
+  for (let py = Math.floor(gableTop); py <= Math.ceil(y0 + h); py++) {
+    const f = clamp((py - gableTop) / Math.max(1, gableH), 0, 1)
+    const hw = Math.round(w * 0.42 * f)
+    for (let px = Math.floor(midX - hw); px <= Math.ceil(midX + hw); px++) {
+      const m = 0.94 + (fbm2(px * 0.25, py * 0.25, seed + 5, 2) - 0.5) * 0.12
+      buf.plot(px, py, zBase + 14, wallRgb[0] * m, wallRgb[1] * m, wallRgb[2] * m, 1, 0, 0.2, 0.84, 18)
+    }
+  }
+  // Oculinho / ventilação no frontão
+  buf.sphere(midX, gableTop + gableH * 0.55, 6.5, 6.5, zBase + 16, [66, 54, 44], 0.82, 22)
+  buf.sphere(midX, gableTop + gableH * 0.55, 4.5, 4.5, zBase + 17, [198, 162, 102], 0.9, 170)
+}
+
+// Porta em escala humana real (~38–54 px no atlas = 9,0–12,8 px no mundo vs Orbe de 6,7 px!)
+function drawHumanDoor(buf, cx, baseY, doorW, doorH, frameRgb, panelRgb, seed, opts = {}) {
+  const hw = Math.round(doorW * 0.5)
+  const frame = opts.frame ?? 4
+  // Degraus largos de pedra/cimento à frente da porta
+  for (let i = 0; i < 2; i++) {
+    const sw = doorW + 14 - i * 4
+    buf.box(cx - sw * 0.5, baseY + 3 - i * 3, sw, 3.5, 23, [152, 144, 130], 0, -0.25, 0.86, 20, 0.15, seed + i)
+    buf.box(cx - sw * 0.5, baseY + 5.5 - i * 3, sw, 1, 24, [82, 74, 66], 0, 0.4, 0.65)
+  }
+  // Moldura e vão arquitetônico da porta
+  buf.box(cx - hw - frame, baseY - doorH - frame, doorW + frame * 2, doorH + frame, 14, frameRgb, 0, 0.2, 0.8, 22, 0.14, seed + 4)
+  if (opts.glass) {
+    // Entrada envidraçada (hall de prédio, casa moderna ou loja)
+    buf.box(cx - hw, baseY - doorH, doorW, doorH, 15, [44, 48, 52], 0, 0.16, 0.72, 22)
+    buf.box(cx - hw + 2, baseY - doorH + 2, doorW - 4, doorH - 4, 16, opts.lit !== false ? [216, 180, 120] : [56, 68, 76], 0, 0.12, 0.9, opts.lit !== false ? 176 : 114, 0.08, seed + 5)
+    // Divisão central de porta dupla de vidro + puxadores
+    buf.box(cx - 1, baseY - doorH + 2, 2, doorH - 4, 17, frameRgb, 0, 0.2, 0.84, 24)
+    buf.box(cx - 5, baseY - Math.round(doorH * 0.48), 2, 10, 18, [196, 172, 118], 0, 0.1, 0.95, 110)
+    buf.box(cx + 3, baseY - Math.round(doorH * 0.48), 2, 10, 18, [196, 172, 118], 0, 0.1, 0.95, 110)
+  } else {
+    // Porta de madeira maciça (simples ou dupla) com bandeira luminosa superior
+    const transom = opts.transom ? 10 : 0
+    if (transom) {
+      buf.box(cx - hw, baseY - doorH, doorW, transom - 1, 16, [212, 176, 116], 0, 0.12, 0.9, 174, 0.08, seed + 6)
+      buf.box(cx - hw, baseY - doorH + transom - 1, doorW, 2, 17, frameRgb, 0, 0.2, 0.84, 22)
+    }
+    const leafTop = baseY - doorH + transom
+    const leafH = doorH - transom
+    buf.box(cx - hw, leafTop, doorW, leafH, 15, panelRgb, 0, 0.24, 0.76, 22, 0.24, seed + 7)
+    const leaves = opts.double ? 2 : 1
+    const leafW = Math.floor((doorW - (leaves + 1) * 3) / leaves)
+    for (let li = 0; li < leaves; li++) {
+      const lx = cx - hw + 3 + li * (leafW + 3)
+      for (let row = 0; row < 2; row++) {
+        const py = leafTop + 4 + row * Math.floor((leafH - 8) / 2)
+        const ph = Math.max(8, Math.floor((leafH - 14) / 2))
+        buf.box(lx, py, leafW, ph, 16, panelRgb.map((c) => c * 0.56), 0, 0.3, 0.6)
+        buf.box(lx + 1.5, py + 1.5, Math.max(4, leafW - 3), Math.max(5, ph - 3), 17, panelRgb.map((c) => Math.min(255, c * 1.12)), -0.14, 0.2, 0.82, 22, 0.28, seed + li * 7 + row)
+      }
+    }
+    if (opts.double) buf.box(cx - 1, leafTop, 2, leafH, 18, panelRgb.map((c) => c * 0.45), 0, 0.3, 0.55)
+    // Maçaneta de latão
+    buf.sphere(opts.double ? cx - 4 : cx + hw - 6, baseY - Math.round(leafH * 0.46), 1.9, 1.9, 19, [202, 158, 84], 0.96, 112)
+  }
+  // Verga ou marquise acima da porta
+  if (opts.canopy) {
+    buf.box(cx - hw - 10, baseY - doorH - frame - 6, doorW + 20, 7, 20, opts.canopyRgb ?? [102, 98, 92], 0, -0.35, 0.9, 22, 0.12, seed + 8)
+    buf.box(cx - hw - 8, baseY - doorH - frame + 1, doorW + 16, 3, 19, [48, 44, 40], 0, 0.3, 0.5)
+  } else {
+    buf.box(cx - hw - frame - 3, baseY - doorH - frame - 3, doorW + frame * 2 + 6, 4, 18, [182, 168, 144], 0, -0.32, 0.88, 20)
+  }
+}
+
+function drawWindow(buf, wx, wy, ww, wh, trimRgb, lit, seed, opts = {}) {
+  const hw = Math.round(ww * 0.5),
+    hh = Math.round(wh * 0.5)
+  if (opts.shutters) {
+    for (const side of [-1, 1]) {
+      const sx = side < 0 ? wx - hw - 7 : wx + hw + 1
+      buf.box(sx, wy - hh, 6, wh, 14, trimRgb, side * 0.16, 0.2, 0.78, 22, 0.12, seed + side)
+      for (let ly = wy - hh + 2; ly < wy + hh - 1; ly += 3) {
+        buf.box(sx + 1, ly, 4, 1, 15, trimRgb.map((c) => c * 0.5), 0, 0.42, 0.56)
+      }
+    }
+  }
+  buf.box(wx - hw, wy - hh, ww, wh, 14, [62, 58, 54], 0, 0.2, 0.7, 20)
+  buf.box(wx - hw + 2, wy - hh + 2, ww - 4, wh - 4, 16, lit ? [214, 172, 108] : [48, 58, 66], 0, 0.15, 0.9, lit ? 176 : 114, 0.08, seed)
+  buf.box(wx - 1, wy - hh + 2, 2, wh - 4, 17, trimRgb, 0, 0.2, 0.82, 22)
+  buf.box(wx - hw + 2, wy - 1, ww - 4, 2, 17, trimRgb, 0, 0.22, 0.82, 22)
+  buf.box(wx - hw - 3, wy - hh - 3, ww + 6, 3, 18, [190, 176, 150], 0, -0.34, 0.88, 20)
+  buf.box(wx - hw - 2, wy + hh, ww + 4, 3, 18, [150, 144, 134], 0, -0.3, 0.86, 20)
+  if (opts.flowers) {
+    buf.box(wx - hw, wy + hh + 2, ww, 4, 20, [122, 66, 46], 0, 0.18, 0.7, 20)
+    for (let i = 0; i < 16; i++) {
+      const dx = noise(wx, i, seed) * ww - hw
+      const dy = noise(wx + 5, i, seed) * 5 - 2
+      buf.sphere(wx + dx, wy + hh + 1 + dy, 2.3, 1.9, 22 + i * 0.06, i % 5 ? [88, 124, 50] : [206, 94, 68], 0.84, 64)
+    }
+  }
+  if (opts.balcony) {
+    buf.box(wx - hw - 5, wy + hh - 6, ww + 10, 3, 19, [44, 48, 52], 0, 0.35, 0.78, 28)
+    buf.box(wx - hw - 5, wy + hh + 2, ww + 10, 3, 19, [78, 78, 76], 0, 0.25, 0.74, 22)
+    for (let gx = -hw - 3; gx <= hw + 3; gx += 6) buf.box(wx + gx, wy + hh - 5, 2, 8, 20, [40, 44, 48], 0, 0.3, 0.72, 28)
+  }
 }
 
 function makeHouse(variant) {
-  const W = 196,
-    H = 180
+  const arch = HOUSE_ARCH[variant] ?? HOUSE_ARCH[0]
+  const W = arch.w,
+    H = arch.h
   const pxPerWorld = 4.2
   const buf = new PBRCanvas(W, H)
-  const cx = W * 0.5,
+  const cx = Math.round(W * 0.5),
     baseY = H - 14
   const seed = 700 + variant * 89
 
-  const walls = [
-    [206, 194, 174], // creme colonial
-    [194, 162, 118], // ocre quente
-    [182, 142, 128], // terracota suave
-    [158, 172, 166], // sálvia urbano
-    [176, 164, 152], // pedra-areia contemporânea
-    [152, 164, 182], // azul-ardósia colonial
-  ][variant % 6]
-  const trims = [
-    [116, 86, 62],
-    [92, 68, 50],
-    [142, 132, 118],
-    [78, 92, 98],
-    [92, 82, 72],
-    [206, 202, 192],
-  ][variant % 6]
-  const roofStyles = [
-    [152, 76, 50], // telha colonial barro
-    [138, 68, 46], // barro envelhecido
-    [92, 84, 78],  // telha cinza-ardósia
-    [148, 82, 54], // terracota clara
-    [122, 62, 44], // barro escuro
-    [82, 88, 94],  // ardósia grafite
-  ]
-  const roofCol = roofStyles[variant % 6]
-  const roofDark = roofCol.map((c) => Math.round(c * 0.5))
-
-  // Alvenaria da fachada frontal e rodapé de pedra
-  buf.box(cx - 64, baseY - 70, 128, 70, 10, walls, 0, 0.22, 0.82, 18, 0.16, seed)
-  buf.box(cx - 65, baseY - 11, 130, 11, 11, [112, 108, 102], 0, 0.26, 0.74, 20, 0.22, seed + 2)
-  for (let i = 0; i < 10; i++) {
-    const tone = 102 + noise(i, 7, seed) * 36
-    buf.box(cx - 64 + i * 13, baseY - 10, 12, 9, 12, [tone, tone - 5, tone - 12], 0, 0.18, 0.79, 18, 0.36, seed + i)
-  }
-  buf.box(cx - 68, baseY - 66, 136, 4, 13, [65, 49, 38], 0, 0.35, 0.65)
-  buf.box(cx - 66, baseY - 62, 132, 2, 13, [162, 146, 124], 0, 0.18, 0.74)
-
-  // Porta de madeira, degrau de entrada e alpendre discreto
-  const doorX = variant % 2 ? cx - 42 : cx + 24
-  buf.box(doorX - 13, baseY - 5, 26, 6, 13, [142, 138, 130], 0, -0.2, 0.82, 20)
-  buf.box(doorX - 10, baseY - 40, 20, 38, 14, trims, 0, 0.2, 0.78, 22, 0.18, seed + 4)
-  buf.box(doorX - 7, baseY - 37, 14, 35, 15, [86, 58, 38], 0, 0.24, 0.72, 22, 0.24, seed + 5)
-
-  for (let i = 0; i < 3; i++) {
-    buf.box(doorX - 6, baseY - 35 + i * 11, 12, 9, 16, [48, 32, 24], 0, 0.3, 0.56)
-    buf.box(doorX - 5, baseY - 34 + i * 11, 10, 7, 17, [101, 62, 34], -0.18, 0.2, 0.77, 22, 0.34, seed + i)
-  }
-  buf.sphere(doorX + 5, baseY - 17, 1.5, 1.6, 18, [186, 144, 79], 0.96, 110)
-  buf.box(doorX - 12, baseY - 43, 24, 3, 18, [172, 158, 132], 0, -0.3, 0.88)
-
-  // Janelas com venezianas laterais e vidro natural (escuro reflexivo de dia, âmbar suave à noite)
-  const winXs = variant % 2 ? [cx + 4, cx + 38] : [cx - 42, cx - 8]
-  for (let wi = 0; wi < winXs.length; wi++) {
-    const wx = winXs[wi]
-    const lit = (variant + wi) % 3 !== 0
-    buf.box(wx - 15, baseY - 45, 5, 23, 14, trims, -0.15, 0.2, 0.78, 22, 0.12, seed + 6)
-    buf.box(wx + 10, baseY - 45, 5, 23, 14, trims, 0.15, 0.2, 0.78, 22, 0.12, seed + 7)
-    buf.box(wx - 10, baseY - 45, 20, 23, 14, [62, 58, 54], 0, 0.2, 0.7, 20)
-    buf.box(wx - 8, baseY - 42, 16, 17, 16, lit ? [210, 166, 102] : [48, 58, 66], 0, 0.15, 0.9, lit ? 174 : 114, 0.08, seed + 8)
-    buf.box(wx - 1, baseY - 42, 2, 17, 17, trims, 0, 0.2, 0.8, 22)
-    buf.box(wx - 11, baseY - 22, 22, 3, 18, [148, 144, 136], 0, -0.3, 0.86, 20)
-  }
-
-  for (let i = 0; i < 3; i++) {
-    buf.box(doorX - 17 + 2 * i, baseY + 5 - i * 3, 34 - i * 4, 3, 23, [154, 140, 120], 0, -0.26, 0.84, 20, 0.16, seed + i)
-    buf.box(doorX - 17 + 2 * i, baseY + 7 - i * 3, 34 - i * 4, 1, 24, [86, 74, 66], 0, 0.42, 0.65)
-  }
-  for (const x of winXs) {
-    for (const side of [-1, 1]) {
-      for (let y = baseY - 43; y < baseY - 22; y += 3) {
-        buf.box(x + side * 12 - 2, y, 5, 1, 19, trims.map((c) => c * 0.48), 0, 0.45, 0.56)
+  if (variant === 0) {
+    // 0: Chalé compacto estreito com telhado duas águas frontal
+    const x0 = cx - 54,
+      fw = 108,
+      fh = 86
+    buf.box(x0, baseY - fh, fw, fh, 10, [210, 196, 172], 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(x0 - 1, baseY - 12, fw + 2, 12, 11, [118, 112, 104], 0, 0.25, 0.76, 20, 0.24, seed + 1)
+    drawHumanDoor(buf, cx - 22, baseY, 38, 66, [98, 72, 50], [112, 72, 44], seed + 2, { transom: true })
+    drawWindow(buf, cx + 28, baseY - 44, 24, 26, [98, 72, 50], true, seed + 3, { shutters: true, flowers: true })
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawGableRoof(buf, cx - 64, baseY - 156, 128, 74, 24, [210, 196, 172], [146, 72, 48], [76, 36, 24], seed + 5)
+  } else if (variant === 1) {
+    // 1: Casa colonial larga com varanda coberta e pilares de madeira
+    const x0 = cx - 98,
+      fw = 196,
+      fh = 88
+    buf.box(x0, baseY - fh, fw, fh, 10, [202, 186, 158], 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(x0 - 2, baseY - 11, fw + 4, 11, 11, [120, 114, 106], 0, 0.26, 0.74, 20, 0.22, seed + 1)
+    // Alpendre / varanda sombreada à esquerda com 3 pilares
+    buf.box(x0 + 4, baseY - 76, 98, 76, 11, [164, 148, 124], 0, 0.2, 0.66, 18, 0.12, seed + 2)
+    drawHumanDoor(buf, x0 + 52, baseY, 40, 68, [104, 74, 52], [96, 62, 38], seed + 3, { transom: true })
+    for (const px of [x0 + 10, x0 + 96]) {
+      buf.box(px, baseY - 82, 6, 82, 22, [106, 74, 48], 0.15, 0.2, 0.84, 22, 0.22, seed + px)
+    }
+    buf.box(x0 + 2, baseY - 84, 102, 6, 23, [94, 66, 44], 0, -0.3, 0.86, 22)
+    drawWindow(buf, cx + 22, baseY - 46, 24, 28, [86, 98, 84], true, seed + 4, { shutters: true, flowers: true })
+    drawWindow(buf, cx + 68, baseY - 46, 24, 28, [86, 98, 84], false, seed + 5, { shutters: true })
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, cx - 108, baseY - 166, 216, 82, 26, baseY - 126, [154, 78, 50], [78, 38, 24], seed + 6)
+    buf.box(cx + 58, baseY - 156, 14, 22, 50, [130, 74, 54], 0.15, 0.3, 0.8, 20, 0.35, seed + 7)
+  } else if (variant === 2) {
+    // 2: Casa em L assimétrica (volume principal à esquerda + ala baixa e pátio à direita)
+    const lx = cx - 104,
+      lw = 122,
+      lh = 98
+    const rx = cx + 14,
+      rw = 92,
+      rh = 76
+    buf.box(lx, baseY - lh, lw, lh, 10, [186, 148, 132], 0, 0.22, 0.82, 18, 0.18, seed)
+    buf.box(rx, baseY - rh, rw, rh, 9, [196, 162, 146], 0, 0.22, 0.78, 18, 0.18, seed + 1)
+    buf.box(lx - 1, baseY - 10, lw + rw + 2, 10, 11, [112, 106, 100], 0, 0.26, 0.74, 20, 0.22, seed + 2)
+    drawHumanDoor(buf, rx + 30, baseY, 38, 66, [126, 114, 100], [92, 62, 42], seed + 3, { canopy: true })
+    drawWindow(buf, lx + 34, baseY - 52, 24, 28, [134, 124, 110], true, seed + 4, { shutters: true, flowers: true })
+    drawWindow(buf, lx + 86, baseY - 52, 24, 28, [134, 124, 110], true, seed + 5, { shutters: true })
+    drawWindow(buf, rx + 72, baseY - 42, 22, 24, [134, 124, 110], false, seed + 6)
+    finishFacade(buf, lx, rx + rw, baseY, lh, seed)
+    drawClayRoof(buf, rx - 4, baseY - 134, rw + 12, 62, 24, baseY - 106, [136, 70, 48], [68, 34, 22], seed + 7)
+    drawClayRoof(buf, lx - 10, baseY - 178, lw + 18, 84, 30, baseY - 136, [148, 76, 52], [74, 38, 24], seed + 8)
+  } else if (variant === 3) {
+    // 3: Casa moderna de platibanda com painel ripado de madeira e porta ampla de vidro
+    const x0 = cx - 88,
+      fw = 176,
+      fh = 86
+    buf.box(x0, baseY - fh, fw, fh, 10, [196, 192, 184], 0, 0.2, 0.84, 18, 0.12, seed)
+    // Painel vertical de madeira ripada quente
+    buf.box(x0 + 8, baseY - fh + 4, 52, fh - 4, 11, [142, 98, 62], 0, 0.22, 0.82, 22, 0.26, seed + 1)
+    for (let sx = x0 + 12; sx < x0 + 58; sx += 5) buf.box(sx, baseY - fh + 4, 1.5, fh - 4, 12, [84, 54, 34], 0, 0.3, 0.62)
+    drawHumanDoor(buf, cx - 4, baseY, 42, 70, [62, 66, 70], [72, 52, 38], seed + 2, { glass: true, canopy: true, canopyRgb: [86, 88, 88] })
+    drawWindow(buf, cx + 54, baseY - 46, 38, 30, [58, 62, 66], true, seed + 3)
+    buf.box(x0 - 4, baseY - fh - 4, fw + 8, 7, 19, [118, 118, 114], 0, -0.3, 0.9, 20)
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawFlatRoof(buf, x0 - 4, baseY - 150, fw + 8, 64, 24, [144, 142, 136], [102, 102, 98], seed + 4, { tank: false, garden: true })
+  } else if (variant === 4) {
+    // 4: Sobradinho estreito de vila (2 pavimentos altos e esguios)
+    const x0 = cx - 54,
+      fw = 108,
+      fh = 148
+    buf.box(x0, baseY - fh, fw, fh, 10, [162, 178, 174], 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(x0 - 2, baseY - 78, fw + 4, 5, 13, [126, 138, 134], 0, -0.25, 0.88, 20)
+    drawHumanDoor(buf, cx - 20, baseY, 38, 66, [72, 88, 92], [88, 60, 40], seed + 1, { transom: true })
+    drawWindow(buf, cx + 28, baseY - 40, 22, 26, [72, 88, 92], false, seed + 2, { shutters: true })
+    drawWindow(buf, cx - 22, baseY - 112, 24, 30, [72, 88, 92], true, seed + 3, { balcony: true })
+    drawWindow(buf, cx + 24, baseY - 112, 24, 30, [72, 88, 92], true, seed + 4, { balcony: true })
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, cx - 64, baseY - 216, 128, 72, 26, baseY - 182, [144, 72, 48], [72, 36, 24], seed + 5)
+  } else if (variant === 5) {
+    // 5: Casa de tijolo aparente com anexo/garagem lateral
+    const lx = cx - 102,
+      lw = 132,
+      lh = 88
+    const gx = cx + 30,
+      gw = 74,
+      gh = 68
+    drawBrickTexture(buf, lx, baseY - lh, lw, lh, 10, [168, 96, 72], seed)
+    buf.box(gx, baseY - gh, gw, gh, 9, [186, 176, 162], 0, 0.22, 0.8, 18, 0.16, seed + 1)
+    // Portão ripado de madeira na garagem lateral
+    buf.box(gx + 10, baseY - 52, 54, 52, 13, [96, 68, 46], 0, 0.24, 0.74, 22, 0.24, seed + 2)
+    for (let gy = baseY - 48; gy < baseY; gy += 6) buf.box(gx + 10, gy, 54, 1.5, 14, [58, 38, 24], 0, 0.35, 0.56)
+    drawHumanDoor(buf, lx + 42, baseY, 38, 66, [84, 62, 46], [96, 66, 42], seed + 3, { canopy: true })
+    drawWindow(buf, lx + 98, baseY - 46, 26, 26, [202, 196, 186], true, seed + 4, { flowers: true })
+    finishFacade(buf, lx, gx + gw, baseY, lh, seed)
+    drawFlatRoof(buf, gx - 2, baseY - 112, gw + 6, 48, 22, [154, 146, 136], [104, 102, 98], seed + 5, { penthouse: false, tank: false })
+    drawClayRoof(buf, lx - 10, baseY - 166, lw + 18, 82, 26, baseY - 126, [122, 64, 46], [62, 32, 22], seed + 6)
+  } else if (variant === 6) {
+    // 6: Casarão histórico de frontão com porta dupla larga
+    const x0 = cx - 94,
+      fw = 188,
+      fh = 104
+    buf.box(x0, baseY - fh, fw, fh, 10, [148, 162, 180], 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(x0 - 2, baseY - 14, fw + 4, 14, 11, [118, 118, 122], 0, 0.26, 0.76, 20, 0.22, seed + 1)
+    // Cornija clássica e frontão triangular decorado
+    buf.box(x0 - 5, baseY - fh - 6, fw + 10, 7, 18, [212, 208, 198], 0, -0.32, 0.9, 20)
+    for (let py = 0; py < 28; py++) {
+      const span = Math.round(78 * (py / 28))
+      buf.box(cx - span, baseY - fh - 34 + py, span * 2, 2, 19, [162, 174, 190], 0, 0.12, 0.86, 18)
+      buf.box(cx - span - 3, baseY - fh - 34 + py, 4, 2, 20, [212, 208, 198], -0.3, -0.2, 0.92, 20)
+      buf.box(cx + span - 1, baseY - fh - 34 + py, 4, 2, 20, [212, 208, 198], 0.3, -0.2, 0.92, 20)
+    }
+    drawHumanDoor(buf, cx, baseY, 48, 72, [212, 208, 198], [84, 54, 38], seed + 2, { double: true, transom: true })
+    drawWindow(buf, cx - 60, baseY - 54, 24, 34, [212, 208, 198], true, seed + 3, { shutters: true, flowers: true })
+    drawWindow(buf, cx + 60, baseY - 54, 24, 34, [212, 208, 198], true, seed + 4, { shutters: true, flowers: true })
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, cx - 104, baseY - 196, 208, 94, 24, baseY - 150, [86, 90, 96], [44, 46, 52], seed + 5)
+  } else if (variant === 7) {
+    // 7: Casa rústica ocre com alpendre lateral
+    const x0 = cx - 76,
+      fw = 152,
+      fh = 84
+    buf.box(x0, baseY - fh, fw, fh, 10, [196, 162, 114], 0, 0.22, 0.82, 18, 0.18, seed)
+    buf.box(x0 - 1, baseY - 11, fw + 2, 11, 11, [118, 108, 96], 0, 0.26, 0.74, 20, 0.24, seed + 1)
+    drawHumanDoor(buf, cx + 34, baseY, 38, 66, [92, 66, 46], [102, 66, 40], seed + 2, { canopy: true, canopyRgb: [138, 72, 48] })
+    drawWindow(buf, cx - 44, baseY - 46, 24, 26, [92, 66, 46], true, seed + 3, { shutters: true, flowers: true })
+    drawWindow(buf, cx - 6, baseY - 46, 24, 26, [92, 66, 46], false, seed + 4, { shutters: true })
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, cx - 86, baseY - 158, 172, 78, 26, baseY - 120, [144, 72, 46], [74, 36, 22], seed + 5)
+  } else if (variant === 8) {
+    // 8: Residência de pedra na base e madeira/reboco no topo
+    const x0 = cx - 90,
+      fw = 180,
+      fh = 88
+    buf.box(x0, baseY - fh, fw, fh, 10, [206, 198, 182], 0, 0.22, 0.82, 18, 0.14, seed)
+    // Embasamento alto em pedra rústica
+    for (let ry = 0; ry < 3; ry++)
+      for (let rx = 0; rx < 11; rx++) {
+        const tone = 102 + noise(rx, ry, seed + 3) * 40
+        buf.box(x0 + rx * 16 + (ry % 2) * 4, baseY - 30 + ry * 10, 15, 9, 12, [tone, tone - 3, tone - 8], 0, 0.22, 0.78, 22, 0.34, seed + rx + ry)
       }
+    // Vigas aparentes de madeira
+    for (const bx of [x0 + 4, x0 + fw - 9]) buf.box(bx, baseY - fh, 5, fh, 13, [86, 62, 42], 0, 0.22, 0.78, 22)
+    buf.box(x0, baseY - 34, fw, 4, 13, [86, 62, 42], 0, -0.2, 0.82, 22)
+    drawHumanDoor(buf, cx - 38, baseY, 40, 68, [86, 62, 42], [98, 68, 44], seed + 4, { transom: true })
+    drawWindow(buf, cx + 16, baseY - 52, 26, 28, [86, 62, 42], true, seed + 5, { flowers: true })
+    drawWindow(buf, cx + 58, baseY - 52, 26, 28, [86, 62, 42], true, seed + 6)
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, cx - 100, baseY - 168, 200, 82, 26, baseY - 128, [94, 92, 88], [48, 48, 46], seed + 7)
+  } else if (variant === 9) {
+    // 9: Casa térrea estreita de bairro com platibanda escalonada e faixa de azulejos
+    const x0 = cx - 60,
+      fw = 120,
+      fh = 86
+    buf.box(x0, baseY - fh, fw, fh, 10, [212, 184, 156], 0, 0.22, 0.82, 18, 0.14, seed)
+    buf.box(x0, baseY - 76, fw, 7, 12, [96, 134, 132], 0, 0.16, 0.84, 34, 0.18, seed + 1)
+    buf.box(x0 - 3, baseY - fh - 12, fw + 6, 14, 15, [196, 168, 142], 0, 0.15, 0.86, 18)
+    buf.box(cx - 26, baseY - fh - 20, 52, 10, 16, [196, 168, 142], 0, 0.15, 0.88, 18)
+    drawHumanDoor(buf, cx - 24, baseY, 38, 66, [92, 74, 62], [116, 76, 52], seed + 2)
+    drawWindow(buf, cx + 28, baseY - 44, 26, 28, [92, 74, 62], true, seed + 3, { shutters: true })
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawFlatRoof(buf, x0 - 2, baseY - 144, fw + 4, 52, 22, [174, 152, 132], [118, 92, 74], seed + 4, { penthouse: false, tank: false })
+  } else if (variant === 10) {
+    // 10: Casas geminadas (par lado a lado com duas cores e duas portas humanas!)
+    const lx = cx - 114,
+      mw = 114,
+      lh = 88,
+      rh = 82
+    buf.box(lx, baseY - lh, mw, lh, 10, [198, 184, 154], 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(cx, baseY - rh, mw, rh, 10, [174, 184, 172], 0, 0.22, 0.82, 18, 0.16, seed + 1)
+    buf.box(cx - 2, baseY - lh, 4, lh, 12, [132, 126, 118], 0, 0.2, 0.74, 20)
+    drawHumanDoor(buf, lx + 34, baseY, 38, 66, [96, 70, 50], [108, 68, 42], seed + 2, { transom: true })
+    drawWindow(buf, lx + 84, baseY - 46, 24, 26, [96, 70, 50], true, seed + 3, { flowers: true })
+    drawHumanDoor(buf, cx + 80, baseY, 38, 66, [74, 88, 78], [76, 98, 86], seed + 4, { transom: true })
+    drawWindow(buf, cx + 30, baseY - 44, 24, 26, [74, 88, 78], false, seed + 5, { shutters: true })
+    finishFacade(buf, lx, cx + mw, baseY, lh, seed)
+    drawClayRoof(buf, cx - 2, baseY - 156, mw + 12, 76, 24, baseY - 118, [132, 68, 48], [68, 34, 22], seed + 6)
+    drawClayRoof(buf, lx - 10, baseY - 168, mw + 14, 82, 28, baseY - 128, [152, 80, 52], [78, 40, 24], seed + 7)
+  } else {
+    // 11: Casa artesanal construída pelo Orbe (aconchegante, pedra, troncos, janela redonda e porta acolhedora!)
+    const x0 = cx - 58,
+      fw = 116,
+      fh = 84
+    buf.box(x0, baseY - fh, fw, fh, 10, [196, 178, 146], 0, 0.22, 0.84, 18, 0.22, seed)
+    for (let rx = 0; rx < 8; rx++) {
+      const tone = 114 + noise(rx, 3, seed) * 34
+      buf.sphere(x0 + 8 + rx * 14, baseY - 7, 9, 6.5, 12, [tone, tone - 4, tone - 10], 0.8, 22, seed + rx, 0.9)
     }
-    buf.box(x - 12, baseY - 48, 24, 3, 21, [190, 174, 144], 0, -0.36, 0.88)
-    buf.box(x - 9, baseY - 37, 18, 2, 22, trims, 0, 0.25, 0.8)
-    buf.box(x - 11, baseY - 19, 22, 4, 21, [122, 65, 45], 0, 0.18, 0.68)
-    for (let i = 0; i < 24; i++) {
-      const dx = noise(x, i, seed) * 24 - 12
-      const dy = noise(x + 5, i, seed) * 6 - 3
-      buf.sphere(x + dx, baseY - 20 + dy, 2.5, 2, 23 + i * 0.08, i % 7 ? [93, 127, 52] : [202, 93, 65], 0.84)
-    }
+    buf.branch(x0 + 3, baseY, 4.2, x0 + 3, baseY - fh, 3.8, 13, 14, [118, 84, 52], [62, 42, 24], seed + 1, 0.82)
+    buf.branch(x0 + fw - 3, baseY, 4.2, x0 + fw - 3, baseY - fh, 3.8, 13, 14, [118, 84, 52], [62, 42, 24], seed + 2, 0.82)
+    drawHumanDoor(buf, cx - 18, baseY, 40, 66, [96, 68, 44], [126, 86, 52], seed + 3, { transom: true })
+    // Janela redonda charmosa
+    buf.sphere(cx + 30, baseY - 46, 13, 13, 15, [96, 68, 44], 0.84, 22)
+    buf.sphere(cx + 30, baseY - 46, 9.5, 9.5, 16, [224, 186, 114], 0.92, 178)
+    buf.box(cx + 29, baseY - 56, 2, 20, 17, [96, 68, 44], 0, 0.2, 0.84, 22)
+    buf.box(cx + 20, baseY - 47, 20, 2, 17, [96, 68, 44], 0, 0.2, 0.84, 22)
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawGableRoof(buf, cx - 68, baseY - 154, 136, 74, 24, [196, 178, 146], [134, 96, 58], [72, 48, 28], seed + 4)
   }
-  finishFacade(buf, cx, baseY, 66, seed)
-  // Telhado de quatro águas com beirais largos
-  drawClayRoof(buf, cx - 74, baseY - 144, 148, 78, 26, baseY - 106, roofCol, roofDark, seed + 21)
-
-  const chimney = cx + (variant % 2 ? 38 : -48)
-  buf.box(chimney, baseY - 136, 13, 20, 52, [126, 72, 56], 0.15, 0.32, 0.78, 20, 0.4, seed + 30)
-  buf.box(chimney - 2, baseY - 137, 17, 10, 53, [158, 118, 92], 0, -0.2, 0.88, 20, 0.2, seed)
-  buf.box(chimney + 2, baseY - 135, 9, 6, 54, [34, 32, 30], 0, 0, 0.35, 16)
 
   return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
 }
 
 function makeBuilding(variant) {
-  // Edifício/Sobrado urbano detalhado (alvenaria texturizada, cornijas, sacadas de ferro, terraço realista)
-  const W = 196,
-    H = 212
+  const arch = BUILDING_ARCH[variant] ?? BUILDING_ARCH[0]
+  const W = arch.w,
+    H = arch.h
   const pxPerWorld = 4.2
   const buf = new PBRCanvas(W, H)
-  const cx = W * 0.5,
+  const cx = Math.round(W * 0.5),
     baseY = H - 14
   const seed = 910 + variant * 73
 
   const palettes = [
-    { wall: [168, 144, 124], band: [132, 112, 96], trim: [68, 64, 60] },  // tijolinho/terracota urbano
-    { wall: [176, 168, 154], band: [128, 124, 116], trim: [64, 70, 72] }, // concreto/pedra clássico
-    { wall: [148, 158, 160], band: [104, 114, 118], trim: [56, 62, 66] }, // modernista ardósia
-    { wall: [184, 162, 126], band: [142, 120, 88], trim: [74, 62, 50] },  // sobrado histórico ocre
+    { wall: [188, 164, 128], band: [146, 122, 92], trim: [74, 62, 50] },   // 0: sobrado histórico ocre
+    { wall: [178, 172, 160], band: [132, 128, 120], trim: [62, 68, 70] },  // 1: residencial 3 andares pedra
+    { wall: [152, 162, 166], band: [108, 118, 124], trim: [54, 62, 68] },  // 2: torre esguia 4 andares ardósia
+    { wall: [182, 152, 128], band: [138, 110, 90], trim: [68, 56, 48] },   // 3: prédio misto terracota
+    { wall: [204, 200, 190], band: [142, 142, 136], trim: [56, 64, 68] },  // 4: modernista pilotis claro
+    { wall: [164, 96, 74], band: [132, 118, 108], trim: [58, 54, 52] },    // 5: tijolinho 4 andares
+    { wall: [194, 178, 154], band: [148, 134, 114], trim: [70, 64, 56] },  // 6: sobrado esquina escalonado
+    { wall: [168, 174, 166], band: [122, 128, 122], trim: [58, 66, 62] },  // 7: bloco escalonado verde-pedra
   ]
-  const pal = palettes[variant % 4]
+  const pal = palettes[variant % palettes.length]
 
-  // Fachada de 2 pavimentos com relevo arquitetônico e cornijas de sombra entre andares
-  buf.box(cx - 66, baseY - 118, 132, 118, 10, pal.wall, 0, 0.24, 0.82, 18, 0.20, seed)
-  // Pilastras laterais estruturais
-  buf.box(cx - 66, baseY - 118, 8, 118, 11, pal.band, -0.2, 0.22, 0.84, 20, 0.16, seed + 1)
-  buf.box(cx + 58, baseY - 118, 8, 118, 11, pal.band, 0.2, 0.22, 0.84, 20, 0.16, seed + 2)
-  // Frisos horizontais de laje projetando sombra abaixo de cada andar
-  for (const fy of [baseY - 40, baseY - 78, baseY - 118]) {
-    buf.box(cx - 68, fy, 136, 5, 13, pal.band, 0, -0.25, 0.88, 20, 0.12, seed + fy)
-    buf.box(cx - 66, fy + 5, 132, 4, 12, pal.wall.map((c) => c * 0.62), 0, 0.2, 0.56, 18)
-  }
-
-  // Portaria térrea com marquise e hall iluminado
-  buf.box(cx - 66, baseY - 35, 132, 35, 11, pal.band.map((c) => c * 0.92), 0, 0.26, 0.74, 20, 0.18, seed + 3)
-  buf.box(cx - 18, baseY - 32, 36, 32, 14, [52, 50, 48], 0, 0.2, 0.64, 22)
-  buf.box(cx - 13, baseY - 28, 26, 26, 15, [202, 168, 112], 0, 0.15, 0.88, 174, 0.08, seed + 4)
-  buf.box(cx - 22, baseY - 35, 44, 5, 18, [88, 88, 86], 0, -0.35, 0.9, 22)
-
-  // Duas fileiras de janelas/sacadas com guarda-corpos de ferro e mistura realista de quartos acesos/apagados
-  for (let ri = 0; ri < 2; ri++) {
-    const rowY = ri === 0 ? baseY - 62 : baseY - 98
-    for (let wi = 0; wi < 3; wi++) {
-      const wx = cx + (wi - 1) * 40
-      const lit = noise(wx + variant * 13, rowY, seed + 19) > 0.42
-      buf.box(wx - 13, rowY - 10, 26, 20, 14, pal.trim, 0, 0.2, 0.76, 22)
-      buf.box(wx - 10, rowY - 8, 20, 16, 16, lit ? [216, 174, 110] : [48, 58, 66], 0, 0.15, 0.88, lit ? 178 : 114, 0.10, seed + wx + ri)
-      // Grades verticais da sacada em ferro escuro
-      buf.box(wx - 15, rowY + 5, 30, 3, 18, [44, 48, 52], 0, 0.35, 0.76, 28)
-      buf.box(wx - 15, rowY + 11, 30, 3, 18, [72, 74, 74], 0, 0.25, 0.72, 22)
-      for (let gx = -12; gx <= 12; gx += 6) buf.box(wx + gx, rowY + 5, 2, 7, 19, [40, 44, 48], 0, 0.3, 0.7, 28)
+  if (variant === 0) {
+    // 0: Sobrado histórico de 2 andares com telhado colonial
+    const fw = 152,
+      fh = 156,
+      x0 = cx - fw * 0.5
+    buf.box(x0, baseY - fh, fw, fh, 10, pal.wall, 0, 0.22, 0.82, 18, 0.18, seed)
+    buf.box(x0 - 2, baseY - 82, fw + 4, 6, 13, pal.band, 0, -0.25, 0.88, 20)
+    drawHumanDoor(buf, cx, baseY, 48, 72, pal.trim, [88, 58, 38], seed + 1, { double: true, transom: true })
+    drawWindow(buf, cx - 50, baseY - 42, 22, 30, pal.trim, false, seed + 2, { shutters: true })
+    drawWindow(buf, cx + 50, baseY - 42, 22, 30, pal.trim, true, seed + 3, { shutters: true })
+    for (const dx of [-46, 0, 46]) {
+      drawWindow(buf, cx + dx, baseY - 118, 24, 34, pal.trim, noise(dx, 1, seed) > 0.35, seed + dx, { shutters: true, balcony: true })
     }
-  }
-
-  finishFacade(buf, cx, baseY, 116, seed)
-  // Cobertura: ou telhado cerâmico embutido ou terraço impermeabilizado com platibanda detalhada
-  if (variant % 2 === 1) {
-    drawClayRoof(buf, cx - 70, baseY - 184, 140, 68, 24, baseY - 150, [132, 68, 48], [68, 34, 24], seed + 44)
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, x0 - 12, baseY - 226, fw + 24, 74, 24, baseY - 190, [138, 70, 48], [68, 34, 24], seed + 5)
+  } else if (variant === 1) {
+    // 1: Edifício residencial largo de 3 andares com 4 colunas de sacadas
+    const fw = 228,
+      fh = 226,
+      x0 = cx - fw * 0.5
+    buf.box(x0, baseY - fh, fw, fh, 10, pal.wall, 0, 0.22, 0.82, 18, 0.18, seed)
+    buf.box(x0, baseY - 76, fw, 76, 11, pal.band.map((c) => c * 0.9), 0, 0.24, 0.76, 20, 0.18, seed + 1)
+    for (const fy of [baseY - 78, baseY - 150, baseY - 224]) {
+      buf.box(x0 - 3, fy, fw + 6, 5, 13, pal.band, 0, -0.25, 0.88, 20)
+    }
+    drawHumanDoor(buf, cx, baseY, 56, 72, pal.trim, [56, 58, 60], seed + 2, { glass: true, canopy: true })
+    for (const dx of [-76, 76]) drawWindow(buf, cx + dx, baseY - 40, 32, 28, pal.trim, dx < 0, seed + dx)
+    for (let fl = 0; fl < 2; fl++) {
+      const wy = baseY - 114 - fl * 72
+      for (let wi = 0; wi < 4; wi++) {
+        const wx = x0 + 30 + wi * 56
+        drawWindow(buf, wx, wy, 28, 30, pal.trim, noise(wx, wy, seed) > 0.42, seed + wi + fl * 9, { balcony: true })
+      }
+    }
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawFlatRoof(buf, x0 - 4, baseY - 296, fw + 8, 74, 24, pal.band, [98, 98, 96], seed + 8)
+  } else if (variant === 2) {
+    // 2: Torre residencial estreita de 4 andares com brises verticais
+    const fw = 136,
+      fh = 304,
+      x0 = cx - fw * 0.5
+    buf.box(x0, baseY - fh, fw, fh, 10, pal.wall, 0, 0.22, 0.82, 18, 0.16, seed)
+    for (const fx of [x0, x0 + fw - 7]) buf.box(fx, baseY - fh, 7, fh, 12, pal.band, 0, 0.2, 0.84, 20)
+    for (let fl = 1; fl <= 4; fl++) buf.box(x0 - 2, baseY - fl * 75, fw + 4, 4, 13, pal.band, 0, -0.25, 0.88, 20)
+    drawHumanDoor(buf, cx, baseY, 46, 72, pal.trim, [54, 58, 62], seed + 1, { glass: true, canopy: true })
+    for (let fl = 0; fl < 3; fl++) {
+      const wy = baseY - 112 - fl * 75
+      for (const dx of [-30, 30]) {
+        drawWindow(buf, cx + dx, wy, 28, 30, pal.trim, noise(dx, fl, seed) > 0.38, seed + fl * 11 + dx, { balcony: true })
+      }
+    }
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawFlatRoof(buf, x0 - 3, baseY - 370, fw + 6, 68, 24, pal.band, [92, 96, 100], seed + 9)
+  } else if (variant === 3) {
+    // 3: Prédio misto de 3 andares (comércio com toldo no térreo + 2 pavimentos residenciais)
+    const fw = 216,
+      fh = 214,
+      x0 = cx - fw * 0.5
+    buf.box(x0, baseY - fh, fw, fh, 10, pal.wall, 0, 0.22, 0.82, 18, 0.18, seed)
+    drawBrickTexture(buf, x0, baseY - 76, fw, 76, 11, [142, 86, 66], seed + 1)
+    drawHumanDoor(buf, cx - 54, baseY, 48, 70, [68, 52, 42], [90, 62, 42], seed + 2, { glass: true })
+    // Vitrine comercial ao lado da entrada térrea
+    buf.box(cx - 8, baseY - 56, 98, 42, 13, [46, 44, 42], 0, 0.18, 0.66, 20)
+    buf.box(cx - 4, baseY - 52, 90, 34, 15, [228, 192, 128], 0, 0.12, 0.92, 190, 0.06, seed + 3)
+    // Toldo comercial listrado acima da vitrine e porta
+    for (let i = 0; i < 12; i++) {
+      const sx = x0 + 6 + i * 17
+      buf.box(sx, baseY - 78, 17, 14, 20, i % 2 ? [222, 214, 196] : [52, 98, 86], 0, 0.42, 0.86, 20)
+    }
+    for (let fl = 0; fl < 2; fl++) {
+      const wy = baseY - 114 - fl * 64
+      for (let wi = 0; wi < 4; wi++) {
+        const wx = x0 + 28 + wi * 53
+        drawWindow(buf, wx, wy, 24, 28, pal.trim, noise(wx, fl, seed) > 0.4, seed + wi + fl * 7, { shutters: true })
+      }
+    }
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawClayRoof(buf, x0 - 10, baseY - 284, fw + 20, 74, 26, baseY - 248, [146, 74, 50], [74, 36, 24], seed + 6)
+  } else if (variant === 4) {
+    // 4: Edifício modernista brasileiro largo com pilotis, brise-soleil e terraço verde
+    const fw = 244,
+      fh = 224,
+      x0 = cx - fw * 0.5
+    // Térreo recuado sob pilotis (colunas de concreto + hall envidraçado largo)
+    buf.box(x0 + 8, baseY - 76, fw - 16, 76, 9, [132, 134, 130], 0, 0.18, 0.62, 18)
+    drawHumanDoor(buf, cx, baseY, 58, 72, [58, 64, 68], [68, 72, 76], seed + 1, { glass: true })
+    for (const px of [x0 + 6, x0 + 64, x0 + fw - 72, x0 + fw - 14]) {
+      buf.box(px, baseY - 78, 9, 78, 19, [186, 184, 178], 0.12, 0.2, 0.86, 20, 0.14, seed + px)
+    }
+    // Corpo elevado em 2 pavimentos com janelas em fita e brises
+    buf.box(x0, baseY - fh, fw, fh - 76, 11, pal.wall, 0, 0.22, 0.84, 18, 0.12, seed + 2)
+    for (let fl = 0; fl < 2; fl++) {
+      const fy = baseY - 118 - fl * 68
+      buf.box(x0 - 3, fy + 22, fw + 6, 5, 16, pal.band, 0, -0.3, 0.9, 20)
+      buf.box(x0 + 14, fy - 12, fw - 28, 30, 14, [54, 62, 68], 0, 0.16, 0.78, 22)
+      for (let bi = 0; bi < 6; bi++) {
+        const bx = x0 + 18 + bi * 35
+        const lit = noise(bi, fl, seed + 4) > 0.44
+        buf.box(bx, fy - 9, 30, 24, 15, lit ? [216, 178, 116] : [58, 72, 82], 0, 0.12, 0.9, lit ? 176 : 114, 0.08, seed + bi)
+        // Brise vertical fino
+        buf.box(bx + 10, fy - 11, 2, 28, 17, [196, 192, 182], 0.2, 0.2, 0.88, 20)
+        buf.box(bx + 21, fy - 11, 2, 28, 17, [196, 192, 182], 0.2, 0.2, 0.88, 20)
+      }
+    }
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    drawFlatRoof(buf, x0 - 4, baseY - 292, fw + 8, 72, 24, pal.band, [106, 106, 102], seed + 7, { garden: true })
+  } else if (variant === 5) {
+    // 5: Edifício de tijolinho de 4 andares com cobertura recuada
+    const fw = 188,
+      fh = 278,
+      x0 = cx - fw * 0.5
+    drawBrickTexture(buf, x0, baseY - fh, fw, fh, 10, pal.wall, seed)
+    buf.box(x0, baseY - 76, fw, 76, 11, [142, 134, 126], 0, 0.24, 0.76, 20, 0.2, seed + 1)
+    drawHumanDoor(buf, cx, baseY, 48, 72, [68, 60, 56], [90, 58, 40], seed + 2, { double: true, transom: true, canopy: true })
+    for (const dx of [-58, 58]) drawWindow(buf, cx + dx, baseY - 40, 24, 26, pal.trim, dx > 0, seed + dx)
+    for (let fl = 0; fl < 3; fl++) {
+      const wy = baseY - 110 - fl * 66
+      for (const dx of [-56, 0, 56]) {
+        drawWindow(buf, cx + dx, wy, 26, 28, pal.trim, noise(dx, fl, seed) > 0.4, seed + fl * 13 + dx, { balcony: true })
+      }
+    }
+    finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
+    // Cobertura recuada no 4º andar
+    const cw = fw - 44
+    buf.box(cx - cw * 0.5, baseY - fh - 38, cw, 40, 22, [196, 186, 174], 0, 0.2, 0.86, 18, 0.14, seed + 5)
+    for (const dx of [-34, 34]) drawWindow(buf, cx + dx, baseY - fh - 18, 28, 20, pal.trim, true, seed + dx + 80)
+    drawFlatRoof(buf, cx - cw * 0.5 - 3, baseY - 360, cw + 6, 48, 26, pal.band, [98, 96, 94], seed + 6, { penthouse: false })
+  } else if (variant === 6) {
+    // 6: Sobrado comercial de esquina escalonado (2 andares à esquerda + terraço baixo à direita)
+    const lx = cx - 94,
+      lw = 114,
+      lh = 166
+    const rx = cx + 18,
+      rw = 76,
+      rh = 92
+    buf.box(lx, baseY - lh, lw, lh, 10, pal.wall, 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(rx, baseY - rh, rw, rh, 10, [186, 166, 142], 0, 0.22, 0.8, 18, 0.16, seed + 1)
+    buf.box(lx - 2, baseY - 82, lw + 4, 5, 13, pal.band, 0, -0.25, 0.88, 20)
+    drawHumanDoor(buf, lx + 46, baseY, 46, 70, pal.trim, [92, 62, 40], seed + 2, { glass: true, canopy: true })
+    drawWindow(buf, rx + 38, baseY - 46, 36, 32, pal.trim, true, seed + 3)
+    drawWindow(buf, lx + 34, baseY - 122, 24, 32, pal.trim, true, seed + 4, { balcony: true })
+    drawWindow(buf, lx + 82, baseY - 122, 24, 32, pal.trim, false, seed + 5, { balcony: true })
+    finishFacade(buf, lx, rx + rw, baseY, lh, seed)
+    drawFlatRoof(buf, rx - 2, baseY - 138, rw + 6, 50, 22, pal.band, [112, 108, 102], seed + 6, { penthouse: false, tank: false, garden: true })
+    drawClayRoof(buf, lx - 10, baseY - 234, lw + 20, 72, 26, baseY - 198, [144, 76, 50], [72, 38, 24], seed + 7)
   } else {
-    buf.box(cx - 68, baseY - 186, 136, 70, 24, pal.band, 0, -0.1, 0.9, 20, 0.18, seed + 9)
-    buf.box(cx - 60, baseY - 178, 120, 54, 26, [98, 98, 96], 0, 0, 0.72, 20, 0.30, seed + 10)
-    // Sombra interna da platibanda (norte e leste)
-    buf.box(cx - 60, baseY - 178, 120, 9, 27, [64, 66, 66], 0, 0, 0.5, 20, 0.12, seed + 11)
-    buf.box(cx - 60, baseY - 178, 9, 54, 27, [68, 70, 70], 0, 0, 0.54, 20, 0.12, seed + 12)
-    // Casinha da escada / claraboia e caixa d'água
-    buf.box(cx - 42, baseY - 168, 34, 24, 32, pal.wall.map((c) => c * 0.9), 0, -0.1, 0.88, 20, 0.16, seed + 13)
-    buf.sphere(cx + 26, baseY - 158, 12, 11, 34, [82, 112, 128], 0.88, 28, seed + 14, 0.4, 0.25)
-    buf.box(cx - 4, baseY - 166, 18, 13, 31, [126, 126, 122], 0.1, 0.1, 0.84, 22, 0.16, seed + 15)
+    // 7: Bloco residencial em degraus (4 andares à esquerda descendo para 3 andares com jardim à direita)
+    const lx = cx - 114,
+      lw = 128,
+      lh = 276
+    const rx = cx + 10,
+      rw = 104,
+      rh = 208
+    buf.box(lx, baseY - lh, lw, lh, 10, pal.wall, 0, 0.22, 0.82, 18, 0.16, seed)
+    buf.box(rx, baseY - rh, rw, rh, 9, pal.wall.map((c) => c * 0.94), 0, 0.22, 0.8, 18, 0.16, seed + 1)
+    buf.box(lx, baseY - 76, lw + rw - 4, 76, 11, pal.band.map((c) => c * 0.92), 0, 0.24, 0.76, 20, 0.2, seed + 2)
+    drawHumanDoor(buf, cx - 22, baseY, 52, 72, pal.trim, [56, 62, 60], seed + 3, { glass: true, canopy: true })
+    drawWindow(buf, rx + 58, baseY - 40, 32, 28, pal.trim, true, seed + 4)
+    for (let fl = 0; fl < 3; fl++) {
+      const wy = baseY - 112 - fl * 66
+      drawWindow(buf, lx + 34, wy, 26, 28, pal.trim, noise(fl, 1, seed) > 0.4, seed + fl * 5, { balcony: true })
+      drawWindow(buf, lx + 92, wy, 26, 28, pal.trim, noise(fl, 2, seed) > 0.4, seed + fl * 7, { balcony: true })
+      if (fl < 2) {
+        drawWindow(buf, rx + 54, wy, 36, 28, pal.trim, noise(fl, 3, seed) > 0.35, seed + fl * 11, { balcony: true })
+      }
+    }
+    finishFacade(buf, lx, rx + rw, baseY, lh, seed)
+    drawFlatRoof(buf, rx - 2, baseY - 260, rw + 6, 56, 22, pal.band, [98, 104, 98], seed + 8, { penthouse: false, tank: false, garden: true })
+    drawFlatRoof(buf, lx - 4, baseY - 340, lw + 8, 68, 26, pal.band, [96, 98, 96], seed + 9)
   }
 
   return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
 }
 
-function makeKiosk(kind) {
+function makeKiosk(kind, variant = 0) {
   const isPharmacy = kind === 'farmacia'
   const isShelter = kind === 'abrigo'
-  const W = 196,
-    H = 180
   const pxPerWorld = 4.2
-  const buf = new PBRCanvas(W, H)
-  const cx = W * 0.5,
-    baseY = H - 14
-  const wood = [116, 82, 54],
-    woodDark = [58, 38, 24]
 
   if (isShelter) {
-    // Abrigo construído pelo Orbe: madeira rústica e cobertura de palha/tábuas foscas
+    const W = 176,
+      H = 160
+    const buf = new PBRCanvas(W, H)
+    const cx = W * 0.5,
+      baseY = H - 14
+    const wood = [116, 82, 54],
+      woodDark = [58, 38, 24]
     for (const dir of [-1, 1]) {
-      buf.branch(cx + dir * 56, baseY, 4.4, cx + dir * 56, baseY - 86, 4.0, 20, 22, wood, woodDark, 51 + dir, 0.78)
+      buf.branch(cx + dir * 50, baseY, 4.2, cx + dir * 50, baseY - 78, 3.8, 20, 22, wood, woodDark, 51 + dir, 0.78)
     }
-    drawClayRoof(buf, cx - 68, baseY - 122, 136, 56, 28, baseY - 118, [132, 102, 66], [76, 56, 34], 404)
+    drawClayRoof(buf, cx - 62, baseY - 114, 124, 52, 28, baseY - 110, [132, 102, 66], [76, 56, 34], 404)
     return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
   }
 
-  // Loja urbana / Farmácia de bairro com fachada em alvenaria, vitrine iluminada e telhado colonial
-  const wall = isPharmacy ? [224, 222, 214] : [206, 188, 158]
-  buf.box(cx - 64, baseY - 76, 128, 76, 10, wall, 0, 0.22, 0.84, 18, 0.14, 41)
-  // Vitrine comercial recuada com brilho interno acolhedor
-  buf.box(cx - 52, baseY - 56, 104, 40, 12, [42, 46, 44], 0, 0.12, 0.38, 18, 0.08, 42)
-  // Luz quente interior da vitrine (emissiva à noite!)
-  buf.box(cx - 48, baseY - 52, 96, 34, 13, isPharmacy ? [214, 232, 224] : [234, 194, 126], 0, 0.1, 0.92, 198, 0.06, 43)
+  const arch = SHOP_ARCH[kind]?.[variant] ?? { w: 204, h: 186 }
+  const W = arch.w,
+    H = arch.h
+  const buf = new PBRCanvas(W, H)
+  const cx = Math.round(W * 0.5),
+    baseY = H - 14
+  const seed = (isPharmacy ? 511 : 522) + variant * 47
+  const fw = W - 44,
+    fh = 86,
+    x0 = cx - Math.round(fw * 0.5)
+  const wood = [116, 82, 54],
+    woodDark = [58, 38, 24]
 
-  // Itens na vitrine
-  for (let i = 0; i < 6; i++) {
-    const ix = cx - 35 + i * 14
-    const iy = baseY - 24
-    if (isPharmacy) {
-      buf.box(ix - 3, iy - 11, 6, 10, 16, i % 2 ? [134, 188, 184] : [196, 146, 76], -0.2, 0.1, 0.88, 114)
-    } else {
-      const cols = [
-        [176, 42, 34],
-        [204, 116, 28],
-        [198, 158, 44],
-        [124, 154, 52],
-        [72, 34, 84],
-        [192, 78, 36],
-      ]
-      buf.sphere(ix, iy - 4, 5.2, 4.8, 16, cols[i % cols.length], 0.88, 28)
+  const wall = isPharmacy
+    ? variant % 2
+      ? [214, 222, 220]
+      : [226, 224, 216]
+    : variant % 2
+      ? [196, 174, 146]
+      : [208, 190, 160]
+  buf.box(x0, baseY - fh, fw, fh, 10, wall, 0, 0.22, 0.84, 18, 0.14, seed)
+
+  // Porta real de entrada em escala humana (~42 px = 10 world px de largura!) ao lado da vitrine
+  const doorX = variant % 2 ? cx : x0 + fw - 32
+  drawHumanDoor(buf, doorX, baseY, 42, 68, woodDark, wood, seed + 2, { glass: true })
+
+  // Vitrine comercial iluminada com produtos visíveis
+  const vitrines = variant % 2 ? [[x0 + 10, 56], [x0 + fw - 66, 56]] : [[x0 + 10, fw - 72]]
+  for (const [vx, vw] of vitrines) {
+    buf.box(vx, baseY - 62, vw, 42, 12, [42, 46, 44], 0, 0.12, 0.42, 18)
+    buf.box(vx + 3, baseY - 59, vw - 6, 36, 13, isPharmacy ? [214, 232, 224] : [234, 194, 126], 0, 0.1, 0.92, 196, 0.06, seed + vx)
+    const itemCount = Math.max(2, Math.floor((vw - 12) / 13))
+    for (let i = 0; i < itemCount; i++) {
+      const ix = vx + 10 + i * 13
+      const iy = baseY - 26
+      if (isPharmacy) {
+        buf.box(ix - 3, iy - 11, 6, 10, 16, i % 2 ? [134, 188, 184] : [196, 146, 76], -0.2, 0.1, 0.88, 114)
+      } else {
+        const cols = [
+          [176, 42, 34],
+          [204, 116, 28],
+          [198, 158, 44],
+          [124, 154, 52],
+          [72, 34, 84],
+        ]
+        buf.sphere(ix, iy - 4, 4.6, 4.3, 16, cols[i % cols.length], 0.88, 28)
+      }
     }
+    buf.box(vx - 1, baseY - 20, vw + 2, 20, 18, wood, 0, 0.28, 0.78, 20, 0.22, seed + 5)
+    buf.box(vx - 2, baseY - 23, vw + 4, 4, 19, [152, 110, 70], 0, -0.38, 0.9, 22)
   }
 
-  // Soleira e balcão de madeira fosca
-  buf.box(cx - 62, baseY - 18, 124, 18, 18, wood, 0, 0.3, 0.78, 20, 0.22, 44)
-  buf.box(cx - 64, baseY - 22, 128, 5, 20, [152, 110, 70], 0, -0.4, 0.92, 24, 0.18, 45)
+  finishFacade(buf, x0, x0 + fw, baseY, fh, seed)
 
-  for (let i = -2; i <= 2; i++) buf.box(cx + i * 23, baseY - 53, 2, 32, 21, woodDark, 0.12, 0.2, 0.72)
-  buf.box(cx - 48, baseY - 46, 96, 2, 21, woodDark, 0, 0.16, 0.72)
-  buf.box(cx - 66, baseY, 132, 5, 22, [136, 128, 108], 0, -0.4, 0.88, 22, 0.24, 83)
-  for (let x = cx - 57; x < cx + 62; x += 12) {
-    buf.box(x, baseY - 16, 1, 16, 23, woodDark, 0.2, 0.3, 0.68)
-  }
-  finishFacade(buf, cx, baseY, 54, isPharmacy ? 41 : 42)
-
-  // Toldo de lona tecida fosca (zero plástico!) inclinado sobre a calçada
-  const stripes = 9
-  const awnTop = baseY - 82,
-    awnBot = baseY - 54
-  const stA = isPharmacy ? [158, 48, 40] : [36, 88, 112]
-  const stB = [222, 212, 192]
+  // Toldo listrado fosco sobre a entrada e vitrine
+  const stripes = 11
+  const awnTop = baseY - 94,
+    awnBot = baseY - 70
+  const stA = isPharmacy ? (variant % 2 ? [42, 116, 98] : [158, 48, 40]) : variant % 2 ? [146, 78, 48] : [36, 88, 112]
+  const stB = [224, 214, 194]
   for (let py = Math.floor(awnTop); py <= Math.ceil(awnBot + 4); py++) {
     const v = clamp((py - awnTop) / (awnBot - awnTop), 0, 1)
-    const halfW = 62 + v * 6
+    const halfW = fw * 0.5 + 2 + v * 5
     for (let px = Math.floor(cx - halfW); px <= Math.ceil(cx + halfW); px++) {
       const u = (px - (cx - halfW)) / (2 * halfW)
       const segF = u * stripes
       const segI = Math.floor(segF)
       const locU = (segF - segI) * 2 - 1
-      const scallop = Math.sqrt(Math.max(0, 1 - locU * locU * 0.85)) * 4.0
+      const scallop = Math.sqrt(Math.max(0, 1 - locU * locU * 0.85)) * 3.5
       if (py > awnBot + scallop) continue
       const col = segI % 2 ? stB : stA
-      const weave = fbm2(px * 0.55, py * 0.55, 81, 2)
+      const weave = fbm2(px * 0.55, py * 0.55, 81 + variant, 2)
       const sh = (0.74 + weave * 0.24) * (py > awnBot ? 0.6 : 1.0)
       buf.plot(px, py, 34 + (1 - v) * 14, col[0] * sh, col[1] * sh, col[2] * sh, 1, locU * 0.32, 0.45, 0.82 + (1 - v) * 0.16, 20)
     }
   }
 
-  // Telhado colonial acima da platibanda comercial
-  drawClayRoof(
-    buf,
-    cx - 70,
-    baseY - 144,
-    140,
-    66,
-    40,
-    baseY - 114,
-    isPharmacy ? [138, 66, 48] : [148, 76, 52],
-    [72, 34, 24],
-    isPharmacy ? 511 : 522,
-  )
+  if (variant % 2 === 1) {
+    drawFlatRoof(buf, x0 - 4, baseY - 156, fw + 8, 66, 38, [168, 158, 144], [108, 104, 98], seed + 9, { penthouse: false, tank: false })
+  } else {
+    drawClayRoof(buf, x0 - 8, baseY - 154, fw + 16, 66, 40, baseY - 124, isPharmacy ? [138, 66, 48] : [148, 76, 52], [72, 34, 24], seed + 8)
+  }
 
-  // Letreiro luminoso discreto da Farmácia
   if (isPharmacy) {
-    const my = baseY - 88
-    buf.sphere(cx, my + 1, 19, 18, 63, [93, 69, 55], 0.75, 22)
-    buf.sphere(cx, my, 17, 16, 68, [238, 234, 222], 0.96, 28, 0, 0, 0.08)
-    buf.box(cx - 9, my - 3.5, 18, 7, 74, [172, 38, 32], 0, 0.1, 0.96, 28)
-    buf.box(cx - 3.5, my - 9, 7, 18, 74, [172, 38, 32], 0, 0.1, 0.96, 28)
+    const my = baseY - 102
+    buf.sphere(cx, my + 1, 18, 17, 63, [93, 69, 55], 0.75, 22)
+    buf.sphere(cx, my, 16, 15, 68, [238, 234, 222], 0.96, 28, 0, 0, 0.08)
+    const crossCol = variant % 2 ? [36, 134, 92] : [172, 38, 32]
+    buf.box(cx - 8.5, my - 3.2, 17, 6.4, 74, crossCol, 0, 0.1, 0.96, 28)
+    buf.box(cx - 3.2, my - 8.5, 6.4, 17, 74, crossCol, 0, 0.1, 0.96, 28)
   }
 
   return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
@@ -1200,10 +1623,10 @@ function makeRock(composition, variant) {
 }
 
 function makeFruit(species, rot) {
-  // Frutos foscamente texturizados em escala botânica fiel (zero aspecto de bolinha de plástico!)
+  // Frutos foscamente texturizados em escala botânica fiel (proporcionais ao Orbe e às portas)
   const W = 44,
     H = 44
-  const pxPerWorld = 5.4
+  const pxPerWorld = 7.6
   const buf = new PBRCanvas(W, H)
   const cx = W * 0.5,
     cy = H * 0.62
@@ -1319,7 +1742,7 @@ function makeHerb(kind, variant) {
 function makeMureta() {
   const W = 112,
     H = 80
-  const pxPerWorld = 4.4
+  const pxPerWorld = 5.2
   const buf = new PBRCanvas(W, H)
   const cx = W * 0.5,
     baseY = H - 12
@@ -1377,7 +1800,7 @@ function makePlaca() {
 function makeProp(kind) {
   const W = 60,
     H = 60
-  const pxPerWorld = 4.8
+  const pxPerWorld = 6.2
   const buf = new PBRCanvas(W, H)
   const cx = W * 0.5,
     baseY = H - 12
@@ -1396,7 +1819,7 @@ function makeProp(kind) {
 function makeAnimal(family, frame) {
   const W = 68,
     H = 56
-  const pxPerWorld = 5.4
+  const pxPerWorld = 7.0
   const buf = new PBRCanvas(W, H)
   const cx = W * 0.5,
     cy = H * 0.62
@@ -1501,50 +1924,56 @@ export function buildAtlas() {
     rowH = Math.max(rowH, h)
   }
 
-  // Edificações urbanas primeiro (maiores)
-  for (let v = 0; v < 4; v++) pack(`predio:${v}`, makeBuilding(v))
-  for (let v = 0; v < 6; v++) pack(`casa:${v}`, makeHouse(v))
-  pack('loja', makeKiosk('loja'))
-  pack('farmacia', makeKiosk('farmacia'))
-  pack('abrigo', makeKiosk('abrigo'))
-  for (let f = 0; f < FOUNTAIN_FRAMES; f++) pack(`fonte:${f}`, makeFountain(f))
-  pack('poste', makeLamp())
-  pack('banco', makeBench())
-  pack('mureta', makeMureta())
-  pack('tronco', makeTronco())
-  pack('placa', makePlaca())
-  pack('material', makeProp('material'))
-  pack('remedio', makeProp('remedio'))
+  // Monta e empacota por altura decrescente para aproveitamento máximo do atlas
+  const queued = []
+  const queue = (key, item) => queued.push([key, item])
+
+  for (let v = 0; v < BUILDING_ARCH.length; v++) queue(`predio:${v}`, makeBuilding(v))
+  for (let v = 0; v < HOUSE_ARCH.length; v++) queue(`casa:${v}`, makeHouse(v))
+  for (let v = 0; v < SHOP_ARCH.loja.length; v++) queue(`loja:${v}`, makeKiosk('loja', v))
+  for (let v = 0; v < SHOP_ARCH.farmacia.length; v++) queue(`farmacia:${v}`, makeKiosk('farmacia', v))
+  queue('abrigo', makeKiosk('abrigo'))
+  for (let f = 0; f < FOUNTAIN_FRAMES; f++) queue(`fonte:${f}`, makeFountain(f))
+  queue('poste', makeLamp())
+  queue('banco', makeBench())
+  queue('mureta', makeMureta())
+  queue('tronco', makeTronco())
+  queue('placa', makePlaca())
+  queue('material', makeProp('material'))
+  queue('remedio', makeProp('remedio'))
 
   // Árvores botânicas brasileiras
   for (let stage = 2; stage >= 0; stage--)
     for (let sp = 0; sp < 7; sp++)
-      for (let v = 0; v < 2; v++) pack(`arvore:${sp}:${stage}:${v}`, makeTree(sp, stage, v))
+      for (let v = 0; v < 2; v++) queue(`arvore:${sp}:${stage}:${v}`, makeTree(sp, stage, v))
 
   // Rochas
-  for (let c = 0; c < 4; c++) for (let v = 0; v < 3; v++) pack(`pedra:${c}:${v}`, makeRock(c, v))
+  for (let c = 0; c < 4; c++) for (let v = 0; v < 3; v++) queue(`pedra:${c}:${v}`, makeRock(c, v))
 
   // Plantas rasteiras e flores silvestres
   for (const kind of ['erva', 'broto', 'muda'])
-    for (let v = 0; v < 2; v++) pack(`${kind}:${v}`, makeHerb(kind, v))
+    for (let v = 0; v < 2; v++) queue(`${kind}:${v}`, makeHerb(kind, v))
 
   // Frutos foscamente texturizados
   for (let sp = 0; sp < 5; sp++) {
-    pack(`fruto:${sp}:0`, makeFruit(sp, false))
-    pack(`fruto:${sp}:1`, makeFruit(sp, true))
+    queue(`fruto:${sp}:0`, makeFruit(sp, false))
+    queue(`fruto:${sp}:1`, makeFruit(sp, true))
   }
 
   // Fauna (incluindo ave pousada + quadros de voo)
-  pack('fauna:ave:perched', makeAnimal('ave', 'perched'))
+  queue('fauna:ave:perched', makeAnimal('ave', 'perched'))
   for (let f = 0; f < 4; f++) {
-    pack(`fauna:ave:${f}`, makeAnimal('ave', f))
-    pack(`fauna:inseto:${f}`, makeAnimal('inseto', f))
+    queue(`fauna:ave:${f}`, makeAnimal('ave', f))
+    queue(`fauna:inseto:${f}`, makeAnimal('inseto', f))
   }
   for (let f = 0; f < 2; f++) {
-    pack(`fauna:anfibio:${f}`, makeAnimal('anfibio', f))
-    pack(`fauna:roedor:${f}`, makeAnimal('roedor', f))
-    pack(`fauna:reptil:${f}`, makeAnimal('reptil', f))
+    queue(`fauna:anfibio:${f}`, makeAnimal('anfibio', f))
+    queue(`fauna:roedor:${f}`, makeAnimal('roedor', f))
+    queue(`fauna:reptil:${f}`, makeAnimal('reptil', f))
   }
+
+  queued.sort((a, b) => b[1].buf.h - a[1].buf.h || b[1].buf.w - a[1].buf.w)
+  for (const [key, item] of queued) pack(key, item)
 
   return { albedo, normal, sprites, width: ATLAS_W, height: ATLAS_H }
 }

@@ -429,6 +429,7 @@ function refresh() {
   const energyPct = clamp(Math.round(p.energy), 0, 100)
   const reservePct = clamp(Math.round(p.reserve), 0, 100)
   const healthPct = clamp(Math.round(p.health), 0, 100)
+  const joyPct = clamp(Math.round((state.joy ?? 0.28) * 100), 0, 100)
   $('energy').textContent = 'Energia ' + energyPct + '%'
   $('energy').style.setProperty('--pct', energyPct + '%')
   $('reserve').textContent = 'Reserva ' + reservePct + '%'
@@ -436,6 +437,8 @@ function refresh() {
   $('health').textContent = 'Saúde ' + healthPct + '%' + (p.ill ? ' · indisposição' : '')
   $('health').style.setProperty('--pct', healthPct + '%')
   $('health').classList.toggle('ill', Boolean(p.ill))
+  $('joy').textContent = 'Alegria ' + joyPct + '%'
+  $('joy').style.setProperty('--pct', joyPct + '%')
 
   const tempEl = $('temperature')
   tempEl.textContent = 'Corpo ' + p.temperature.toFixed(1).replace('.', ',') + ' °C · ' + state.exposure
@@ -457,7 +460,8 @@ function refresh() {
       : '')
   if (budget) $('spend').textContent = 'OpenRouter · ' + cash(budget.used, 4) + ' de ' + cash(budget.limit)
   for (const el of all('#chat input,#chat button')) el.disabled = !alive
-  $('move').disabled = $('place').disabled = !local || !alive || state.inFlight
+  $('move').disabled = $('place').disabled = $('feed-orbe').disabled = !local || !alive || state.inFlight
+  $('pet-orbe').disabled = $('tickle-orbe').disabled = !alive
   $('move').setAttribute('aria-pressed', String(move))
   $('world').classList.toggle('action', move || !!$('place').value)
   $('scale').textContent = Math.round(scale * 100) + '%'
@@ -498,6 +502,18 @@ $('place').onchange = () => {
   move = false
   refresh()
 }
+function triggerCare(btn, kind) {
+  lock(async () => {
+    btn.classList.add('care-pop')
+    setTimeout(() => btn.classList.remove('care-pop'), 220)
+    viewport.setOverlay({ carePulse: { kind, at: performance.now() } })
+    sound.playCare(kind)
+    await command('care', { kind })
+  })
+}
+$('feed-orbe').onclick = () => triggerCare($('feed-orbe'), 'alimentar')
+$('pet-orbe').onclick = () => triggerCare($('pet-orbe'), 'carinho')
+$('tickle-orbe').onclick = () => triggerCare($('tickle-orbe'), 'cocegas')
 $('center').onclick = () => {
   center = null
   viewport.locate()
@@ -505,7 +521,7 @@ $('center').onclick = () => {
 }
 function zoom(factor) {
   if (sensory(tab)) return
-  scale = clamp(scale * factor, 0.45, 4.0)
+  scale = clamp(scale * factor, 0.45, 5.5)
   refresh()
 }
 $('less').onclick = () => zoom(0.8)
@@ -535,7 +551,7 @@ canvas.onpointerdown = (e) => {
     tab === 'global' &&
     !state.inFlight &&
     !$('place').value &&
-    (move || dist(point, state.body) < 14)
+    (move || dist(point, state.body) < 10)
   const place = $('place').value
   canvas.setPointerCapture(e.pointerId)
   gesture = {

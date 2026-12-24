@@ -1,6 +1,10 @@
 const labels = {
   falar: 'Orbe',
   voz: 'Você',
+  carinho: 'Carinho',
+  cocegas: 'Cócegas',
+  alimento: 'Alimento',
+  brincadeira: 'Brincadeira',
   percepcao: 'Percepção',
   refletir: 'Reflexão',
   planejar: 'Plano',

@@ -179,6 +179,7 @@ export function camera(canvas) {
     place: '',
     move: false,
     whisper: null,
+    carePulse: null,
     onFrame: null,
   }
 
@@ -265,7 +266,7 @@ export function camera(canvas) {
       const age = (performance.now() - overlay.whisper.at) / 1000
       if (age < 8.5) {
         const fade = age < 0.35 ? age / 0.35 : age > 7.0 ? (8.5 - age) / 1.5 : 1
-        const bp = toScreen(body.x, body.y - (state.body.held ? 18 : 13))
+        const bp = toScreen(body.x, body.y - (state.body.held ? 14 : 9))
         ctx.save()
         ctx.scale(dpi, dpi)
         drawWhisper(ctx, bp.x / dpi, bp.y / dpi, overlay.whisper.text, fade, Math.min(250, canvas.clientWidth * 0.42))
@@ -304,7 +305,18 @@ export function camera(canvas) {
 
     if (useRealistic) {
       sizeTarget(glCanvas, pxW, pxH)
-      const info = realistic.draw(scene, state, mode, focus, w, h, body, phase, overlay.pointerWorld)
+      const info = realistic.draw(
+        scene,
+        state,
+        mode,
+        focus,
+        w,
+        h,
+        body,
+        phase,
+        overlay.pointerWorld,
+        overlay.carePulse,
+      )
       drawOverlays(w, h, focus, body, dpi)
       if (overlay.onFrame) overlay.onFrame(info, focus)
       if (!document.hidden) frameId = requestAnimationFrame(draw)

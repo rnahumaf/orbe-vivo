@@ -1,8 +1,8 @@
 import { cell, clamp, dist, label, radius, stream, tile } from './land.js'
 import { fruit, grassAt, rocks, trees } from './nature.js'
-import { moisture, spacing } from './soil.js'
+import { canalFlow, moisture, spacing } from './soil.js'
 import { shade, sky } from './environment.js'
-import { cityZone } from './city.js'
+import { buildingSpec, buildingVariant, cityZone } from './city.js'
 import { buildAtlas, FOUNTAIN_FRAMES } from './atlas.js'
 import { loadGroundMaterials } from './materials.js'
 import { OrbeMotion } from './pose.js'
@@ -224,6 +224,8 @@ export function createRealisticRenderer(canvas) {
   const reflectionTex = createDataTex()
   const fieldTexA = createDataTex()
   const fieldTexB = createDataTex()
+  const fieldTexC = createDataTex()
+  let hasCanal = false
   let fieldKey = ''
   let fieldRect = [0, 0, 1, 1]
 
@@ -366,21 +368,45 @@ export function createRealisticRenderer(canvas) {
     const rows = Math.max(2, Math.ceil(fh / FIELD_STEP))
     const bufA = new Uint8Array(cols * rows * 4)
     const bufB = new Uint8Array(cols * rows * 4)
+    const bufC = new Uint8Array(cols * rows * 4)
     const expGrid = new Float32Array(cols * rows)
     const spGrid = new Float32Array(cols * rows)
     const stGrid = new Float32Array(cols * rows)
     const wearMap = s.wear || {}
     const soilMap = s.soil || {}
     const roofs = s.roofs || []
+    const floodedCanals = canalFlow(s)
 
     const wearGrid = new Float32Array(cols * rows)
     const sandGrid = new Float32Array(cols * rows)
+    const canalWaterGrid = new Float32Array(cols * rows)
+    const canalDryGrid = new Float32Array(cols * rows)
+    hasCanal = false
     if (!knownMode) {
       for (const [ck, val] of Object.entries({ ...wearMap, ...soilMap })) {
         const [ci, cj] = ck.split(',').map(Number)
         const wx = ci * spacing + 4,
           wy = cj * spacing + 4
         if (wx < left - 16 || wy < top - 16 || wx > left + fw + 16 || wy > top + fh + 16) continue
+        if (val === 'canal') {
+          const wetCanal = floodedCanals.has(ck)
+          if (wetCanal) hasCanal = true
+          const gx0 = Math.max(0, Math.floor((wx - 11 - left) / FIELD_STEP))
+          const gx1 = Math.min(cols - 1, Math.ceil((wx + 11 - left) / FIELD_STEP))
+          const gy0 = Math.max(0, Math.floor((wy - 11 - top) / FIELD_STEP))
+          const gy1 = Math.min(rows - 1, Math.ceil((wy + 11 - top) / FIELD_STEP))
+          for (let gy = gy0; gy <= gy1; gy++) {
+            const dy = top + (gy + 0.5) * FIELD_STEP - wy
+            for (let gx = gx0; gx <= gx1; gx++) {
+              const dx = left + (gx + 0.5) * FIELD_STEP - wx
+              const p = Math.exp(-(dx * dx + dy * dy) / 28)
+              const idx = gy * cols + gx
+              if (wetCanal) canalWaterGrid[idx] = Math.min(1, canalWaterGrid[idx] + p)
+              else canalDryGrid[idx] = Math.min(1, canalDryGrid[idx] + p)
+            }
+          }
+          continue
+        }
         const explicit = typeof val === 'string'
         const worn = explicit ? 1.2 : val / 900
         if (worn < 0.015) continue
@@ -396,6 +422,30 @@ export function createRealisticRenderer(canvas) {
             const idx = gy * cols + gx
             wearGrid[idx] += p
             if (val === 'caminho') sandGrid[idx] += p
+          }
+        }
+      }
+    } else {
+      for (const [ck, rec] of Object.entries(s.known || {})) {
+        if (rec?.soil !== 'canal') continue
+        const [ci, cj] = ck.split(',').map(Number)
+        const wx = ci * spacing + 4,
+          wy = cj * spacing + 4
+        if (wx < left - 16 || wy < top - 16 || wx > left + fw + 16 || wy > top + fh + 16) continue
+        const wetCanal = floodedCanals.has(ck)
+        if (wetCanal) hasCanal = true
+        const gx0 = Math.max(0, Math.floor((wx - 11 - left) / FIELD_STEP))
+        const gx1 = Math.min(cols - 1, Math.ceil((wx + 11 - left) / FIELD_STEP))
+        const gy0 = Math.max(0, Math.floor((wy - 11 - top) / FIELD_STEP))
+        const gy1 = Math.min(rows - 1, Math.ceil((wy + 11 - top) / FIELD_STEP))
+        for (let gy = gy0; gy <= gy1; gy++) {
+          const dy = top + (gy + 0.5) * FIELD_STEP - wy
+          for (let gx = gx0; gx <= gx1; gx++) {
+            const dx = left + (gx + 0.5) * FIELD_STEP - wx
+            const p = Math.exp(-(dx * dx + dy * dy) / 28)
+            const idx = gy * cols + gx
+            if (wetCanal) canalWaterGrid[idx] = Math.min(1, canalWaterGrid[idx] + p)
+            else canalDryGrid[idx] = Math.min(1, canalDryGrid[idx] + p)
           }
         }
       }
@@ -461,8 +511,10 @@ export function createRealisticRenderer(canvas) {
       const bench = o.type === 'banco'
       const facade = o.type === 'loja' || o.type === 'farmacia' || o.type === 'casa' || o.type === 'predio'
       if (!tree && !bench && !facade) continue
-      const rx = tree ? 5 + (o.stage ?? 2) * 2 : bench ? 11 : 19
-      const ry = tree ? rx * 0.74 : bench ? 5 : 6
+      const spec = facade ? buildingSpec(o) : null
+      const bScale = o.scale ?? 1
+      const rx = tree ? 5 + (o.stage ?? 2) * 2 : bench ? 11 : Math.round(((spec?.w ?? 196) / 4.2) * bScale * 0.42)
+      const ry = tree ? rx * 0.74 : bench ? 5 : 6.5
       const cx = (o.x - left) / FIELD_STEP - 0.5
       const cy = (o.y + (tree ? 0 : 1.8) - top) / FIELD_STEP - 0.5
       for (let y = Math.max(0, Math.ceil(cy - ry / FIELD_STEP)); y <= Math.min(rows - 1, cy + ry / FIELD_STEP); y++) {
@@ -483,19 +535,26 @@ export function createRealisticRenderer(canvas) {
       bufA[k] = clamp(Math.round(expGrid[idx] * 255), 0, 255)
       bufB[k] = clamp(Math.round(spGrid[idx] * 255), 0, 255)
       bufB[k + 1] = clamp(Math.round(stGrid[idx] * 255), 0, 255)
+      bufC[k] = clamp(Math.round(canalWaterGrid[idx] * 255), 0, 255)
+      bufC[k + 1] = clamp(Math.round(canalDryGrid[idx] * 255), 0, 255)
+      bufC[k + 3] = 255
     }
 
     gl.bindTexture(gl.TEXTURE_2D, fieldTexA)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, bufA)
     gl.bindTexture(gl.TEXTURE_2D, fieldTexB)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, bufB)
+    gl.bindTexture(gl.TEXTURE_2D, fieldTexC)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, cols, rows, 0, gl.RGBA, gl.UNSIGNED_BYTE, bufC)
   }
 
   function spriteKeyFor(o, t) {
     if (o.type === 'fonte') return `fonte:${Math.floor(t * 16) % FOUNTAIN_FRAMES}`
     if (o.type === 'arvore') return `arvore:${o.species ?? 0}:${o.stage ?? 2}:${(o.id || 0) % 2}`
-    if (o.type === 'casa') return `casa:${(o.id || 0) % 6}`
-    if (o.type === 'predio') return `predio:${(o.id || 0) % 4}`
+    if (o.type === 'casa') return `casa:${buildingVariant(o)}`
+    if (o.type === 'predio') return `predio:${buildingVariant(o)}`
+    if (o.type === 'loja') return `loja:${buildingVariant(o)}`
+    if (o.type === 'farmacia') return `farmacia:${buildingVariant(o)}`
     if (o.type === 'pedra') return `pedra:${o.composition ?? 0}:${(o.id || 0) % 3}`
     if (o.type === 'fruto') return `fruto:${o.species ?? 0}:${o.rot ? 1 : 0}`
     if (o.type === 'erva' || o.type === 'broto' || o.type === 'muda') return `${o.type}:${(o.id || 0) % 2}`
@@ -737,18 +796,44 @@ export function createRealisticRenderer(canvas) {
 
     const smoothVel = motion.velocity
     const speed = Math.hypot(smoothVel.x, smoothVel.y)
+    if ((motion.pet > 0.12 || motion.tickle > 0.12 || motion.play > 0.12) && particles.length < MAX_PARTICLES - 6) {
+      const rate = motion.tickle > 0.12 || motion.play > 0.12 ? 16 : 10
+      if (Math.random() < dt * rate) {
+        const isPet = motion.pet >= motion.tickle && motion.pet >= motion.play
+        const ang = Math.random() * Math.PI * 2
+        const rad = 2.6 + Math.random() * 3.4
+        particles.push({
+          x: body.x + Math.cos(ang) * rad,
+          y: body.y - 1.5 - motion.height + Math.sin(ang) * rad * 0.45,
+          vx: isPet ? (Math.random() - 0.5) * 3 : Math.cos(ang) * (5.5 + Math.random() * 6.5),
+          vy: isPet ? -5.5 - Math.random() * 4.5 : -6.5 - Math.random() * 6.5,
+          sx: isPet ? 0.54 : 0.46,
+          sy: isPet ? 0.54 : 0.46,
+          r: isPet ? 1.55 : 1.15,
+          g: isPet ? 0.92 : 1.52,
+          b: isPet ? 0.88 : 0.78,
+          a: 0.78,
+          rot: 0,
+          vrot: 0,
+          kind: 0,
+          age: 0,
+          life: isPet ? 1.0 + Math.random() * 0.45 : 0.6 + Math.random() * 0.3,
+          seed: Math.random() * 80,
+        })
+      }
+    }
     if (speed > 2.0 && (body.height || 0) < 1 && !body.held && particles.length < MAX_PARTICLES - 2) {
       trailAcc += speed * dt
       if (trailAcc > 3.8) {
         trailAcc = 0
         const wet = moisture(s, body.x, body.y)
         particles.push({
-          x: body.x + (Math.random() - 0.5) * 5,
-          y: body.y + 4 + (Math.random() - 0.5) * 2,
-          vx: -smoothVel.x * 0.15 + (Math.random() - 0.5) * 4,
-          vy: -3.0 - Math.random() * 3.5,
-          sx: 0.7,
-          sy: 0.7,
+          x: body.x + (Math.random() - 0.5) * 2.6,
+          y: body.y + 2.2 + (Math.random() - 0.5) * 1.2,
+          vx: -smoothVel.x * 0.15 + (Math.random() - 0.5) * 3,
+          vy: -2.2 - Math.random() * 2.5,
+          sx: 0.52,
+          sy: 0.52,
           r: wet > 0.55 ? 0.18 : 0.34,
           g: wet > 0.55 ? 0.14 : 0.38,
           b: wet > 0.55 ? 0.10 : 0.18,
@@ -789,10 +874,11 @@ export function createRealisticRenderer(canvas) {
     }
   }
 
-  function draw(map, state, mode, focus, w, h, position, phase, pointerWorld = null) {
+  function draw(map, state, mode, focus, w, h, position, phase, pointerWorld = null, carePulse = null) {
     if (gl.isContextLost()) return null
-    const s = { ...map, ...state }
     const now = performance.now()
+    const pulseActive = carePulse && now - carePulse.at < 2600 ? { kind: carePulse.kind, until: (state.t ?? 0) + 1 } : null
+    const s = { ...map, ...state, care: state.care || pulseActive }
     const rawDt = clamp((now - lastWall) / 1000, 0.001, 0.064)
     lastWall = now
     if (!motion || sceneId !== state.sceneId) {
@@ -842,7 +928,7 @@ export function createRealisticRenderer(canvas) {
     const sourceItems = knownMode ? Object.values(s.seen || {}) : s.items || []
     syncField(s, mode, x0, y0, w, h, sourceItems)
 
-    const visible = (o) => o.x > x0 - 48 && o.x < x0 + w + 48 && o.y > y0 - 96 && o.y < y0 + h + 72
+    const visible = (o) => o.x > x0 - 72 && o.x < x0 + w + 72 && o.y > y0 - 120 && o.y < y0 + h + 110
     const items = sourceItems.filter(visible)
     const fauna = animals.filter(visible)
 
@@ -887,18 +973,25 @@ export function createRealisticRenderer(canvas) {
       const key = spriteKeyFor(o, animTime)
       const sp = sprites.get(key)
       if (!sp) continue
-      const scale = o.type === 'pedra' ? (o.size ?? 6) / 6 : 1
+      const scale =
+        o.type === 'pedra'
+          ? (o.size ?? 6) / 6
+          : ['casa', 'predio', 'loja', 'farmacia'].includes(o.type)
+            ? (o.scale ?? 1)
+            : 1
       const wind =
         o.type === 'arvore'
           ? 0.58 + atmo.rain * 0.48
           : o.type === 'erva' || o.type === 'broto' || o.type === 'muda'
             ? 0.36 + atmo.rain * 0.32
             : 0
+      const worldW = sp.worldW * scale
+      const worldH = sp.worldH * scale
       drawList.push({
         y: o.y,
         x: o.x,
-        worldW: sp.worldW * scale,
-        worldH: sp.worldH * scale,
+        worldW,
+        worldH,
         u0: sp.u0,
         v0: sp.v0,
         u1: sp.u1,
@@ -911,7 +1004,7 @@ export function createRealisticRenderer(canvas) {
           o.type === 'arvore'
             ? 14 + (o.stage ?? 2) * 4.5
             : ['loja', 'farmacia', 'abrigo', 'casa', 'predio'].includes(o.type)
-              ? 25
+              ? worldW * 0.46
               : o.type === 'fonte'
                 ? 17
                 : o.type === 'banco'
@@ -921,10 +1014,10 @@ export function createRealisticRenderer(canvas) {
                     : o.type === 'pedra'
                       ? (o.size ?? 6) * 1.55
                       : o.type === 'tronco' || o.type === 'mureta'
-                        ? 12
+                        ? 10.5
                         : o.type === 'fruto' || o.type === 'material' || o.type === 'remedio'
-                          ? 4.6
-                          : 5.5,
+                          ? 3.4
+                          : 5.0,
       })
     }
     for (const a of fauna) {
@@ -1017,7 +1110,7 @@ export function createRealisticRenderer(canvas) {
     // O leito fica em y = 117 ± 13. Inclui a cheia e a posição registrada
     // no mapa reconhecido, mesmo quando o nível atual já tiver recuado.
     const riverVisible = y0 < 164 && y0 + h > 70
-    if (count > 0 && (riverVisible || atmo.rain > 0)) {
+    if (count > 0 && (riverVisible || hasCanal || atmo.rain > 0)) {
       gl.enable(gl.BLEND)
       gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
       bindSpriteProgram()
@@ -1048,6 +1141,9 @@ export function createRealisticRenderer(canvas) {
       gl.bindTexture(gl.TEXTURE_2D, materials[i].texture)
       gl.uniform1i(terrainProg.u[materials[i].uniform], 3 + i)
     }
+    gl.activeTexture(gl.TEXTURE3 + materials.length)
+    gl.bindTexture(gl.TEXTURE_2D, fieldTexC)
+    gl.uniform1i(terrainProg.u.u_fieldC, 3 + materials.length)
     gl.uniform4f(terrainProg.u.u_viewRect, x0, y0, w, h)
     gl.uniform4fv(terrainProg.u.u_fieldRect, fieldRect)
     gl.uniform1f(terrainProg.u.u_seedMod5, s.seed % 5)
@@ -1145,7 +1241,7 @@ export function createRealisticRenderer(canvas) {
       gl.bindVertexArray(emptyVao)
       gl.uniform4f(orbeProg.u.u_viewRect, x0, y0, w, h)
       gl.uniform2f(orbeProg.u.u_center, body.x, body.y)
-      gl.uniform1f(orbeProg.u.u_quadRadius, 26 + 2.6 * hOrbe)
+      gl.uniform1f(orbeProg.u.u_quadRadius, 11.5 + 2.0 * hOrbe)
       gl.uniform1f(orbeProg.u.u_time, animTime)
       gl.uniform1f(orbeProg.u.u_height, hOrbe)
       gl.uniform2f(orbeProg.u.u_squash, motion.sx, motion.sy)
@@ -1156,6 +1252,9 @@ export function createRealisticRenderer(canvas) {
       gl.uniform1f(orbeProg.u.u_wet, clamp((body.wet || 0) / 100, 0, 1))
       gl.uniform1f(orbeProg.u.u_energy, clamp((body.energy ?? 100) / 100, 0, 1))
       gl.uniform1f(orbeProg.u.u_blink, motion.blink)
+      gl.uniform1f(orbeProg.u.u_happy, motion.happy)
+      gl.uniform1f(orbeProg.u.u_bliss, motion.pet)
+      gl.uniform1f(orbeProg.u.u_wiggle, Math.max(motion.tickle, motion.play * 0.7))
       gl.uniform2f(orbeProg.u.u_gaze, motion.gaze.x, motion.gaze.y)
       gl.uniformMatrix3fv(orbeProg.u.u_rotMat, false, motion.rotation)
       gl.uniform3fv(orbeProg.u.u_sunDir, atmo.sunDir)
@@ -1212,12 +1311,27 @@ export function createRealisticRenderer(canvas) {
     if (!map || !state) return null
     const body = state.body
     const shown = motion?.previous ?? body
-    if (Math.hypot(wx - shown.x, wy - shown.y + (motion?.height ?? 0)) < 11) {
+    if (Math.hypot(wx - shown.x, wy - shown.y + (motion?.height ?? 0)) < 7.5) {
       const resting = body.sleepUntil || state.plan?.kind === 'descanso'
-      const cond = body.ill ? 'indisposto' : resting ? 'repousando' : state.plan?.kind === 'rolar' ? 'em movimento' : 'atento'
+      const careKind = state.care?.kind
+      const cond = body.ill
+        ? 'indisposto'
+        : resting
+          ? 'repousando'
+          : careKind === 'carinho'
+            ? 'apreciando carinho'
+            : careKind === 'cocegas'
+              ? 'rindo de cócegas'
+              : careKind === 'brincar'
+                ? 'brincando'
+                : state.plan?.kind === 'rolar'
+                  ? 'em movimento'
+                  : (state.joy ?? 0) >= 0.6
+                    ? 'muito alegre'
+                    : 'atento'
       return {
         title: 'Orbe Vivo',
-        detail: `${cond} · ${body.temperature.toFixed(1).replace('.', ',')} °C · energia ${Math.round(body.energy)}%`,
+        detail: `${cond} · alegria ${Math.round((state.joy ?? 0.28) * 100)}% · ${body.temperature.toFixed(1).replace('.', ',')} °C`,
         x: body.x,
         y: body.y,
         r: 10,
@@ -1227,8 +1341,21 @@ export function createRealisticRenderer(canvas) {
     let best = null,
       bestDist = Infinity
     for (const o of items) {
-      const hitR = o.type === 'arvore' ? 14 : ['casa', 'predio', 'loja', 'farmacia'].includes(o.type) ? 19 : Math.max(7, radius(o) + 2)
-      const d = dist({ x: wx, y: wy }, { x: o.x, y: o.y - (o.type === 'arvore' || ['casa', 'predio', 'loja', 'farmacia'].includes(o.type) ? 12 : 3) })
+      const hitR =
+        o.type === 'arvore'
+          ? 14
+          : ['casa', 'predio', 'loja', 'farmacia'].includes(o.type)
+            ? Math.max(16, radius(o) + 4)
+            : Math.max(6, radius(o) + 2)
+      const hitY =
+        o.type === 'arvore'
+          ? 12
+          : o.type === 'predio'
+            ? 24
+            : ['casa', 'loja', 'farmacia'].includes(o.type)
+              ? 14
+              : 3
+      const d = dist({ x: wx, y: wy }, { x: o.x, y: o.y - hitY })
       if (d < hitR && d < bestDist) {
         best = o
         bestDist = d
@@ -1258,9 +1385,22 @@ export function createRealisticRenderer(canvas) {
         banco: 'Banco de madeira e ferro',
         poste: 'Poste de iluminação pública',
       }
+      const spec = buildingSpec(best)
       return {
-        title: best.traits?.form ? best.traits.form[0].toUpperCase() + best.traits.form.slice(1) : label[best.type] ?? best.type,
-        detail: details[best.type] ?? 'Elemento urbano',
+        title:
+          best.type === 'casa' && best.crafted
+            ? 'Casa do Orbe'
+            : spec?.name
+              ? spec.name
+              : best.traits?.form
+                ? best.traits.form[0].toUpperCase() + best.traits.form.slice(1)
+                : label[best.type] ?? best.type,
+        detail:
+          best.type === 'casa' && best.crafted
+            ? 'Casa artesanal construída pelo Orbe'
+            : spec
+              ? `${details[best.type] ?? 'Edificação urbana'} · frente ${((spec.w / 4.2) * (best.scale ?? 1) / 5.5).toFixed(1).replace('.', ',')} m`
+              : details[best.type] ?? 'Elemento urbano',
         x: best.x,
         y: best.y,
         r: radius(best),
@@ -1278,6 +1418,17 @@ export function createRealisticRenderer(canvas) {
       }
     }
     if (map.tiles?.[tile(wx, wy)]) {
+      const ck = cell(wx, wy)
+      if (map.soil?.[ck] === 'canal') {
+        const flooded = canalFlow({ ...map, ...state }).has(ck)
+        return {
+          title: flooded ? 'Canal de água' : 'Vala de canal',
+          detail: flooded ? 'Água desviada do rio pelo Orbe' : 'Vala escavada pronta para conectar ao rio',
+          x: wx,
+          y: wy,
+          r: 0,
+        }
+      }
       const z = cityZone(wx, wy, state.seed, state.level)
       const zoneNames = {
         ponte: ['Ponte da Avenida', 'Travessia urbana sobre o rio'],

@@ -303,6 +303,44 @@ export function createSoundscape() {
     }
   }
 
+  function playCare(kind) {
+    if (!ready || !enabled) return
+    const now = ctx.currentTime
+    const notes =
+      kind === 'carinho'
+        ? [
+            [392.0, 0, 0.45, 0.024],
+            [493.88, 0.06, 0.48, 0.022],
+            [587.33, 0.13, 0.52, 0.02],
+          ]
+        : kind === 'cocegas'
+          ? [
+              [659.25, 0, 0.12, 0.025],
+              [783.99, 0.07, 0.12, 0.025],
+              [987.77, 0.14, 0.16, 0.024],
+              [1174.66, 0.21, 0.2, 0.02],
+            ]
+          : [
+              [349.23, 0, 0.14, 0.03],
+              [523.25, 0.08, 0.28, 0.024],
+            ]
+    for (const [freq, delay, dur, vol] of notes) {
+      const t0 = now + delay
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = kind === 'cocegas' ? 'triangle' : 'sine'
+      osc.frequency.setValueAtTime(freq, t0)
+      if (kind === 'carinho') osc.frequency.exponentialRampToValueAtTime(freq * 1.015, t0 + dur)
+      g.gain.setValueAtTime(0.0001, t0)
+      g.gain.linearRampToValueAtTime(vol, t0 + 0.02)
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
+      osc.connect(g)
+      g.connect(master)
+      osc.start(t0)
+      osc.stop(t0 + dur + 0.03)
+    }
+  }
+
   function setEnabled(on) {
     enabled = Boolean(on)
     if (enabled) {
@@ -400,5 +438,6 @@ export function createSoundscape() {
     update,
     playPlace,
     playSpeak,
+    playCare,
   }
 }

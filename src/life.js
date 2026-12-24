@@ -3,7 +3,9 @@ import { exposure, sky } from '../public/environment.js'
 import { generationRequest, applyProfiles } from './expansion.js'
 import { act, advance, interrupt, note, remember, resumeContact, trace } from './body.js'
 import { rhythms, sightLine } from './organism.js'
-import { tile, blocked, position, round, stamp } from '../public/land.js'
+import { tile, blocked, clamp, position, round, stamp } from '../public/land.js'
+import { fruit } from '../public/nature.js'
+import { bearings, direction } from './navigation.js'
 import {
   JEV,
   LLMS,
@@ -26,7 +28,9 @@ const captions = {
   andar: 'Rolar',
   caminho: 'Abrir caminho',
   cavar: 'Cavar',
+  canal: 'Escavar canal',
   construir: 'Construir',
+  brincar: 'Brincar',
   aproximar: 'Aproximar-se',
   pular: 'Saltar',
   comer: 'Comer',
@@ -65,6 +69,8 @@ function describe(d) {
   }[d.rumo ?? d.direcao]
   return [
     captions[d.ato],
+    d.obra,
+    d.gesto?.replace('_', ' '),
     distance,
     pause,
     way,
@@ -222,11 +228,12 @@ export class Life {
         )
           throw new Error('Escolha um espaço livre.')
         const o = object(s, args.item, x, y)
+        if (args.item === 'fruto' && Math.hypot(x - s.body.x, y - s.body.y) <= 48) o.gifted = true
         this.emit('objeto_criado', o)
         if (nearObjects(s).some((f) => f.id === o.id)) {
-          note(s, this.emit, 'Uma forma surgiu à vista')
+          note(s, this.emit, o.gifted ? 'A pessoa ofereceu um fruto à vista' : 'Uma forma surgiu à vista')
           if (!s.body.sleepUntil) {
-            interrupt(s, this.emit, 'Mudança visual próxima')
+            interrupt(s, this.emit, o.gifted ? 'Alimento oferecido pela pessoa' : 'Mudança visual próxima')
             s.attention = { object: o.id, until: s.t + 2.6 }
           }
         }
@@ -257,6 +264,68 @@ export class Life {
       }
       s.lastLook = null
       look(s)
+    } else if (op === 'care') {
+      const kind = args.kind
+      if (!['carinho', 'cocegas', 'alimentar'].includes(kind)) throw new Error('Interação inválida.')
+      if (kind === 'alimentar') {
+        if (this.flight) throw new Error('Aguarde a decisão atual.')
+        let spot = null
+        for (const reach of [14, 17, 20]) {
+          for (const key of bearings) {
+            const v = direction(key)
+            const cand = { x: Math.round(s.body.x + v.x * reach), y: Math.round(s.body.y + v.y * reach) }
+            if (
+              s.tiles[tile(cand.x, cand.y)] &&
+              !blocked(s, cand) &&
+              Math.hypot(cand.x - s.body.x, cand.y - s.body.y) >= 13
+            ) {
+              spot = cand
+              break
+            }
+          }
+          if (spot) break
+        }
+        if (!spot) throw new Error('Sem espaço livre próximo para oferecer alimento.')
+        const o = object(s, 'fruto', spot.x, spot.y)
+        o.gifted = true
+        s.joy = clamp((s.joy ?? 0.28) + 0.14, 0, 1)
+        s.learned.affect = clamp(s.learned.affect + 0.22, -1, 1)
+        s.care = { kind: 'alimentar', at: s.t, until: s.t + 4 }
+        s.attention = { object: o.id, until: s.t + 4 }
+        this.emit('objeto_criado', o)
+        this.emit('alimento', {
+          texto: 'Você ofereceu ' + fruit[o.species].name.toLowerCase() + ' ao Orbe',
+          objeto: o.id,
+          alegria: round(s.joy),
+        })
+        note(s, this.emit, 'A pessoa ofereceu um fruto fresco ao alcance')
+        remember(s, 'A pessoa ofereceu um fruto fresco para mim')
+        if (!s.body.sleepUntil && !s.pending) interrupt(s, this.emit, 'Alimento oferecido pela pessoa')
+        s.lastLook = null
+        look(s)
+      } else if (kind === 'carinho') {
+        s.learned.affect = clamp(s.learned.affect + 0.45, -1, 1)
+        s.learned.alarm = clamp(s.learned.alarm - 0.4, 0, 1)
+        s.joy = clamp((s.joy ?? 0.28) + 0.28, 0, 1)
+        s.body.effort = clamp((s.body.effort ?? 0) - 0.15, 0, 1)
+        s.care = { kind: 'carinho', at: s.t, until: s.t + 5 }
+        s.lastTouch = 'Carinho suave e acolhedor na superfície'
+        this.emit('carinho', { texto: 'Você fez carinho suave no Orbe', alegria: round(s.joy) })
+        note(s, this.emit, 'Carinho recebido da pessoa')
+        remember(s, 'Recebi carinho da pessoa e me senti muito bem')
+        if (!s.body.sleepUntil && !this.flight && !s.pending) interrupt(s, this.emit, 'Carinho recebido')
+      } else {
+        s.learned.affect = clamp(s.learned.affect + 0.4, -1, 1)
+        s.learned.alarm = clamp(s.learned.alarm - 0.25, 0, 1)
+        s.joy = clamp((s.joy ?? 0.28) + 0.32, 0, 1)
+        s.body.effort = clamp((s.body.effort ?? 0) + 0.22, 0, 1)
+        s.care = { kind: 'cocegas', at: s.t, until: s.t + 4.5 }
+        s.lastTouch = 'Cócegas rápidas e divertidas nas laterais'
+        this.emit('cocegas', { texto: 'Você fez cócegas divertidas no Orbe', alegria: round(s.joy) })
+        note(s, this.emit, 'Cócegas recebidas da pessoa')
+        remember(s, 'A pessoa fez cócegas em mim e foi muito divertido')
+        if (!s.body.sleepUntil && !this.flight && !s.pending) interrupt(s, this.emit, 'Cócegas recebidas')
+      }
     } else throw new Error('Comando inválido.')
     this.flush()
   }
@@ -555,9 +624,15 @@ export class Life {
                     : 'Percebendo'
                   : s.plan?.kind === 'rolar'
                     ? 'Em movimento'
-                    : (s.plan?.kind ?? 'Despertando'),
+                    : s.plan?.kind === 'brincadeira'
+                      ? 'Brincando'
+                      : s.plan?.kind === 'canal'
+                        ? 'Escavando canal'
+                        : (s.plan?.kind ?? 'Despertando'),
       seed: s.seed,
       body: s.body,
+      joy: round(s.joy ?? 0.28),
+      care: s.care && s.t <= s.care.until ? s.care : null,
       rhythm: rhythms(s),
       attention: sightLine(s),
       fauna: s.fauna.map(({ id, family, x, y, vx, vy }) => ({ id, family, x, y, vx, vy })),

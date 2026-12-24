@@ -1,7 +1,7 @@
 import { randomInt } from 'node:crypto'
 import { populate, perceivedAnimals } from './fauna.js'
 import { rhythms, sightLine } from './organism.js'
-import { hollowGround, order, plantingSites, price, scent, viableSeed } from './field.js'
+import { hollowGround, irrigated, order, plantingSites, price, scent, viableSeed } from './field.js'
 import { openings } from './navigation.js'
 import {
   appearance,
@@ -15,8 +15,15 @@ import {
   treeStage,
 } from '../public/nature.js'
 import { exposure, initialTemperature, sky, surfaceHeat, terrain } from '../public/environment.js'
-import { coverAt, moisture, muddy, soilName } from '../public/soil.js'
-import { BLOCK_H, BLOCK_W, AVENUE_ORIGIN, NORTH_ROAD_Y, SOUTH_ROAD_Y, cityZone } from '../public/city.js'
+import { canalFlow, coverAt, moisture, muddy, soilName } from '../public/soil.js'
+import {
+  AVENUE_ORIGIN,
+  BUILDING_ARCH,
+  HOUSE_ARCH,
+  SHOP_ARCH,
+  buildingSpec,
+  cityZone,
+} from '../public/city.js'
 import { prepareGround, updateGround } from './hydrology.js'
 import {
   builds,
@@ -56,6 +63,8 @@ export function restoreEnvironment(s) {
   }
   s.dug ??= {}
   s.aromas ??= {}
+  s.joy ??= 0.28
+  s.care ??= null
   if (!s.fauna) {
     s.fauna = []
     s.animalSerial = 0
@@ -137,20 +146,72 @@ export function expand(s, initial = false, emit) {
     cx = Math.floor(s.body.x / TILE),
     cy = Math.floor(s.body.y / TILE)
 
-  function canPlace(x, y, type, pad = 6) {
+  function chooseBuilding(type, x, y, forcedVariant = null) {
+    const count =
+      type === 'casa'
+        ? HOUSE_ARCH.length - 1
+        : type === 'predio'
+          ? BUILDING_ARCH.length
+          : SHOP_ARCH[type]?.length ?? 1
+    const variant =
+      forcedVariant ?? Math.floor(noise(x * 3 + 11, y * 5 + 17, s.seed + 733) * count)
+    const scale =
+      Math.round((0.9 + noise(x * 7 + 3, y * 11 + 5, s.seed + 739) * 0.24) * 100) / 100
+    const spec = buildingSpec({ type, variant })
+    const r = Math.max(14, Math.round((spec?.r ?? 17) * scale))
+    return { variant, scale, radius: r }
+  }
+
+  function buildingBox(type, x, y, variant, scale = 1) {
+    const spec = buildingSpec({ type, variant })
+    const w = ((spec?.w ?? 196) / 4.2) * scale
+    const h = ((spec?.h ?? 186) / 4.2) * scale
+    return { x0: x - w * 0.5, x1: x + w * 0.5, yTop: y - h, yBot: y, w, h }
+  }
+
+  function canPlaceBuilding(x, y, type, meta) {
+    if (ground(x, y, s.seed, 20) !== 'grama') return false
+    if (dist({ x, y }, s.body) < 34) return false
+    const box = buildingBox(type, x, y, meta.variant, meta.scale)
+    // Garante que a base inteira fique no quarteirão e o topo nunca avance sobre a rua ao norte
+    if (
+      cityZone(box.x0 + 2, y, s.seed, s.level) !== 'quarteirao' ||
+      cityZone(box.x1 - 2, y, s.seed, s.level) !== 'quarteirao' ||
+      cityZone(box.x0 + 2, y - 16, s.seed, s.level) !== 'quarteirao' ||
+      cityZone(box.x1 - 2, y - 16, s.seed, s.level) !== 'quarteirao' ||
+      cityZone(x, y - Math.min(box.h * 0.62, 54), s.seed, s.level) === 'rua'
+    )
+      return false
+    for (const o of s.items) {
+      if (['casa', 'predio', 'loja', 'farmacia'].includes(o.type)) {
+        const ob = buildingBox(o.type, o.x, o.y, o.variant, o.scale ?? 1)
+        const hOverlap = box.x0 - 4 < ob.x1 && box.x1 + 4 > ob.x0
+        if (!hOverlap) continue
+        // Sem sobreposição visual 2.5D: o prédio mais ao sul nunca encobre a porta do prédio ao norte
+        const north = box.yBot <= ob.yBot ? box : ob
+        const south = box.yBot <= ob.yBot ? ob : box
+        if (south.yTop < north.yBot - 6) return false
+      } else if (dist(o, { x, y }) <= meta.radius + radius(o) + 4) {
+        return false
+      }
+    }
+    return true
+  }
+
+  function canPlace(x, y, type, pad = 6, customRadius = null) {
     if (ground(x, y, s.seed, 20) !== 'grama') return false
     if (dist({ x, y }, s.body) < 34) return false
     if (Math.abs(x - AVENUE_ORIGIN) < 16 && Math.abs(y - stream(x, s.seed)) < 32) return false
-    const r = radius({ type })
+    const r = customRadius ?? radius({ type })
     return s.items.every((o) => dist(o, { x, y }) > r + radius(o) + pad)
   }
 
   if (initial) {
-    // Praça Central Beira-Rio ao redor do despertar (160, 171) + rua comercial na Orla Norte
+    // Praça Central Beira-Rio ao redor do despertar (160, 171) + rua comercial variada na Orla Norte
     const pit = object(s, 'arvore', 124, 154)
     pit.species = 0 // Pitangueira autêntica logo ao lado do Orbe
     pit.stage = 2
-    for (const [type, x, y] of [
+    for (const [type, x, y, variant, scale] of [
       ['fruto', 136, 163],
       ['fruto', 183, 182],
       ['erva', 202, 157],
@@ -164,16 +225,23 @@ export function expand(s, initial = false, emit) {
       ['poste', 245, 214],
       ['poste', 207, 44],
       ['poste', 245, 44],
-      ['farmacia', 144, 58],
-      ['loja', 301, 58],
-      ['casa', 84, 58],
-      ['casa', 358, 58],
-      ['predio', 454, 58],
+      ['farmacia', 144, 58, 0, 1.0],
+      ['loja', 301, 58, 0, 1.0],
+      ['casa', 76, 58, 1, 1.0],
+      ['casa', 362, 58, 4, 0.96],
+      ['predio', 462, 58, 0, 1.0],
       ['banco', 274, 82],
       ['placa', 199, 82],
       ['tronco', 284, 172],
-    ])
-      object(s, type, x, y)
+    ]) {
+      const created = object(s, type, x, y)
+      if (variant != null) {
+        created.variant = variant
+        created.scale = scale ?? 1
+        const spec = buildingSpec(created)
+        if (spec) created.radius = Math.round(spec.r * created.scale)
+      }
+    }
     // Canteiro urbano ajardinado no parque leste
     for (let x = 294; x < 336; x += 12)
       for (let y = 148; y < 166; y += 10) object(s, x % 3 ? 'broto' : 'erva', x, y)
@@ -181,7 +249,7 @@ export function expand(s, initial = false, emit) {
 
   const minTy = initial ? cy - 2 : cy - 1
   const maxTy = initial ? cy + 2 : cy + 1
-  for (let ty = minTy; ty <= maxTy; ty++)
+  for (let ty = maxTy; ty >= minTy; ty--)
     for (let tx = cx - 1; tx <= cx + (initial ? 3 : 1); tx++) {
       const key = tx + ',' + ty
       if (s.tiles[key] || Math.max(Math.abs(tx), Math.abs(ty)) > EDGE) continue
@@ -191,28 +259,59 @@ export function expand(s, initial = false, emit) {
       const x0 = tx * TILE,
         y0 = ty * TILE
 
-      // 1. Quarteirões urbanos bem povoados com fachadas voltadas às ruas (casas, sobrados, lojas, farmácias)
-      for (let gy = 14; gy < TILE; gy += 36) {
-        for (let gx = 16; gx < TILE; gx += 38) {
-          const x = x0 + gx + Math.floor((noise(tx * 17 + gx, ty * 19 + gy, s.seed + 31) - 0.5) * 4)
-          const y = y0 + gy + Math.floor((noise(ty * 23 + gy, tx * 13 + gx, s.seed + 37) - 0.5) * 3)
+      // 1. Quarteirões urbanos com lotes orgânicos, dimensões variadas e zero sobreposição de fachadas
+      // Percorre faixas de sul para norte para abrigar desde casas térreas até edifícios de 4 andares dentro do quarteirão
+      for (const baseGy of [70, 44, 18, 86]) {
+        let cursorX = 8 + Math.floor(noise(tx * 13 + baseGy, ty * 29, s.seed + 41) * 10)
+        while (cursorX < TILE - 2) {
+          const gy = baseGy + Math.floor((noise(tx * 19 + cursorX, ty * 23 + baseGy, s.seed + 37) - 0.5) * 8)
+          const x = x0 + cursorX
+          const y = y0 + gy
           const z = cityZone(x, y, s.seed, s.level)
-          if (z !== 'quarteirao') continue
+          if (z !== 'quarteirao') {
+            cursorX += 16
+            continue
+          }
           const r = noise(x, y, s.seed + 521)
-          const nearStreet =
-            cityZone(x, y - 24, s.seed, s.level) === 'calcada' ||
+          const nearAnyStreet =
             cityZone(x, y + 24, s.seed, s.level) === 'calcada' ||
+            cityZone(x, y - 24, s.seed, s.level) === 'calcada' ||
             cityZone(x - 24, y, s.seed, s.level) === 'calcada' ||
             cityZone(x + 24, y, s.seed, s.level) === 'calcada'
-          if (r < 0.86) {
+          if (r < 0.88) {
             let bType = 'casa'
-            if (nearStreet && r < 0.16) bType = 'loja'
-            else if (nearStreet && r < 0.22) bType = 'farmacia'
-            else if (r < 0.50) bType = 'predio'
-            if (canPlace(x, y, bType, 2)) object(s, bType, x, y, true)
-          } else if (r < 0.95 && canPlace(x, y, 'arvore', 5)) {
+            if (nearAnyStreet && r < 0.13) bType = 'loja'
+            else if (nearAnyStreet && r < 0.19) bType = 'farmacia'
+            else if (r < 0.54) bType = 'predio'
+            let meta = chooseBuilding(bType, x, y)
+            let placed = canPlaceBuilding(x, y, bType, meta)
+            if (!placed && bType === 'predio') {
+              for (const alt of [
+                (meta.variant + 2) % BUILDING_ARCH.length,
+                (meta.variant + 5) % BUILDING_ARCH.length,
+                6,
+                0,
+              ]) {
+                meta = chooseBuilding('predio', x, y, alt)
+                placed = canPlaceBuilding(x, y, bType, meta)
+                if (placed) break
+              }
+            }
+            if (!placed && bType === 'predio') {
+              bType = 'casa'
+              meta = chooseBuilding('casa', x, y)
+              placed = canPlaceBuilding(x, y, bType, meta)
+            }
+            if (placed) {
+              const b = object(s, bType, x, y, true)
+              Object.assign(b, meta)
+              cursorX += Math.round(meta.radius * 2 + 6 + noise(x + 3, y, s.seed + 53) * 12)
+              continue
+            }
+          } else if (r < 0.96 && canPlace(x, y, 'arvore', 6)) {
             object(s, 'arvore', x, y, true)
           }
+          cursorX += 16
         }
       }
 
@@ -314,7 +413,8 @@ export function nearObjects(s) {
     .sort((a, b) => dist(a, s.body) - dist(b, s.body))
     .slice(0, 14)
 }
-export const landmark = (o) => ['placa', 'loja', 'farmacia', 'abrigo'].includes(o.type)
+export const landmark = (o) =>
+  ['placa', 'loja', 'farmacia', 'abrigo'].includes(o.type) || (o.type === 'casa' && Boolean(o.crafted))
 
 // Só o último registro sensorial. Uma mudança fora de vista não corrige a lembrança.
 function bearingsFromMemory(s, nearby) {
@@ -366,10 +466,11 @@ export function sense(s) {
           : o.type === 'placa'
             ? 'Seta para o leste. Balcão de trocas adiante. Uma marca indica a ponte ao sul.'
             : o.type === 'fruto'
-              ? o.rot
-                ? 'Manchas escuras, cheiro azedo'
-                : 'Cheiro ' + fruit[o.species].scent
-              : undefined,
+              ? (o.rot ? 'Manchas escuras, cheiro azedo' : 'Cheiro ' + fruit[o.species].scent) +
+                (o.gifted ? ' · presente da pessoa' : '')
+              : o.gifted
+                ? 'Presente da pessoa'
+                : undefined,
   }))
   const fauna = perceivedAnimals(s)
   const focus = sightLine(s)?.signal
@@ -388,9 +489,19 @@ export function sense(s) {
       const kind = terrain(s, x, y)
       samples.push([kind, Math.round(surfaceHeat(air, x, y, kind, moisture(s, x, y)))])
     }
-  const noiseWater = Array.from({ length: 11 }, (_, i) =>
-    ground(p.x, p.y + (i - 5) * 12, s.seed, s.level),
-  ).includes('rio')
+  const flooded = canalFlow(s)
+  const noiseWater =
+    Array.from({ length: 11 }, (_, i) => ground(p.x, p.y + (i - 5) * 12, s.seed, s.level)).includes('rio') ||
+    irrigated(s, p, flooded)
+  const activeCare = s.care && s.t <= s.care.until ? s.care : null
+  const careTouch =
+    activeCare?.kind === 'carinho'
+      ? 'Carinho suave da pessoa'
+      : activeCare?.kind === 'cocegas'
+        ? 'Cócegas divertidas da pessoa'
+        : activeCare?.kind === 'alimentar'
+          ? 'Alimento oferecido pela pessoa'
+          : null
   return {
     dia: 1 + Math.floor(s.clock / 86400),
     hora: stamp(s.clock),
@@ -406,7 +517,8 @@ export function sense(s) {
         ? focus
         : undefined,
       legenda: {
-        terreno: 'Grama verde, terra marrom, barro escuro, água azul e caminhos ocre.',
+        terreno:
+          'Grama verde, terra marrom, barro escuro, água azul, canal de água azul-claro e caminhos ocre.',
         objetos: 'Amarelo ao alcance, verde-água distante, rosa móvel e centro escuro sólido.',
         termica:
           'Do frio ao quente em °C. Azul abaixo de 20, celeste até 24, verde até 28, amarelo até 32, laranja até 36 e vermelho acima.',
@@ -417,6 +529,7 @@ export function sense(s) {
     tato: [
       s.lastTouch,
       groundHere,
+      ...(careTouch ? [careTouch] : []),
       ...(!p.held && !p.height && !['rio', 'ponte'].includes(groundHere)
         ? ['Solo ' + soilName(s, p.x, p.y) + ' · umidade ' + Math.round(moisture(s, p.x, p.y) * 100) + '%']
         : []),
@@ -437,6 +550,8 @@ export function sense(s) {
       temperaturaC: round(p.temperature),
       reserva: round(p.reserve),
       integridade: round(p.health),
+      alegria: round(s.joy ?? 0.28),
+      afetoRecente: activeCare ? activeCare.kind : undefined,
       umidade: round(p.wet),
       desconforto: p.ill,
       bolsa: p.items.map((o) => ({
@@ -484,12 +599,14 @@ export function ecology(s, emit) {
   }
   if (s.t < s.organicAt) return
   s.organicAt = s.t + 60
+  const flooded = canalFlow(s)
   const remove = new Set(),
     changes = []
   for (const o of [...s.items]) {
     const r = noise(o.id, Math.floor(s.t), s.seed),
       age = s.t - o.born
-    if (o.type === 'broto' && age > 300 && r < 0.11) {
+    const watered = irrigated(s, o, flooded)
+    if (o.type === 'broto' && (watered ? age > 120 && r < 0.28 : age > 300 && r < 0.11)) {
       o.type = 'arvore'
       o.born = s.t
       o.initialAge = 0
@@ -498,7 +615,7 @@ export function ecology(s, emit) {
     } else if (o.type === 'arvore' && o.stage !== treeStage(o, s.t)) {
       o.stage = treeStage(o, s.t)
       changes.push(o)
-    } else if (o.type === 'arvore' && r < bounty(o, s.t) && s.items.length < 2500) {
+    } else if (o.type === 'arvore' && r < bounty(o, s.t) * (watered ? 1.45 : 1) && s.items.length < 2500) {
       const x = o.x + 10,
         y = o.y + 6
       if (
