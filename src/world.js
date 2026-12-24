@@ -1,5 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { populate, perceivedAnimals } from './fauna.js'
+import { rhythms, sightLine } from './organism.js'
 import { hollowGround, order, plantingSites, price, scent, viableSeed } from './field.js'
 import { openings } from './navigation.js'
 import {
@@ -42,6 +43,7 @@ import {
 
 export function restoreEnvironment(s) {
   s.body.temperature ??= initialTemperature
+  s.body.effort ??= 0
   s.soil ??= {}
   s.roofs ??= []
   s.frontiers ??= []
@@ -340,6 +342,7 @@ function properties(o) {
 export function sense(s) {
   const p = s.body
   const air = sky(s)
+  const rhythm = rhythms(s)
   const nearby = nearObjects(s)
   const shop = nearby.find((o) => o.type === 'loja')
   const objetos = nearby.map((o) => ({
@@ -368,6 +371,8 @@ export function sense(s) {
                 : 'Cheiro ' + fruit[o.species].scent
               : undefined,
   }))
+  const fauna = perceivedAnimals(s)
+  const focus = sightLine(s)?.signal
   const groundHere = terrain(s, p.x, p.y)
   const grass = groundHere === 'grama' ? grassAt(p.x, p.y, s.seed, s.t) : null
   const hollow = hollowGround(s)
@@ -397,6 +402,9 @@ export function sense(s) {
     terraParaPlantar: p.items.some(viableSeed) ? plantingSites(s) : undefined,
     visao: {
       camada: s.vision,
+      foco: focus && (objetos.some((o) => o.sinal === focus) || fauna.some((a) => a.sinal === focus))
+        ? focus
+        : undefined,
       legenda: {
         terreno: 'Grama verde, terra marrom, barro escuro, água azul e caminhos ocre.',
         objetos: 'Amarelo ao alcance, verde-água distante, rosa móvel e centro escuro sólido.',
@@ -424,6 +432,8 @@ export function sense(s) {
     odor: scent(s),
     corpo: {
       energia: round(p.energy),
+      respiracoesPorMin: rhythm.breaths,
+      batimentosPorMin: rhythm.pulse,
       temperaturaC: round(p.temperature),
       reserva: round(p.reserve),
       integridade: round(p.health),
@@ -452,7 +462,7 @@ export function sense(s) {
       ecoMotor: s.feedback,
     },
     objetos,
-    fauna: perceivedAnimals(s),
+    fauna,
     voz: s.messages.map((m) => m.text),
     intencao: s.goal,
     lembrancas: s.memory.slice(-6),

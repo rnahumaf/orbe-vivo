@@ -2,6 +2,7 @@ import { create, object, nearObjects, look, expand, restoreEnvironment } from '.
 import { exposure, sky } from '../public/environment.js'
 import { generationRequest, applyProfiles } from './expansion.js'
 import { act, advance, interrupt, note, remember, resumeContact, trace } from './body.js'
+import { rhythms, sightLine } from './organism.js'
 import { tile, blocked, position, round, stamp } from '../public/land.js'
 import {
   JEV,
@@ -224,11 +225,15 @@ export class Life {
         this.emit('objeto_criado', o)
         if (nearObjects(s).some((f) => f.id === o.id)) {
           note(s, this.emit, 'Uma forma surgiu à vista')
-          if (!s.body.sleepUntil) interrupt(s, this.emit, 'Mudança visual próxima')
+          if (!s.body.sleepUntil) {
+            interrupt(s, this.emit, 'Mudança visual próxima')
+            s.attention = { object: o.id, until: s.t + 2.6 }
+          }
         }
       } else if (op === 'hold') {
         if (!s.body.held) {
           interrupt(s, this.emit, 'Pressão e suspensão')
+          s.attention = null
           s.body.held = true
           note(s, this.emit, 'Pressão nas laterais')
         }
@@ -238,6 +243,7 @@ export class Life {
         const from = position(s.body)
         if (!s.body.held) interrupt(s, this.emit, 'Pressão e suspensão')
         if (!args.cancel) Object.assign(s.body, { x, y })
+        s.attention = null
         s.body.held = false
         s.attempts = 0
         s.feedback = null
@@ -552,6 +558,8 @@ export class Life {
                     : (s.plan?.kind ?? 'Despertando'),
       seed: s.seed,
       body: s.body,
+      rhythm: rhythms(s),
+      attention: sightLine(s),
       fauna: s.fauna.map(({ id, family, x, y, vx, vy }) => ({ id, family, x, y, vx, vy })),
       clock: s.clock,
       t: s.t,

@@ -8,6 +8,7 @@ import { once } from 'node:events'
 import { Archive, fileName } from './src/archive.js'
 import { Life } from './src/life.js'
 import { sense } from './src/world.js'
+import { groundMaterials } from './public/materials.js'
 
 const assets = new Map(
   [
@@ -24,13 +25,21 @@ const assets = new Map(
     'environment.js',
     'nature.js',
     'atlas.js',
+    'materials.js',
+    ...groundMaterials.map(({ file }) => file),
     'shaders.js',
+    'pose.js',
     'realistic.js',
     'audio.js',
     'style.css',
   ].map((name) => [name, new URL('public/' + name, import.meta.url)]),
 )
-const mime = { css: 'text/css', js: 'text/javascript', html: 'text/html' }
+const mime = {
+  css: 'text/css; charset=utf-8',
+  js: 'text/javascript; charset=utf-8',
+  html: 'text/html; charset=utf-8',
+  jpg: 'image/jpeg',
+}
 function matches(a, b) {
   return Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
@@ -61,7 +70,7 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
       const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
       if (req.method === 'GET' && assets.has(name)) {
         const file = readFileSync(assets.get(name))
-        res.writeHead(200, { 'Content-Type': mime[name.split('.').pop()] + '; charset=utf-8' })
+        res.writeHead(200, { 'Content-Type': mime[name.split('.').pop()] })
         return res.end(name === 'index.html' ? file.toString().replace('LOCAL_SESSION', token) : file)
       }
       if (

@@ -6,7 +6,7 @@ import { clamp, noise } from './land.js'
 // e botânica fiel para pitangueira, amoreira, laranjeira, mangueira, goiabeira, araucária e ipê.
 
 const ATLAS_W = 2048
-const ATLAS_H = 4096
+const ATLAS_H = 1536
 const PAD = 4
 
 function rng(a, b, seed) {
@@ -424,15 +424,27 @@ function makeTree(speciesIdx, stage, variant) {
   const tufts = []
   const lean = (rng(1, 2, seed) - 0.5) * 10 * scale
 
+  // O colo se abre em raízes baixas que desaparecem entre as folhas da base.
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 ? 1 : -1
+    const x = cx + side * (10 + 12 * rng(i, 31, seed)) * scale
+    const y = baseY + (rng(i, 32, seed) * 11 - 4) * scale
+    buf.branch(cx, baseY - 6 * scale, 4 * scale, x, y, 0.6, 7, 1, sp.bark, sp.barkDark, seed + i, 0.52)
+    for (let j = 0; j < 5; j++) {
+      const bend = (rng(i, j, seed) - 0.5) * 1.2
+      buf.leaf(x + bend * 9, y - 1.5, 4 * scale, 0.95, 1.57 + bend, 5, [89, 111, 47], bend, -0.28, 0.75)
+    }
+  }
+
   if (sp.style === 'pitangueira') {
     // PITANGUEIRA: tronco curto bifurcando baixo em 3–4 hastes finas sinuosas (arbóreo-arbustivo!)
     const stems = stage === 0 ? 2 : 4
-    buf.branch(cx, baseY, 2.8 * scale * pxPerWorld, cx + lean * 0.25, baseY - 6 * scale * pxPerWorld, 2.2 * scale * pxPerWorld, 4, 8, sp.bark, sp.barkDark, seed + 1, 0.54)
+    buf.branch(cx, baseY, 1.92 * scale * pxPerWorld, cx + lean * 0.25, baseY - 6 * scale * pxPerWorld, 2.2 * scale * pxPerWorld, 4, 8, sp.bark, sp.barkDark, seed + 1, 0.54)
     for (let s = 0; s < stems; s++) {
       const side = (s / Math.max(1, stems - 1) - 0.5) * 2
-      const mx = cx + side * (7 + rng(s, 4, seed) * 5) * scale * pxPerWorld + lean * 0.3
+      const mx = cx + side * (5 + rng(s, 4, seed) * 3) * scale * pxPerWorld + lean * 0.3
       const my = baseY - (14 + rng(s, 5, seed) * 5) * scale * pxPerWorld
-      const ex = mx + side * (8 + rng(s, 6, seed) * 6) * scale * pxPerWorld
+      const ex = mx + side * (4 + rng(s, 6, seed) * 3) * scale * pxPerWorld
       const ey = my - (10 + rng(s, 7, seed) * 7) * scale * pxPerWorld
       // Tronco secundário fino + raminho sinuoso visível por entre a copa leve
       buf.branch(cx + lean * 0.2, baseY - 5 * scale * pxPerWorld, 1.8 * scale * pxPerWorld, mx, my, 1.05 * scale * pxPerWorld, 8, 14, sp.bark, sp.barkDark, seed + 10 + s, 0.56)
@@ -442,7 +454,7 @@ function makeTree(speciesIdx, stage, variant) {
       const twigs = 4 + stage
       for (let t = 0; t < twigs; t++) {
         const ang = (t / twigs) * Math.PI * 2 + rng(s, t + 9, seed) * 0.9
-        const distT = (4.5 + rng(t, s + 13, seed) * 6.5) * scale * pxPerWorld
+        const distT = (3.3 + rng(t, s + 13, seed) * 3.9) * scale * pxPerWorld
         const tx = (t % 2 ? ex : mx) + Math.cos(ang) * distT
         const ty = (t % 2 ? ey : my - 3 * scale * pxPerWorld) + Math.sin(ang) * distT * 0.62
         buf.branch(t % 2 ? ex : mx, t % 2 ? ey : my, 0.55 * scale * pxPerWorld, tx, ty, 0.25 * scale * pxPerWorld, 16, 22, sp.bark, sp.barkDark, seed + s * 31 + t, 0.6)
@@ -509,7 +521,7 @@ function makeTree(speciesIdx, stage, variant) {
   } else {
     // Árvores urbanas / frutíferas com galhos assimétricos e coroa recortada irregular
     const trunkH = (sp.style === 'mangueira' ? 16 : sp.style === 'goiabeira' ? 14 : 18) * scale * pxPerWorld
-    const trunkR = (sp.style === 'mangueira' ? 4.2 : sp.style === 'goiabeira' ? 3.0 : 3.5) * scale * pxPerWorld
+    const trunkR = (sp.style === 'mangueira' ? 2.85 : sp.style === 'goiabeira' ? 2.0 : 2.3) * scale * pxPerWorld
     // Raízes discretas no chão
     for (let r = 0; r < 3; r++) {
       const a = 0.4 + r * 1.15 + (rng(r, 1, seed) - 0.5) * 0.3
@@ -573,14 +585,17 @@ function makeTree(speciesIdx, stage, variant) {
 
   for (let ti = 0; ti < tufts.length; ti++) {
     const tf = tufts[ti]
+    const pad = sp.leafLen + 2
+    tf.x = clamp(tf.x, tf.rx + pad, W - tf.rx - pad)
+    tf.y = Math.max(tf.ry + pad, tf.y)
     // Fundo sombreado irregular (menor e mais orgânico na pitangueira vazada)
-    const coreScale = isPitanga ? 0.56 : 0.76
-    const coreRgb = hslToRgb(sp.hue + 8, sp.sat * 0.75, sp.light * 0.34)
+    const coreScale = isPitanga ? 0.66 : 0.74
+    const coreRgb = hslToRgb(sp.hue + 8, sp.sat * 0.75, sp.light * 0.58)
     const domeNx0 = clamp((tf.x - crownX) / crownR, -0.72, 0.72)
     const domeNy0 = clamp((tf.y - crownY) / crownR, -0.72, 0.72)
-    buf.sphere(tf.x, tf.y, tf.rx * coreScale, tf.ry * coreScale, tf.z - 8, coreRgb, tf.ao * 0.32, 46, seed + ti, 0.7, 0.08)
+    buf.sphere(tf.x, tf.y, tf.rx * coreScale, tf.ry * coreScale, tf.z - 8, coreRgb, tf.ao * 0.55, 46, seed + ti, 0.7, 0.08)
 
-    const count = Math.round((isPitanga ? 56 : isPine ? 58 : 68) * (0.76 + stage * 0.22))
+    const count = Math.round((isPitanga ? 164 : isPine ? 120 : 186) * (0.76 + stage * 0.22))
     for (let k = 0; k < count; k++) {
       const h1 = rng(k * 3 + ti * 79, 1, seed)
       const h2 = rng(k * 3 + ti * 79, 2, seed)
@@ -600,9 +615,9 @@ function makeTree(speciesIdx, stage, variant) {
       const outer = clamp(domeZ * 0.5 + tf.ao * 0.55 - 0.18, 0, 1)
       // Brotações novas (cobre-bronze na pitangueira, florzinhas claras no ipê, ramos jovens na mangueira)
       const isFlush = tf.outer && radF > 0.42 && h3 < sp.flushProb
-      const hue = isFlush ? sp.flushHue + (h1 - 0.5) * 10 : sp.hue + (h3 - 0.5) * 14
+      const hue = isFlush ? sp.flushHue + (h1 - 0.5) * 10 : sp.hue - 8 + (h3 - 0.5) * 22
       const sat = isFlush ? sp.flushSat : sp.sat + (h1 - 0.5) * 0.09
-      const light = (isFlush ? sp.flushLight : sp.light) * (0.50 + outer * 0.68 + (h2 - 0.5) * 0.14)
+      const light = (isFlush ? sp.flushLight : sp.light) * (0.68 + outer * 0.78 + (h2 - 0.5) * 0.28)
       const rgb = hslToRgb(hue, sat, light)
 
       const leafAng = isPine
@@ -610,8 +625,8 @@ function makeTree(speciesIdx, stage, variant) {
         : sp.style === 'mangueira'
           ? Math.atan2(oy + 2, ox) + (h3 - 0.5) * 0.6
           : ang + (h3 - 0.5) * 1.5
-      const lfLen = sp.leafLen * (0.78 + h3 * 0.48) * (0.88 + scale * 0.16)
-      const lfWid = sp.leafWid * (0.80 + h1 * 0.42) * (0.88 + scale * 0.16)
+      const lfLen = sp.leafLen * (0.6 + h3 * 0.48) * (0.88 + scale * 0.16)
+      const lfWid = sp.leafWid * (0.62 + h1 * 0.42) * (0.88 + scale * 0.16)
       const leafAo = clamp(tf.ao * (0.44 + 0.58 * domeZ), 0.22, 1.0)
 
       buf.leaf(lx, ly, lfLen, lfWid, leafAng, lz, rgb, dnx, dny, leafAo, matLeaf, isIpe ? 0.2 : 0.56)
@@ -638,20 +653,22 @@ function makeTree(speciesIdx, stage, variant) {
 function drawClayRoof(buf, x0, y0, w, h, zBase, ridgeY, tileRgb, darkRgb, seed) {
   // Telhado inclinado com fileiras reais de telha colonial portuguesa, cumeeira e leve intemperismo
   for (let py = Math.floor(y0); py <= Math.ceil(y0 + h); py++) {
-    const v = clamp((py - y0) / Math.max(1, h), 0, 1)
     const aboveRidge = py < ridgeY
     const slopeV = aboveRidge ? (ridgeY - py) / Math.max(1, ridgeY - y0) : (py - ridgeY) / Math.max(1, y0 + h - ridgeY)
-    const rowF = Math.abs(py - ridgeY) * 0.24
-    const rowIdx = Math.floor(rowF)
-    const rowFrac = rowF - rowIdx
-    const stepShade = rowFrac < 0.16 ? 0.72 : 0.92 + (1 - rowFrac) * 0.14
 
     for (let px = Math.floor(x0); px <= Math.ceil(x0 + w); px++) {
-      const colF = (px - x0) * 0.22 + (rowIdx % 2) * 0.15
+      const side = Math.min(px - x0, x0 + w - px)
+      const hip = 1 - side / (h * 0.54)
+      const endPlane = hip > slopeV
+      const rowF = (endPlane ? h * 0.54 - side : Math.abs(py - ridgeY)) * 0.24
+      const rowIdx = Math.floor(rowF)
+      const rowFrac = rowF - rowIdx
+      const stepShade = rowFrac < 0.16 ? 0.74 : 0.92 + (1 - rowFrac) * 0.14
+      const colF = (endPlane ? py - y0 : px - x0) * 0.22 + (rowIdx % 2) * 0.15
       const colFrac = (colF - Math.floor(colF)) * 2 - 1 // -1..1 curva da telha canal
       const curve = Math.sqrt(Math.max(0.05, 1 - colFrac * colFrac * 0.8))
       const weather = fbm2(px * 0.14, py * 0.14, seed, 3)
-      const tileVar = 0.86 + noise(Math.floor(colF), rowIdx, seed + 17) * 0.28
+      const tileVar = 0.79 + noise(Math.floor(colF), rowIdx, seed + 17) * 0.40
       const soot = clamp((weather - 0.58) * 1.6, 0, 0.45)
 
       let r = (darkRgb[0] + (tileRgb[0] - darkRgb[0]) * (0.45 + 0.55 * curve)) * tileVar * stepShade
@@ -663,19 +680,40 @@ function drawClayRoof(buf, x0, y0, w, h, zBase, ridgeY, tileRgb, darkRgb, seed) 
       b = b * (1 - soot) + 42 * soot
 
       // Cumeeira central em telha redonda
-      const onRidge = Math.abs(py - ridgeY) < 3.4
+      const onRidge = (Math.abs(py - ridgeY) < 2.1 && !endPlane) || Math.abs(hip - slopeV) < 0.053
       if (onRidge) {
         r = tileRgb[0] * 1.05
         g = tileRgb[1] * 1.04
         b = tileRgb[2] * 1.02
       }
-      const nx = clamp(colFrac * 0.52, -0.85, 0.85)
-      const ny = onRidge ? 0 : clamp((aboveRidge ? -0.42 : 0.48) + (rowFrac < 0.18 ? 0.22 : 0), -0.85, 0.85)
-      const z = zBase + (1 - slopeV) * 18 + curve * 1.5
-      const ao = clamp(0.76 + (1 - slopeV) * 0.22 - (rowFrac < 0.16 ? 0.16 : 0), 0.52, 1.0)
+      const nx = endPlane ? Math.sign(px - x0 - w * 0.5) * (0.56 + colFrac * 0.09) : colFrac * 0.35
+      const ny = onRidge ? 0 : endPlane ? colFrac * 0.32 : (aboveRidge ? -0.53 : 0.6) + (rowFrac < 0.18 ? 0.18 : 0)
+      const z = zBase + (1 - Math.max(hip, slopeV)) * 18 + curve * 1.5
+      const ao = clamp(0.76 + (1 - Math.max(hip, slopeV)) * 0.22 - (rowFrac < 0.16 ? 0.16 : 0), 0.52, 1.0)
       buf.plot(px, py, z, r, g, b, 1, nx, ny, ao, 20)
     }
   }
+}
+
+// O reboco acumula sujeira junto ao chão e nas linhas de escoamento.
+// A oclusão sob a cornija cai com a distância ao beiral.
+function finishFacade(buf, cx, baseY, height, seed) {
+  const top = baseY - height
+  for (let x = cx - 64; x < cx + 64; x++) {
+    for (let y = top; y < baseY; y++) {
+      const i = (x + y * buf.w) * 4
+      const streak = fbm2(x * 0.23, y * 0.045, seed, 3)
+      const splash = smoothstep(19, 0, baseY - y + (streak - 0.5) * 12)
+      const contact = Math.exp((top - y) / 6)
+      const factor = (0.91 + 0.16 * streak) * (1 - 0.29 * splash - 0.36 * contact)
+      for (let c = 0; c < 3; c++) buf.albedo[i + c] *= factor
+      buf.normal[i + 2] *= 1 - 0.52 * contact
+    }
+  }
+  const pipe = cx + (seed % 2 ? 60 : -60)
+  buf.box(pipe - 3, top, 5, height, 19, [74, 72, 64], 0, 0.24, 0.52)
+  buf.box(pipe - 1, top, 3, height, 20, [132, 125, 111], 0.38, 0.1, 0.81, 24, 0.18, seed)
+  for (let y = top + 10; y < baseY; y += 32) buf.box(pipe - 2, y, 5, 2, 21, [76, 73, 69], 0, -0.3, 0.84)
 }
 
 function makeHouse(variant) {
@@ -717,14 +755,25 @@ function makeHouse(variant) {
   // Alvenaria da fachada frontal e rodapé de pedra
   buf.box(cx - 64, baseY - 70, 128, 70, 10, walls, 0, 0.22, 0.82, 18, 0.16, seed)
   buf.box(cx - 65, baseY - 11, 130, 11, 11, [112, 108, 102], 0, 0.26, 0.74, 20, 0.22, seed + 2)
-  // Sombra real do beiral do telhado sobre a fachada
-  buf.box(cx - 64, baseY - 70, 128, 14, 12, walls.map((c) => c * 0.52), 0, 0.22, 0.5, 18, 0.1, seed + 3)
+  for (let i = 0; i < 10; i++) {
+    const tone = 102 + noise(i, 7, seed) * 36
+    buf.box(cx - 64 + i * 13, baseY - 10, 12, 9, 12, [tone, tone - 5, tone - 12], 0, 0.18, 0.79, 18, 0.36, seed + i)
+  }
+  buf.box(cx - 68, baseY - 66, 136, 4, 13, [65, 49, 38], 0, 0.35, 0.65)
+  buf.box(cx - 66, baseY - 62, 132, 2, 13, [162, 146, 124], 0, 0.18, 0.74)
 
   // Porta de madeira, degrau de entrada e alpendre discreto
   const doorX = variant % 2 ? cx - 42 : cx + 24
   buf.box(doorX - 13, baseY - 5, 26, 6, 13, [142, 138, 130], 0, -0.2, 0.82, 20)
   buf.box(doorX - 10, baseY - 40, 20, 38, 14, trims, 0, 0.2, 0.78, 22, 0.18, seed + 4)
   buf.box(doorX - 7, baseY - 37, 14, 35, 15, [86, 58, 38], 0, 0.24, 0.72, 22, 0.24, seed + 5)
+
+  for (let i = 0; i < 3; i++) {
+    buf.box(doorX - 6, baseY - 35 + i * 11, 12, 9, 16, [48, 32, 24], 0, 0.3, 0.56)
+    buf.box(doorX - 5, baseY - 34 + i * 11, 10, 7, 17, [101, 62, 34], -0.18, 0.2, 0.77, 22, 0.34, seed + i)
+  }
+  buf.sphere(doorX + 5, baseY - 17, 1.5, 1.6, 18, [186, 144, 79], 0.96, 110)
+  buf.box(doorX - 12, baseY - 43, 24, 3, 18, [172, 158, 132], 0, -0.3, 0.88)
 
   // Janelas com venezianas laterais e vidro natural (escuro reflexivo de dia, âmbar suave à noite)
   const winXs = variant % 2 ? [cx + 4, cx + 38] : [cx - 42, cx - 8]
@@ -739,12 +788,33 @@ function makeHouse(variant) {
     buf.box(wx - 11, baseY - 22, 22, 3, 18, [148, 144, 136], 0, -0.3, 0.86, 20)
   }
 
-  // Telhado colonial de duas águas com beirais largos
+  for (let i = 0; i < 3; i++) {
+    buf.box(doorX - 17 + 2 * i, baseY + 5 - i * 3, 34 - i * 4, 3, 23, [154, 140, 120], 0, -0.26, 0.84, 20, 0.16, seed + i)
+    buf.box(doorX - 17 + 2 * i, baseY + 7 - i * 3, 34 - i * 4, 1, 24, [86, 74, 66], 0, 0.42, 0.65)
+  }
+  for (const x of winXs) {
+    for (const side of [-1, 1]) {
+      for (let y = baseY - 43; y < baseY - 22; y += 3) {
+        buf.box(x + side * 12 - 2, y, 5, 1, 19, trims.map((c) => c * 0.48), 0, 0.45, 0.56)
+      }
+    }
+    buf.box(x - 12, baseY - 48, 24, 3, 21, [190, 174, 144], 0, -0.36, 0.88)
+    buf.box(x - 9, baseY - 37, 18, 2, 22, trims, 0, 0.25, 0.8)
+    buf.box(x - 11, baseY - 19, 22, 4, 21, [122, 65, 45], 0, 0.18, 0.68)
+    for (let i = 0; i < 24; i++) {
+      const dx = noise(x, i, seed) * 24 - 12
+      const dy = noise(x + 5, i, seed) * 6 - 3
+      buf.sphere(x + dx, baseY - 20 + dy, 2.5, 2, 23 + i * 0.08, i % 7 ? [93, 127, 52] : [202, 93, 65], 0.84)
+    }
+  }
+  finishFacade(buf, cx, baseY, 66, seed)
+  // Telhado de quatro águas com beirais largos
   drawClayRoof(buf, cx - 74, baseY - 144, 148, 78, 26, baseY - 106, roofCol, roofDark, seed + 21)
 
-  // Chaminé discreta de tijolo aparente
-  buf.box(cx + (variant % 2 ? 38 : -48), baseY - 134, 13, 15, 52, [126, 72, 56], 0.15, 0.18, 0.88, 20, 0.2, seed + 30)
-  buf.box(cx + (variant % 2 ? 40 : -46), baseY - 131, 9, 9, 54, [34, 32, 30], 0, 0, 0.35, 16)
+  const chimney = cx + (variant % 2 ? 38 : -48)
+  buf.box(chimney, baseY - 136, 13, 20, 52, [126, 72, 56], 0.15, 0.32, 0.78, 20, 0.4, seed + 30)
+  buf.box(chimney - 2, baseY - 137, 17, 10, 53, [158, 118, 92], 0, -0.2, 0.88, 20, 0.2, seed)
+  buf.box(chimney + 2, baseY - 135, 9, 6, 54, [34, 32, 30], 0, 0, 0.35, 16)
 
   return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
 }
@@ -799,6 +869,7 @@ function makeBuilding(variant) {
     }
   }
 
+  finishFacade(buf, cx, baseY, 116, seed)
   // Cobertura: ou telhado cerâmico embutido ou terraço impermeabilizado com platibanda detalhada
   if (variant % 2 === 1) {
     drawClayRoof(buf, cx - 70, baseY - 184, 140, 68, 24, baseY - 150, [132, 68, 48], [68, 34, 24], seed + 44)
@@ -869,6 +940,14 @@ function makeKiosk(kind) {
   buf.box(cx - 62, baseY - 18, 124, 18, 18, wood, 0, 0.3, 0.78, 20, 0.22, 44)
   buf.box(cx - 64, baseY - 22, 128, 5, 20, [152, 110, 70], 0, -0.4, 0.92, 24, 0.18, 45)
 
+  for (let i = -2; i <= 2; i++) buf.box(cx + i * 23, baseY - 53, 2, 32, 21, woodDark, 0.12, 0.2, 0.72)
+  buf.box(cx - 48, baseY - 46, 96, 2, 21, woodDark, 0, 0.16, 0.72)
+  buf.box(cx - 66, baseY, 132, 5, 22, [136, 128, 108], 0, -0.4, 0.88, 22, 0.24, 83)
+  for (let x = cx - 57; x < cx + 62; x += 12) {
+    buf.box(x, baseY - 16, 1, 16, 23, woodDark, 0.2, 0.3, 0.68)
+  }
+  finishFacade(buf, cx, baseY, 54, isPharmacy ? 41 : 42)
+
   // Toldo de lona tecida fosca (zero plástico!) inclinado sobre a calçada
   const stripes = 9
   const awnTop = baseY - 82,
@@ -887,7 +966,7 @@ function makeKiosk(kind) {
       if (py > awnBot + scallop) continue
       const col = segI % 2 ? stB : stA
       const weave = fbm2(px * 0.55, py * 0.55, 81, 2)
-      const sh = 0.90 + weave * 0.16
+      const sh = (0.74 + weave * 0.24) * (py > awnBot ? 0.6 : 1.0)
       buf.plot(px, py, 34 + (1 - v) * 14, col[0] * sh, col[1] * sh, col[2] * sh, 1, locU * 0.32, 0.45, 0.82 + (1 - v) * 0.16, 20)
     }
   }
@@ -909,15 +988,19 @@ function makeKiosk(kind) {
   // Letreiro luminoso discreto da Farmácia
   if (isPharmacy) {
     const my = baseY - 88
-    buf.sphere(cx, my, 17, 16, 68, [238, 234, 222], 0.96, 172, 0, 0, 0.08)
-    buf.box(cx - 9, my - 3.5, 18, 7, 74, [172, 38, 32], 0, 0.1, 0.96, 195)
-    buf.box(cx - 3.5, my - 9, 7, 18, 74, [172, 38, 32], 0, 0.1, 0.96, 195)
+    buf.sphere(cx, my + 1, 19, 18, 63, [93, 69, 55], 0.75, 22)
+    buf.sphere(cx, my, 17, 16, 68, [238, 234, 222], 0.96, 28, 0, 0, 0.08)
+    buf.box(cx - 9, my - 3.5, 18, 7, 74, [172, 38, 32], 0, 0.1, 0.96, 28)
+    buf.box(cx - 3.5, my - 9, 7, 18, 74, [172, 38, 32], 0, 0.1, 0.96, 28)
   }
 
   return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
 }
 
-function makeFountain() {
+export const FOUNTAIN_FRAMES = 12
+
+function makeFountain(frame) {
+  const phase = (frame / FOUNTAIN_FRAMES) * Math.PI * 2
   // Chafariz circular de granito esculpido para praças urbanas
   const W = 128,
     H = 112
@@ -932,23 +1015,36 @@ function makeFountain() {
       const nx = (px - cx) / rx
       const ny = (py - cy) / ry
       const d = Math.hypot(nx, ny)
-      if (d > 1.05) continue
+      // A face vertical da borda se projeta para a frente da bacia.
+      if (d > 1.05) {
+        const front = Math.hypot(nx, ny - 0.19)
+        if (front <= 1.03) {
+          const v = 76 + 30 * fbm2(px * 0.25, py * 0.2, 612)
+          buf.plot(px, py, 7, v, v - 1, v - 8, 1, nx * 0.75, ny * 0.42, 0.64, 24)
+        }
+        continue
+      }
       const n = fbm2(px * 0.25, py * 0.25, 612, 3)
       if (d > 0.78) {
         // Borda de granito lavrado com musgo/umidade interna
         const rimT = (d - 0.78) / 0.27
         const edge = clamp((1.03 - d) * 16, 0, 1)
-        const stone = 136 + (n - 0.5) * 34 - rimT * 18
+        const cut = Math.abs(Math.sin(Math.atan2(ny, nx) * 10))
+        const joint = 0.68 + 0.32 * smoothstep(0, 0.23, cut)
+        const stone = (148 + (n - 0.5) * 58 - rimT * 22) * joint
         const damp = smoothstep(0.35, 0.0, rimT) * 0.22
         buf.plot(px, py, 14 + (1 - Math.abs(rimT - 0.4)) * 6, stone * (1 - damp), stone * (1 - damp * 0.9), (stone - 4) * (1 - damp * 0.8), edge, nx * 0.55, ny * 0.55, 0.84, 24)
       } else {
-        // Espelho d'água do chafariz (com brilho vítreo real)
-        const rip = Math.sin(d * 28) * 0.18
+        // Ondas circulares irradiam do jato e se cruzam com o retorno na borda.
+        const wave = Math.sin(d * 33 - phase + (n - 0.5) * 1.8)
+        const rip = (wave + 0.42 * Math.sin(d * 49 + phase + nx * 3)) * 0.14
         const depth = 1 - d / 0.78
-        const r = 34 + depth * 18 + rip * 16
-        const g = 74 + depth * 32 + rip * 22
-        const b = 82 + depth * 34 + rip * 24
-        buf.plot(px, py, 12, r, g, b, 1, nx * rip * 1.4, ny * rip * 1.4, 0.86, 118)
+        const edge = smoothstep(0, 0.16, depth)
+        const foam = (0.5 + 0.5 * Math.cos(phase - d * 33)) ** 8 * (0.6 + n * 0.4)
+        const r = 34 + depth * 8 + foam * 23
+        const g = 76 + depth * 30 + rip * 32 + foam * 19
+        const b = 83 + depth * 26 + rip * 34 + foam * 17
+        buf.plot(px, py, 12, r, g, b, 1, nx * rip, ny * rip, 0.55 + 0.36 * edge, 118)
       }
     }
   }
@@ -973,15 +1069,20 @@ function makeBench() {
     baseY = H - 12
   // Pés e braços de ferro fundido escuro
   for (const s of [-24, 22]) {
-    buf.box(cx + s, baseY - 22, 4, 22, 12, [44, 48, 50], 0, 0.2, 0.76, 30)
+    buf.box(cx + s, baseY - 26, 3, 26, 12, [44, 48, 50], 0, 0.2, 0.76, 30)
+    buf.box(cx + s - 1, baseY - 2, 6, 3, 13, [62, 60, 55], 0, -0.24, 0.72)
+    buf.box(cx + s - 1, baseY - 14, 5, 3, 19, [56, 54, 52], 0, -0.35, 0.88)
   }
   // Ripas de madeira de lei envernizada fosca (encosto + assento)
   for (const [ry, h, ny] of [
-    [baseY - 22, 5, 0.1],
-    [baseY - 15, 5, 0.15],
-    [baseY - 8, 5, -0.35],
+    [baseY - 26, 5, 0.1],
+    [baseY - 19, 5, 0.15],
+    [baseY - 13, 3, -0.35],
+    [baseY - 9, 3, -0.45],
   ]) {
-    buf.box(cx - 26, ry, 52, h, 16, [126, 86, 54], 0, ny, 0.86, 22, 0.24, ry)
+    buf.box(cx - 26, ry, 52, h, 16, [126, 86, 54], 0, ny, 0.86, 22, 0.34, ry)
+    buf.box(cx - 26, ry + h - 1, 52, 1, 17, [74, 44, 32], 0, 0.42, 0.64)
+    for (const dx of [-22, 23]) buf.sphere(cx + dx, ry + 1, 0.9, 0.9, 18, [76, 72, 62], 0.8)
   }
   return { buf, anchorX: cx / W, anchorY: baseY / H, worldW: W / pxPerWorld, worldH: H / pxPerWorld }
 }
@@ -1358,16 +1459,10 @@ function makeAnimal(family, frame) {
 }
 
 export function buildAtlas() {
-  const albedoCanvas = document.createElement('canvas')
-  albedoCanvas.width = ATLAS_W
-  albedoCanvas.height = ATLAS_H
-  const aCtx = albedoCanvas.getContext('2d')
-
-  const normalCanvas = document.createElement('canvas')
-  normalCanvas.width = ATLAS_W
-  normalCanvas.height = ATLAS_H
-  const nCtx = normalCanvas.getContext('2d')
-
+  // Os canais de material e oclusão são dados, não transparência. Copiar
+  // os bytes preserva as normais sem a pré-multiplicação de um canvas 2D.
+  const albedo = new Uint8Array(ATLAS_W * ATLAS_H * 4)
+  const normal = new Uint8Array(albedo.length)
   const sprites = new Map()
   let curX = PAD,
     curY = PAD,
@@ -1386,8 +1481,12 @@ export function buildAtlas() {
       console.warn('Orbe Vivo: atlas cheio ao empacotar', key)
       return
     }
-    aCtx.putImageData(new ImageData(buf.albedo, w, h), curX, curY)
-    nCtx.putImageData(new ImageData(buf.normal, w, h), curX, curY)
+    for (let y = 0; y < h; y++) {
+      const start = y * w * 4
+      const offset = ((curY + y) * ATLAS_W + curX) * 4
+      albedo.set(buf.albedo.subarray(start, start + w * 4), offset)
+      normal.set(buf.normal.subarray(start, start + w * 4), offset)
+    }
     sprites.set(key, {
       u0: curX / ATLAS_W,
       v0: curY / ATLAS_H,
@@ -1408,7 +1507,7 @@ export function buildAtlas() {
   pack('loja', makeKiosk('loja'))
   pack('farmacia', makeKiosk('farmacia'))
   pack('abrigo', makeKiosk('abrigo'))
-  pack('fonte', makeFountain())
+  for (let f = 0; f < FOUNTAIN_FRAMES; f++) pack(`fonte:${f}`, makeFountain(f))
   pack('poste', makeLamp())
   pack('banco', makeBench())
   pack('mureta', makeMureta())
@@ -1447,5 +1546,5 @@ export function buildAtlas() {
     pack(`fauna:reptil:${f}`, makeAnimal('reptil', f))
   }
 
-  return { albedoCanvas, normalCanvas, sprites, width: ATLAS_W, height: ATLAS_H }
+  return { albedo, normal, sprites, width: ATLAS_W, height: ATLAS_H }
 }

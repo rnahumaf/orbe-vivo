@@ -24,6 +24,7 @@ Source: "..\server.js"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\package.json"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\public\*.js"; DestDir: "{app}\app\public"; Flags: ignoreversion
+Source: "..\public\materials\*.jpg"; DestDir: "{app}\app\public\materials"; Flags: ignoreversion
 Source: "..\public\index.html"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\public\style.css"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\src\*.js"; DestDir: "{app}\app\src"; Flags: ignoreversion

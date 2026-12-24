@@ -3,7 +3,9 @@ import { fruit, grassAt, rocks, trees } from './nature.js'
 import { moisture, spacing } from './soil.js'
 import { shade, sky } from './environment.js'
 import { cityZone } from './city.js'
-import { buildAtlas } from './atlas.js'
+import { buildAtlas, FOUNTAIN_FRAMES } from './atlas.js'
+import { loadGroundMaterials } from './materials.js'
+import { OrbeMotion } from './pose.js'
 import {
   ORBE_FS,
   ORBE_VS,
@@ -134,9 +136,9 @@ export function computeAtmosphere(clock, weather) {
   }
 
   const castScale = 1 / Math.max(0.45, sunDir[2])
-  const castVec = [clamp(-sunDir[0] * castScale * 0.56, -0.78, 0.78), clamp(-sunDir[1] * castScale * 0.40 + 0.06, 0.14, 0.48)]
-  const shadowAlpha = (sunAmt > 0.04 ? 0.56 : 0.30) * (1 - rain * 0.55) * (1 - cloudy * 0.24)
-  const shadowTint = nightAmt > 0.5 ? [0.010, 0.020, 0.042] : [0.016, 0.036, 0.032]
+  const castVec = [clamp(-sunDir[0] * castScale * 0.72, -1, 1), clamp(-sunDir[1] * castScale * 0.8 + 0.18, 0.36, 0.85)]
+  const shadowAlpha = (0.24 + 0.48 * smoothstep(0.04, 0.32, sunAmt)) * (1 - rain * 0.55) * (1 - cloudy * 0.24)
+  const shadowTint = lerp3([0.016, 0.036, 0.032], [0.010, 0.020, 0.042], nightAmt)
 
   const period =
     hour < 5.5
@@ -172,34 +174,20 @@ export function computeAtmosphere(clock, weather) {
   }
 }
 
-function rotateMatrix(m, dx, dy, radiusPx = 7.6) {
-  const d = Math.hypot(dx, dy)
-  if (d < 1e-4) return
-  const angle = d / radiusPx
-  const ax = -dy / d,
-    ay = dx / d
-  const c = Math.cos(angle),
-    s = Math.sin(angle),
-    t = 1 - c
-  const r00 = t * ax * ax + c,
-    r01 = t * ax * ay,
-    r02 = s * ay
-  const r10 = t * ax * ay,
-    r11 = t * ay * ay + c,
-    r12 = -s * ax
-  const r20 = -s * ay,
-    r21 = s * ax,
-    r22 = c
-  const out = new Float32Array(9)
-  for (let col = 0; col < 3; col++) {
-    const x = m[col * 3],
-      y = m[col * 3 + 1],
-      z = m[col * 3 + 2]
-    out[col * 3] = r00 * x + r01 * y + r02 * z
-    out[col * 3 + 1] = r10 * x + r11 * y + r12 * z
-    out[col * 3 + 2] = r20 * x + r21 * y + r22 * z
+function createSpriteTextures(gl) {
+  const atlas = buildAtlas()
+  function uploadAtlas(src) {
+    const tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, atlas.width, atlas.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, src)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    return tex
   }
-  m.set(out)
+  return { albedoTex: uploadAtlas(atlas.albedo), normalTex: uploadAtlas(atlas.normal), sprites: atlas.sprites }
 }
 
 export function createRealisticRenderer(canvas) {
@@ -212,6 +200,7 @@ export function createRealisticRenderer(canvas) {
   })
   if (!gl) return null
 
+  const materials = loadGroundMaterials(gl)
   const hasFloatFbo = Boolean(gl.getExtension('EXT_color_buffer_float'))
   const terrainProg = makeProgram(gl, TERRAIN_VS, TERRAIN_FS)
   const shadowProg = makeProgram(gl, SHADOW_VS, SHADOW_FS)
@@ -220,20 +209,7 @@ export function createRealisticRenderer(canvas) {
   const particleProg = makeProgram(gl, PARTICLE_VS, PARTICLE_FS)
   const postProg = makeProgram(gl, POST_VS, POST_FS)
 
-  const atlas = buildAtlas()
-  function uploadCanvasTex(src) {
-    const tex = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src)
-    gl.generateMipmap(gl.TEXTURE_2D)
-    return tex
-  }
-  const albedoTex = uploadCanvasTex(atlas.albedoCanvas)
-  const normalTex = uploadCanvasTex(atlas.normalCanvas)
+  const { albedoTex, normalTex, sprites } = createSpriteTextures(gl)
 
   function createDataTex() {
     const tex = gl.createTexture()
@@ -244,6 +220,8 @@ export function createRealisticRenderer(canvas) {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
     return tex
   }
+  const reflectionFbo = gl.createFramebuffer()
+  const reflectionTex = createDataTex()
   const fieldTexA = createDataTex()
   const fieldTexB = createDataTex()
   let fieldKey = ''
@@ -263,6 +241,10 @@ export function createRealisticRenderer(canvas) {
     if (fboW === w && fboH === h) return
     fboW = w
     fboH = h
+    gl.bindTexture(gl.TEXTURE_2D, reflectionTex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, Math.ceil(w / 2), Math.ceil(h / 2), 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, reflectionFbo)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, reflectionTex, 0)
     gl.bindTexture(gl.TEXTURE_2D, sceneTex)
     gl.texImage2D(
       gl.TEXTURE_2D,
@@ -315,12 +297,8 @@ export function createRealisticRenderer(canvas) {
   gl.vertexAttribDivisor(2, 1)
   gl.bindVertexArray(null)
 
-  const rotMat = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1])
-  let prevBody = null
-  let smoothVel = { x: 0, y: 0 }
-  let gaze = { x: 0, y: 0 }
-  let blinkAt = 3.5
-  let blinkVal = 0
+  let motion
+  let sceneId
   let lightningAt = 16
   let lightningVal = 0
   let lastWall = performance.now()
@@ -354,7 +332,7 @@ export function createRealisticRenderer(canvas) {
     }
   }
 
-  function syncField(s, mode, x0, y0, w, h) {
+  function syncField(s, mode, x0, y0, w, h, objects) {
     const pad = 64
     const left = Math.floor((x0 - pad) / 32) * 32
     const top = Math.floor((y0 - pad) / 32) * 32
@@ -372,6 +350,7 @@ export function createRealisticRenderer(canvas) {
       s.level,
       age,
       s.changed,
+      objects.length,
       Object.keys(s.tiles).length,
       knownMode ? Object.keys(s.known || {}).length : 0,
       Object.keys(s.wear || {}).length,
@@ -475,6 +454,26 @@ export function createRealisticRenderer(canvas) {
       }
     }
 
+    // Terra aparente junto às raízes e áreas de passagem. Este detalhe é
+    // local ao desenho e não altera o desgaste ou a umidade da simulação.
+    for (const o of objects) {
+      const tree = o.type === 'arvore'
+      const bench = o.type === 'banco'
+      const facade = o.type === 'loja' || o.type === 'farmacia' || o.type === 'casa' || o.type === 'predio'
+      if (!tree && !bench && !facade) continue
+      const rx = tree ? 5 + (o.stage ?? 2) * 2 : bench ? 11 : 19
+      const ry = tree ? rx * 0.74 : bench ? 5 : 6
+      const cx = (o.x - left) / FIELD_STEP - 0.5
+      const cy = (o.y + (tree ? 0 : 1.8) - top) / FIELD_STEP - 0.5
+      for (let y = Math.max(0, Math.ceil(cy - ry / FIELD_STEP)); y <= Math.min(rows - 1, cy + ry / FIELD_STEP); y++) {
+        for (let x = Math.max(0, Math.ceil(cx - rx / FIELD_STEP)); x <= Math.min(cols - 1, cx + rx / FIELD_STEP); x++) {
+          const d = Math.hypot(((cx - x) * FIELD_STEP) / rx, ((cy - y) * FIELD_STEP) / ry)
+          const k = 4 * (y * cols + x) + 2
+          bufA[k] = Math.max(bufA[k], (tree ? 165 : 112) * (1 - smoothstep(0.12, 1, d)))
+        }
+      }
+    }
+
     boxBlur2D(expGrid, cols, rows, knownMode ? 2 : 6)
     boxBlur2D(spGrid, cols, rows, 4)
     boxBlur2D(stGrid, cols, rows, 3)
@@ -493,6 +492,7 @@ export function createRealisticRenderer(canvas) {
   }
 
   function spriteKeyFor(o, t) {
+    if (o.type === 'fonte') return `fonte:${Math.floor(t * 16) % FOUNTAIN_FRAMES}`
     if (o.type === 'arvore') return `arvore:${o.species ?? 0}:${o.stage ?? 2}:${(o.id || 0) % 2}`
     if (o.type === 'casa') return `casa:${(o.id || 0) % 6}`
     if (o.type === 'predio') return `predio:${(o.id || 0) % 4}`
@@ -518,114 +518,44 @@ export function createRealisticRenderer(canvas) {
     return o.type
   }
 
-  // Comportamento natural da fauna: ZERO flutuação vertical parada no mesmo ponto!
-  // Aves pousam calmamente com asas fechadas ou voam em trajetórias horizontais amplas;
-  // insetos percorrem curvas horizontais suaves pousando entre deslocamentos.
-  function updateFaunaSmooth(faunaList, dt, paused) {
+  // Mesma posição de solo para o voo, a sombra e o foco do olhar.
+  function updateFaunaSmooth(faunaList, dt) {
     const aliveIds = new Set()
     const out = []
     for (const a of faunaList || []) {
       aliveIds.add(a.id)
+      const moving = Math.hypot(a.vx, a.vy) > 0.3
+      const altitude = !moving ? 0 : a.family === 'ave' ? 13.5 : a.family === 'inseto' ? 2.8 : 0
       let st = faunaSmooth.get(a.id)
       if (!st || dist(st, a) > 40) {
-        st = {
-          x: a.x,
-          y: a.y,
-          vx: a.vx || 0,
-          vy: a.vy || 0,
-          alt: 0,
-          face: (a.id % 2 ? 1 : -1),
-          // Estado de forrageio horizontal orgânico para insetos (nunca sobe/desce no mesmo ponto!)
-          ox: 0,
-          oy: 0,
-          tx: 0,
-          ty: 0,
-          timer: 1.0 + (a.id % 5) * 0.6,
-          resting: a.id % 2 === 0,
-        }
+        st = { x: a.x, y: a.y, alt: altitude, face: a.id % 2 ? 1 : -1 }
         faunaSmooth.set(a.id, st)
       }
-
-      const simSpeed = Math.hypot(a.vx || 0, a.vy || 0)
-      if (!paused) {
-        const k = 1 - Math.exp(-dt * 7.5)
-        st.x += (a.x - st.x) * k
-        st.y += (a.y - st.y) * k
-        st.vx = a.vx || 0
-        st.vy = a.vy || 0
-      }
-
-      let renderX = st.x
-      let renderY = st.y
-      let alt = 0
-      let flying = false
-      let resting = false
-
-      if (a.family === 'ave') {
-        if (simSpeed > 0.35 && !paused) {
-          flying = true
-          st.alt += (13.5 - st.alt) * (1 - Math.exp(-dt * 3.5))
-          alt = st.alt
-          if (Math.abs(st.vx) > 0.2) st.face = st.vx < 0 ? -1 : 1
-        } else {
-          // Ave parada: pousa calmamente no solo/ramo (alt -> 0, asas fechadas, zero sobe-e-desce!)
-          st.alt += (0 - st.alt) * (1 - Math.exp(-dt * 5.0))
-          alt = st.alt
-          flying = alt > 2.0
-          st.timer -= dt
-          if (st.timer <= 0) {
-            st.timer = 2.6 + Math.random() * 4.2
-            if (Math.random() < 0.45) st.face = -st.face
-          }
-        }
-      } else if (a.family === 'inseto') {
-        // Inseto: pousa calmamente e depois traça pequenos arcos horizontais entre flores/folhas
-        if (!paused) {
-          st.timer -= dt
-          if (st.timer <= 0) {
-            st.resting = !st.resting
-            if (st.resting) {
-              st.timer = 1.6 + Math.random() * 2.6
-            } else {
-              const ang = Math.random() * Math.PI * 2
-              const rad = 4.5 + Math.random() * 8.5
-              st.tx = Math.cos(ang) * rad
-              st.ty = Math.sin(ang) * rad * 0.72
-              st.timer = 1.1 + Math.random() * 1.4
-            }
-          }
-          if (!st.resting) {
-            const dx = st.tx - st.ox,
-              dy = st.ty - st.oy
-            const step = 1 - Math.exp(-dt * 2.4)
-            st.ox += dx * step
-            st.oy += dy * step
-            if (Math.abs(dx) > 0.15) st.face = dx < 0 ? -1 : 1
-            st.alt += (2.8 - st.alt) * (1 - Math.exp(-dt * 5.0))
-          } else {
-            st.alt += (0 - st.alt) * (1 - Math.exp(-dt * 6.0))
-          }
-        }
-        renderX = st.x + st.ox
-        renderY = st.y + st.oy
-        alt = st.alt
-        resting = st.resting && alt < 0.5
-      } else {
-        if (Math.abs(st.vx) > 0.2) st.face = st.vx < 0 ? -1 : 1
-      }
-
+      const k = dt ? -Math.expm1(-dt * 7.5) : 1
+      st.x += (a.x - st.x) * k
+      st.y += (a.y - st.y) * k
+      st.alt += (altitude - st.alt) * -Math.expm1(-dt * (altitude ? 3.5 : 5))
+      if (Math.abs(a.vx) > 0.2) st.face = Math.sign(a.vx)
       out.push({
         ...a,
-        x: renderX,
-        y: renderY,
-        _alt: alt,
+        x: st.x,
+        y: st.y,
+        _alt: st.alt,
         _face: st.face,
-        _flying: flying,
-        _resting: resting,
+        _flying: a.family === 'ave' && (moving || st.alt > 2),
+        _resting: !moving && st.alt < 0.5,
       })
     }
     for (const id of faunaSmooth.keys()) if (!aliveIds.has(id)) faunaSmooth.delete(id)
     return out
+  }
+
+  function visibleInterest(s, knownMode) {
+    if (knownMode || !s.attention) return null
+    const { signal } = s.attention
+    if (signal.startsWith('v')) return s.attention
+    const animal = faunaSmooth.get(Number(signal.slice(1)))
+    return animal && { x: animal.x, y: animal.y - animal.alt }
   }
 
   function updateParticles(dt, s, x0, y0, w, h, atmo, body, items) {
@@ -651,8 +581,8 @@ export function createRealisticRenderer(canvas) {
         p.vx += (gustX * 14 - p.vx) * dt * 1.2
         p.vy += (gustY * 7 + 3.2 - p.vy) * dt * 1.2
       } else if (p.kind === 3) {
-        p.sx += dt * 6.8
-        p.sy += dt * 4.2
+        p.sx += dt * 3.2
+        p.sy += dt * 1.8
       }
     }
 
@@ -682,14 +612,22 @@ export function createRealisticRenderer(canvas) {
       }
     }
 
-    const wantAmbient = atmo.rain > 0.5 ? 360 : atmo.nightAmt > 0.35 ? 48 : 34
+    // A densidade acompanha a superfície observada, inclusive ao aproximar a câmera.
+    const density = clamp((w * h) / 65000, 0.16, 1.6)
+    const wantAmbient = Math.round(density * (atmo.rain > 0.5 ? 310 : atmo.nightAmt > 0.35 ? 24 : 18))
+    const foliage = atmo.nightAmt > 0.35 && particles.length < wantAmbient && !atmo.rain
+      ? items.filter((o) => (o.type === 'arvore' || o.type === 'erva') && o.x > x0 && o.x < x0 + w && o.y > y0 && o.y < y0 + h)
+      : []
+    const ipes = !atmo.rain && particles.length < wantAmbient
+      ? items.filter((o) => o.type === 'arvore' && o.species === 6)
+      : []
     while (particles.length < wantAmbient && particles.length < MAX_PARTICLES - 20) {
       if (atmo.rain > 0.5) {
         // Filamentos finos translúcidos em 3 planos de profundidade + respingos sutis
-        const isSplash = Math.random() < 0.18
         const px = x0 + Math.random() * w
         const py = y0 + Math.random() * h
-        if (isSplash) {
+        const splash = Math.random() < 0.1 && cityZone(px, py, s.seed, s.level) === 'rua'
+        if (splash) {
           particles.push({
             x: px,
             y: py,
@@ -700,7 +638,7 @@ export function createRealisticRenderer(canvas) {
             r: 0.66,
             g: 0.76,
             b: 0.84,
-            a: 0.38,
+            a: 0.16,
             rot: 0,
             vrot: 0,
             kind: 3,
@@ -713,16 +651,16 @@ export function createRealisticRenderer(canvas) {
           const windTilt = -34 - gustX * 52
           const fallSpd = 270 + depth * 165
           particles.push({
-            x: px + 28,
-            y: py - 42,
+            x: px + 6,
+            y: py - Math.min(h * 0.25, 42),
             vx: windTilt * depth,
             vy: fallSpd,
             sx: 0.125 * depth,
-            sy: 5.2 + depth * 4.2,
+            sy: 2.4 + depth * 2.2,
             r: 0.72,
             g: 0.82,
             b: 0.90,
-            a: 0.22 + 0.18 * depth,
+            a: 0.10 + 0.12 * depth,
             rot: Math.atan2(-windTilt * depth, fallSpd),
             vrot: 0,
             kind: 2,
@@ -732,18 +670,20 @@ export function createRealisticRenderer(canvas) {
           })
         }
       } else if (atmo.nightAmt > 0.35) {
-        // Vaga-lumes discretos próximos aos parques e ao rio
+        // Os vaga-lumes acompanham a vegetação visível.
+        if (!foliage.length) break
+        const plant = foliage[Math.floor(Math.random() * foliage.length)]
         particles.push({
-          x: x0 + Math.random() * w,
-          y: y0 + Math.random() * h,
+          x: plant.x + (Math.random() - 0.5) * 26,
+          y: plant.y - 2 - Math.random() * 13,
           vx: (Math.random() - 0.5) * 3.5,
           vy: (Math.random() - 0.5) * 2.8,
-          sx: 1.35 + Math.random() * 0.8,
-          sy: 1.35 + Math.random() * 0.8,
+          sx: 0.50 + Math.random() * 0.46,
+          sy: 0.50 + Math.random() * 0.46,
           r: 1.25,
           g: 1.50,
           b: 0.38,
-          a: 0.75 * atmo.nightAmt,
+          a: 0.48 * atmo.nightAmt,
           rot: 0,
           vrot: 0,
           kind: 0,
@@ -752,7 +692,6 @@ export function createRealisticRenderer(canvas) {
           seed: Math.random() * 100,
         })
       } else {
-        const ipes = items.filter((o) => o.type === 'arvore' && o.species === 6)
         if (ipes.length && Math.random() < 0.25) {
           const tree = ipes[Math.floor(Math.random() * ipes.length)]
           particles.push({
@@ -779,8 +718,8 @@ export function createRealisticRenderer(canvas) {
             y: y0 + Math.random() * h,
             vx: 1.8 + gustX * 5,
             vy: (Math.random() - 0.5) * 1.2,
-            sx: 0.72 + Math.random() * 0.55,
-            sy: 0.72 + Math.random() * 0.55,
+            sx: 0.34 + Math.random() * 0.38,
+            sy: 0.34 + Math.random() * 0.38,
             r: 1.05,
             g: 1.0,
             b: 0.72,
@@ -796,6 +735,7 @@ export function createRealisticRenderer(canvas) {
       }
     }
 
+    const smoothVel = motion.velocity
     const speed = Math.hypot(smoothVel.x, smoothVel.y)
     if (speed > 2.0 && (body.height || 0) < 1 && !body.held && particles.length < MAX_PARTICLES - 2) {
       trailAcc += speed * dt
@@ -838,7 +778,7 @@ export function createRealisticRenderer(canvas) {
     gl.uniform1f(u.u_time, animTime)
     gl.uniform1f(u.u_knownMode, knownMode ? 1 : 0)
     if (u.u_nightAmt) gl.uniform1f(u.u_nightAmt, atmo.nightAmt)
-    if (u.u_bodyPos) gl.uniform3f(u.u_bodyPos, body.x, body.y, body.held ? 9 : body.height || 0)
+    if (u.u_bodyPos) gl.uniform3f(u.u_bodyPos, body.x, body.y, motion.height)
     if (u.u_bodyGlow) gl.uniform1f(u.u_bodyGlow, bodyGlow)
     if (u.u_lightCount) {
       gl.uniform1i(u.u_lightCount, lightCount)
@@ -855,8 +795,16 @@ export function createRealisticRenderer(canvas) {
     const now = performance.now()
     const rawDt = clamp((now - lastWall) / 1000, 0.001, 0.064)
     lastWall = now
-    const timeScale = state.id && state.paused ? 0.16 : 1.0
-    const dt = rawDt * timeScale
+    if (!motion || sceneId !== state.sceneId) {
+      sceneId = state.sceneId
+      motion = new OrbeMotion()
+      faunaSmooth.clear()
+      particles.length = 0
+      animTime = trailAcc = lightningVal = 0
+      lightningAt = 16
+    }
+    const stopped = (state.id && state.paused) || state.ended
+    const dt = stopped ? 0 : rawDt
     animTime += dt
 
     const knownMode = mode === 'known'
@@ -869,48 +817,21 @@ export function createRealisticRenderer(canvas) {
       end: s.ended,
     }
 
-    if (!prevBody || dist(prevBody, body) > 28) {
-      prevBody = { x: body.x, y: body.y }
-      smoothVel = { x: 0, y: 0 }
-    } else {
-      const dx = body.x - prevBody.x,
-        dy = body.y - prevBody.y
-      if (!body.held && (body.height || 0) < 0.8) rotateMatrix(rotMat, dx, dy, 7.6)
-      const vx = dx / Math.max(0.008, rawDt),
-        vy = dy / Math.max(0.008, rawDt)
-      const blend = 1 - Math.exp(-rawDt * 12)
-      smoothVel.x += (vx - smoothVel.x) * blend
-      smoothVel.y += (vy - smoothVel.y) * blend
-      prevBody = { x: body.x, y: body.y }
-    }
-
-    blinkAt -= rawDt
-    if (blinkAt <= 0) blinkAt = 3.2 + Math.random() * 4.2
-    blinkVal = blinkAt < 0.16 ? Math.sin((blinkAt / 0.16) * Math.PI) : 0
-
-    let targetGazeX = clamp(smoothVel.x / 22, -0.75, 0.75)
-    let targetGazeY = clamp(smoothVel.y / 22, -0.65, 0.65)
-    if (Math.hypot(smoothVel.x, smoothVel.y) < 1.2 && pointerWorld) {
-      const dPtr = dist(pointerWorld, body)
-      if (dPtr < 90 && dPtr > 2) {
-        targetGazeX = clamp((pointerWorld.x - body.x) / 36, -0.65, 0.65)
-        targetGazeY = clamp((pointerWorld.y - body.y) / 36, -0.55, 0.55)
-      }
-    }
-    const gBlend = 1 - Math.exp(-rawDt * 6)
-    gaze.x += (targetGazeX - gaze.x) * gBlend
-    gaze.y += (targetGazeY - gaze.y) * gBlend
+    const animals = knownMode ? [] : updateFaunaSmooth(s.fauna, dt)
+    motion.frame(s, body, dt, phase, visibleInterest(s, knownMode), pointerWorld)
+    const smoothVel = motion.velocity
+    body.height = motion.height
 
     const atmo = computeAtmosphere(s.clock, s.weather)
     const air = sky(s)
 
-    if (atmo.rain > 0.5 && !(state.id && state.paused)) {
-      lightningAt -= rawDt
+    if (atmo.rain > 0.5) {
+      lightningAt -= dt
       if (lightningAt <= 0) {
         lightningVal = 0.82
         lightningAt = 15 + Math.random() * 22
       }
-      lightningVal = Math.max(0, lightningVal - rawDt * 4.5)
+      lightningVal = Math.max(0, lightningVal - dt * 4.5)
     } else {
       lightningVal = 0
     }
@@ -918,12 +839,12 @@ export function createRealisticRenderer(canvas) {
     const cw = canvas.width,
       ch = canvas.height
     ensureFbo(cw, ch)
-    syncField(s, mode, x0, y0, w, h)
-
     const sourceItems = knownMode ? Object.values(s.seen || {}) : s.items || []
-    const visible = (o) => o.x > x0 - 48 && o.x < x0 + w + 48 && o.y > y0 - 28 && o.y < y0 + h + 72
+    syncField(s, mode, x0, y0, w, h, sourceItems)
+
+    const visible = (o) => o.x > x0 - 48 && o.x < x0 + w + 48 && o.y > y0 - 96 && o.y < y0 + h + 72
     const items = sourceItems.filter(visible)
-    const fauna = knownMode ? [] : updateFaunaSmooth(s.fauna, rawDt, Boolean(state.id && state.paused)).filter(visible)
+    const fauna = animals.filter(visible)
 
     // Iluminação urbana calibrada (poças âmbar sutis nos postes e vitrines sem estourar branco!)
     const lampStrength = clamp(atmo.nightAmt * 1.1 + atmo.golden * 0.38 + atmo.rain * 0.28, 0, 1.1)
@@ -944,7 +865,7 @@ export function createRealisticRenderer(canvas) {
         const isShop = o.type === 'loja' || o.type === 'farmacia'
         lights[lightIdx * 4] = o.x + (isPost ? 2 : 0)
         lights[lightIdx * 4 + 1] = o.y + (isPost ? 0 : 12)
-        lights[lightIdx * 4 + 2] = isPost ? 44 : isShop ? 42 : 28
+        lights[lightIdx * 4 + 2] = isPost ? 48 : isShop ? 40 : 28
         lights[lightIdx * 4 + 3] = lampStrength * (isPost ? 0.68 : isShop ? 0.56 : 0.26)
         if (o.type === 'farmacia') {
           lightCols[lightIdx * 3] = 0.95
@@ -958,12 +879,13 @@ export function createRealisticRenderer(canvas) {
         lightIdx++
       }
     }
-    const bodyGlow = clamp(atmo.nightAmt * 0.95 + atmo.golden * 0.2, 0, 1) * (0.45 + 0.55 * (body.energy / 100))
+    const bodyGlow =
+      clamp(atmo.nightAmt * 0.95 + atmo.golden * 0.2, 0, 1) * (0.45 + 0.55 * (body.energy / 100)) * motion.pulse
 
     const drawList = []
     for (const o of items) {
       const key = spriteKeyFor(o, animTime)
-      const sp = atlas.sprites.get(key)
+      const sp = sprites.get(key)
       if (!sp) continue
       const scale = o.type === 'pedra' ? (o.size ?? 6) / 6 : 1
       const wind =
@@ -1007,12 +929,13 @@ export function createRealisticRenderer(canvas) {
     }
     for (const a of fauna) {
       const key = spriteKeyFor(a, animTime)
-      const sp = atlas.sprites.get(key)
+      const sp = sprites.get(key)
       if (!sp) continue
       const flip = a._face < 0 ? -1 : 1
       const alt = a._alt || 0
       drawList.push({
-        y: a.y + (a._flying ? 12 : 0),
+        y: a.y,
+        depth: a.y + (a._flying ? a._alt : 0),
         x: a.x,
         worldW: sp.worldW,
         worldH: sp.worldH,
@@ -1027,13 +950,14 @@ export function createRealisticRenderer(canvas) {
         aoRadius: alt > 1.5 ? 0 : 4.2,
       })
     }
-    drawList.sort((a, b) => a.y - b.y)
+    const depth = (o) => o.depth ?? o.y
+    drawList.sort((a, b) => depth(a) - depth(b))
 
     const count = Math.min(drawList.length, MAX_INSTANCES)
     let splitIdx = count
     if (!body.held) {
       for (let i = 0; i < count; i++) {
-        if (drawList[i].y > body.y) {
+        if (depth(drawList[i]) > body.y) {
           splitIdx = i
           break
         }
@@ -1057,7 +981,7 @@ export function createRealisticRenderer(canvas) {
       spriteData[off + 11] = d.flipAlt
     }
 
-    updateParticles(dt, s, x0, y0, w, h, atmo, body, items)
+    if (dt) updateParticles(dt, s, x0, y0, w, h, atmo, body, items)
     const pCount = Math.min(particles.length, MAX_PARTICLES)
     for (let i = 0; i < pCount; i++) {
       const p = particles[i]
@@ -1075,9 +999,31 @@ export function createRealisticRenderer(canvas) {
       particleData[off + 4] = p.r
       particleData[off + 5] = p.g
       particleData[off + 6] = p.b
-      particleData[off + 7] = p.a * fade
+      particleData[off + 7] = p.a * fade * (p.kind >= 2 ? atmo.rain : 1)
       particleData[off + 8] = p.rot
       particleData[off + 9] = p.kind
+    }
+
+    if (count > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, spriteData.subarray(0, count * SPRITE_STRIDE))
+    }
+
+    // A reflexão usa os mesmos objetos visíveis, com a base apoiada no plano da água.
+    gl.bindFramebuffer(gl.FRAMEBUFFER, reflectionFbo)
+    gl.viewport(0, 0, Math.ceil(cw / 2), Math.ceil(ch / 2))
+    gl.clearColor(0, 0, 0, 0)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+    // O leito fica em y = 117 ± 13. Inclui a cheia e a posição registrada
+    // no mapa reconhecido, mesmo quando o nível atual já tiver recuado.
+    const riverVisible = y0 < 164 && y0 + h > 70
+    if (count > 0 && (riverVisible || atmo.rain > 0)) {
+      gl.enable(gl.BLEND)
+      gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+      bindSpriteProgram()
+      gl.uniform1f(spriteProg.u.u_mirror, 1)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+      gl.uniform1f(spriteProg.u.u_mirror, 0)
     }
 
     // PASSO 1: CENA HDR NO FRAMEBUFFER
@@ -1094,6 +1040,14 @@ export function createRealisticRenderer(canvas) {
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, fieldTexB)
     gl.uniform1i(terrainProg.u.u_fieldB, 1)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, reflectionTex)
+    gl.uniform1i(terrainProg.u.u_reflection, 2)
+    for (let i = 0; i < materials.length; i++) {
+      gl.activeTexture(gl.TEXTURE3 + i)
+      gl.bindTexture(gl.TEXTURE_2D, materials[i].texture)
+      gl.uniform1i(terrainProg.u[materials[i].uniform], 3 + i)
+    }
     gl.uniform4f(terrainProg.u.u_viewRect, x0, y0, w, h)
     gl.uniform4fv(terrainProg.u.u_fieldRect, fieldRect)
     gl.uniform1f(terrainProg.u.u_seedMod5, s.seed % 5)
@@ -1104,11 +1058,6 @@ export function createRealisticRenderer(canvas) {
 
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA)
-
-    if (count > 0) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, spriteBuf)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, spriteData.subarray(0, count * SPRITE_STRIDE))
-    }
 
     // 1B-0. Oclusão Ambiental de Contato
     {
@@ -1186,41 +1135,36 @@ export function createRealisticRenderer(canvas) {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, splitIdx)
     }
 
-    // 1D. Orbe 3D Translúcido
+    // 1D. Corpo, pele e olhos
     {
-      const sleep = body.sleepUntil || body.end ? 1 : 0
       const held = body.held ? 1 : 0
-      const wave = 0.055 * Math.sin(phase)
-      const sx = held ? 0.78 : sleep ? 1.15 : 1 - wave
-      const sy = held ? 1.38 : sleep ? 0.74 : 1 + wave
-      const hOrbe = held ? 9.5 : body.height || 0
+      const hOrbe = motion.height
       const cShadeBody = shade(air, body.x, body.y)
 
       gl.useProgram(orbeProg.program)
       gl.bindVertexArray(emptyVao)
       gl.uniform4f(orbeProg.u.u_viewRect, x0, y0, w, h)
       gl.uniform2f(orbeProg.u.u_center, body.x, body.y)
-      gl.uniform1f(orbeProg.u.u_quadRadius, 26.0)
+      gl.uniform1f(orbeProg.u.u_quadRadius, 26 + 2.6 * hOrbe)
       gl.uniform1f(orbeProg.u.u_time, animTime)
       gl.uniform1f(orbeProg.u.u_height, hOrbe)
-      gl.uniform2f(orbeProg.u.u_squash, sx, sy)
-      gl.uniform1f(orbeProg.u.u_sleep, sleep)
+      gl.uniform2f(orbeProg.u.u_squash, motion.sx, motion.sy)
+      gl.uniform1f(orbeProg.u.u_pulse, motion.pulse)
+      gl.uniform1f(orbeProg.u.u_sleep, motion.sleep)
       gl.uniform1f(orbeProg.u.u_ill, body.ill ? 1 : 0)
       gl.uniform1f(orbeProg.u.u_held, held)
       gl.uniform1f(orbeProg.u.u_wet, clamp((body.wet || 0) / 100, 0, 1))
       gl.uniform1f(orbeProg.u.u_energy, clamp((body.energy ?? 100) / 100, 0, 1))
-      gl.uniform1f(orbeProg.u.u_blink, blinkVal)
-      gl.uniform2f(orbeProg.u.u_gaze, gaze.x, gaze.y)
-      gl.uniformMatrix3fv(orbeProg.u.u_rotMat, false, rotMat)
+      gl.uniform1f(orbeProg.u.u_blink, motion.blink)
+      gl.uniform2f(orbeProg.u.u_gaze, motion.gaze.x, motion.gaze.y)
+      gl.uniformMatrix3fv(orbeProg.u.u_rotMat, false, motion.rotation)
       gl.uniform3fv(orbeProg.u.u_sunDir, atmo.sunDir)
       gl.uniform3fv(orbeProg.u.u_sunCol, atmo.sunCol)
       gl.uniform3fv(orbeProg.u.u_skyCol, atmo.skyCol)
       gl.uniform3fv(orbeProg.u.u_groundCol, atmo.groundCol)
-      gl.uniform1f(orbeProg.u.u_sunAmt, atmo.sunAmt)
       gl.uniform1f(orbeProg.u.u_rain, atmo.rain)
       gl.uniform1f(orbeProg.u.u_cloudShade, cShadeBody)
       gl.uniform1f(orbeProg.u.u_nightAmt, atmo.nightAmt)
-      gl.uniform2f(orbeProg.u.u_worldPos, body.x, body.y)
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
 
@@ -1267,8 +1211,10 @@ export function createRealisticRenderer(canvas) {
   function pick(wx, wy, map, state, mode) {
     if (!map || !state) return null
     const body = state.body
-    if (dist({ x: wx, y: wy }, { x: body.x, y: body.y - (body.held ? 8 : 0) }) < 11) {
-      const cond = body.ill ? 'indisposto' : body.sleepUntil ? 'repousando' : state.plan?.kind === 'rolar' ? 'em movimento' : 'atento'
+    const shown = motion?.previous ?? body
+    if (Math.hypot(wx - shown.x, wy - shown.y + (motion?.height ?? 0)) < 11) {
+      const resting = body.sleepUntil || state.plan?.kind === 'descanso'
+      const cond = body.ill ? 'indisposto' : resting ? 'repousando' : state.plan?.kind === 'rolar' ? 'em movimento' : 'atento'
       return {
         title: 'Orbe Vivo',
         detail: `${cond} · ${body.temperature.toFixed(1).replace('.', ',')} °C · energia ${Math.round(body.energy)}%`,
@@ -1323,8 +1269,8 @@ export function createRealisticRenderer(canvas) {
     if (mode !== 'known') {
       for (const a of state.fauna || []) {
         const st = faunaSmooth.get(a.id) ?? a
-        const ax = st.x + (st.ox || 0),
-          ay = st.y + (st.oy || 0)
+        const ax = st.x,
+          ay = st.y - (st.alt || 0)
         if (dist({ x: wx, y: wy }, { x: ax, y: ay }) < 8) {
           const names = { ave: 'Ave urbana', inseto: 'Borboleta', roedor: 'Roedor', anfibio: 'Anfíbio ribeirinho', reptil: 'Lagarto' }
           return { title: names[a.family] ?? 'Fauna', detail: 'Fauna local', x: ax, y: ay, r: 5 }

@@ -90,7 +90,7 @@ float cloudShade(vec2 w, vec2 skyPos, float cover, int seed, float sunAmt) {
           dot(d + vec2(-0.21, 0.03), d + vec2(-0.21, 0.03)) / 0.052
         )
       );
-      s = max(s, smoothstep(1.22, 0.42, edge));
+      s = max(s, 1.0 - smoothstep(0.04, 1.82, edge));
     }
   }
   return clamp(s, 0.0, 1.0);
@@ -120,6 +120,10 @@ out vec4 outColor;
 uniform vec4 u_viewRect;    // x0, y0, w, h
 uniform vec4 u_fieldRect;   // x0, y0, w, h
 uniform sampler2D u_fieldA; // R: explored, G: moisture, B: bareWear, A: pathSand
+uniform sampler2D u_reflection;
+uniform sampler2D u_turf;
+uniform sampler2D u_gravel;
+uniform sampler2D u_asphalt;
 uniform sampler2D u_fieldB; // R: grassSpecies, G: grassStage, B: roofShade, A: knownLevel/32
 
 uniform float u_time;
@@ -200,7 +204,8 @@ float waterHeight(vec2 p, float t, float windMag) {
 
 vec3 waterNormal(vec2 w, vec2 flowDir, float t, float windMag) {
   vec2 fPerp = vec2(-flowDir.y, flowDir.x);
-  vec2 p = vec2(dot(w, flowDir), dot(w, fPerp));
+  // A coordenada transversal segue a curva do rio sem girar o mundo em torno da origem.
+  vec2 p = vec2(w.x * 0.74, (w.y - streamCenter(w.x)) * 1.26);
   float eps = 0.42;
   float h0 = waterHeight(p, t, windMag);
   float hx = waterHeight(p + vec2(eps, 0.0), t, windMag);
@@ -315,7 +320,7 @@ void main() {
 
   // Sombra de nuvens + abrigos
   float cShade = cloudShade(w, u_skyPos, u_cloudCover, u_seedInt, u_sunAmt);
-  float totalShade = clamp(max(cShade, roofShade), 0.0, 1.0);
+  float totalShade = clamp(max(cShade * 0.60, roofShade), 0.0, 1.0);
   float sunVis = (1.0 - totalShade * 0.82) * (1.0 - u_rain * 0.58);
 
   // Vento turbulento real nesta posição
@@ -340,7 +345,9 @@ void main() {
   bool onBridge = bridgeX < 11.4 && distToRiver < bridgeHalfLen;
 
   vec2 bridgeCast = w + u_sunDir.xy / max(0.38, u_sunDir.z) * 5.8;
-  float bridgeShadow = (abs(bridgeCast.x - 226.0) < 12.2 && abs(bridgeCast.y - streamCenter(bridgeCast.x)) < bridgeHalfLen) ? 0.62 * sunVis : 0.0;
+  float castEdge = max(abs(bridgeCast.x - 226.0) - 11.4, abs(bridgeCast.y - streamCenter(bridgeCast.x)) - bridgeHalfLen);
+  float bridgeShadow = waterDepth > 0.0 && !onBridge
+    ? (1.0 - smoothstep(-1.4, 1.4, castEdge)) * 0.60 * sunVis : 0.0;
 
   // Classificação urbana por pixel (espelhando public/city.js)
   bool inBy0 = abs(blk.y) < 0.5;
@@ -369,6 +376,14 @@ void main() {
     }
   }
 
+  // Texturas em coordenadas do mundo. As derivadas são calculadas antes
+  // das ramificações para estabilizar o nível de detalhe junto à margem.
+  vec2 dx = dFdx(w), dy = dFdy(w);
+  vec3 grit = textureGrad(u_gravel, w / 78.0, dx / 78.0, dy / 78.0).rgb;
+  vec3 pavement = textureGrad(u_asphalt, w / 104.0, dx / 104.0, dy / 104.0).rgb;
+  float mineral = clamp(dot(grit, vec3(0.66, 1.35, 0.54)), 0.34, 1.72);
+  float aggregate = clamp(dot(pavement, vec3(0.56, 1.1, 0.63)), 0.44, 1.4);
+
   vec3 albedo = vec3(0.0);
   vec3 N = vec3(0.0, 0.0, 1.0);
   float rough = 0.88;
@@ -377,101 +392,82 @@ void main() {
   float waterMask = 0.0;
   vec3 waterEmission = vec3(0.0);
 
-  if (onBridge) {
-    // =====================================================================
-    // PONTE URBANA COM PISTA DE PARALELEPÍPEDO, CALÇADAS E GUARDA-CORPO DE PEDRA
-    // =====================================================================
-    if (bridgeX > 8.2) {
-      // Calçadinha elevada e parapeito de granito da ponte
-      float stone = fbm3(w * 0.75);
-      float blockSeam = smoothstep(0.0, 0.08, fract(w.y * 0.22));
-      albedo = mix(vec3(0.24, 0.23, 0.21), vec3(0.36, 0.34, 0.31), stone) * (0.76 + 0.24 * blockSeam);
-      if (bridgeX > 10.1) {
-        albedo *= 0.72;
-        N = normalize(vec3(sign(w.x - 226.0) * 0.65, 0.0, 0.76));
-      } else {
-        N = normalize(vec3((stone - 0.5) * 0.35, (blockSeam - 0.5) * 0.25, 1.0));
-      }
-      rough = mix(0.84, 0.22, u_rain * 0.75);
+  if (onBridge && bridgeX > 8.2) {
+    // Calçadinha elevada e parapeito de granito da ponte
+    float stone = fbm3(w * 0.75);
+    float blockSeam = smoothstep(0.0, 0.08, fract(w.y * 0.22));
+    albedo = mix(vec3(0.24, 0.23, 0.21), vec3(0.36, 0.34, 0.31), stone) * (0.76 + 0.24 * blockSeam);
+    albedo *= 0.58 + 0.42 * mineral;
+    float joint = abs(bridgeX - 10.1);
+    albedo *= 0.67 + 0.33 * smoothstep(0.02, 0.28, joint);
+    if (bridgeX > 10.1) {
+      float bevel = smoothstep(0.25, 0.65, abs(bridgeX - 10.75));
+      albedo *= 1.08 - bevel * 0.29;
+      N = normalize(vec3(sign(w.x - 226.0) * sign(bridgeX - 10.75) * bevel * 0.62, 0.0, 0.82));
     } else {
-      // Pista de pedra/asfalto da ponte com sulcos de rodagem
-      float agg = fbm4(w * 1.4);
-      float aggDx = fbm4((w + vec2(0.25, 0.0)) * 1.4);
-      float aggDy = fbm4((w + vec2(0.0, 0.25)) * 1.4);
-      float tire = exp(-pow((abs(bridgeX - 3.6)) / 2.2, 2.0)) * 0.16;
-      albedo = mix(vec3(0.055, 0.058, 0.062), vec3(0.095, 0.098, 0.102), agg) * (1.0 - tire);
-      // Faixa central amarela sutil desgastada
-      if (bridgeX < 0.55 && fract(w.y * 0.08) < 0.52) {
-        albedo = mix(albedo, vec3(0.46, 0.36, 0.12), 0.72 * (0.65 + 0.35 * agg));
-      }
-      N = normalize(vec3((agg - aggDx) * 1.6, (agg - aggDy) * 1.6, 1.0));
-      puddleMask = smoothstep(0.42, 0.72, u_rain - agg * 0.35) * 0.7;
-      rough = mix(0.84, 0.10, max(u_rain * 0.55, puddleMask));
-      specBoost = mix(0.04, 0.45, max(u_rain * 0.5, puddleMask));
-      albedo *= mix(1.0, 0.48, u_rain * 0.7);
+      N = normalize(vec3((stone - 0.5) * 0.35, (blockSeam - 0.5) * 0.25, 1.0));
     }
-  } else if (waterDepth > 0.0) {
+    rough = mix(0.84, 0.22, u_rain * 0.75);
+  } else if (!onBridge && waterDepth > 0.0) {
     // =====================================================================
-    // ÁGUA REALISTA ESCURA E REFLEXIVA (6 ONDAS CAPILARES + REFLEXO DE MARGEM)
+    // Leito, correnteza e reflexos da margem
     // =====================================================================
     waterMask = 1.0;
     float z = clamp(waterDepth, 0.0, 15.0);
     vec2 flowDir = normalize(vec2(1.0, rSlope));
     vec3 wN = waterNormal(w, flowDir, u_time, windMag);
     float rRip = rainRipples(w, u_time);
-    N = normalize(wN + vec3(rRip * 0.34, rRip * 0.30, 0.0));
+    N = normalize(wN + vec3(rRip * 0.13, rRip * 0.12, 0.0));
 
-    // Leito submerso escuro com pedras molhadas visíveis apenas nas bordas rasas
-    vec2 bedPos = w + N.xy * (1.1 + z * 0.38);
-    vec2 peb = riverbedPebbles(bedPos * 0.44);
-    float silt = fbm3(bedPos * 0.18);
-    vec3 bed = mix(vec3(0.09, 0.082, 0.052), vec3(0.18, 0.155, 0.098), silt);
-    bed = mix(bed, vec3(0.045, 0.052, 0.046), smoothstep(0.04, 0.2, peb.x) * 0.78);
-    bed *= exp(-z * 0.24);
+    // Correnteza refrata o cascalho. A água absorve primeiro os tons quentes.
+    vec2 bedPos = w + N.xy * (1.8 + z * 0.28);
+    vec3 rock = textureGrad(u_gravel, bedPos / 78.0, dx / 78.0, dy / 78.0).rgb;
+    vec3 bed = rock * rock * vec3(0.78, 0.84, 0.69);
+    float caustic = smoothstep(0.055, 0.18, abs(N.y) + 0.28 * abs(N.x));
+    bed *= 1.0 + caustic * u_sunAmt * sunVis * 0.65;
+    float channel = fbm3(w * vec2(0.042, 0.13) - flowDir * u_time * 0.16);
+    float depth = z * (0.62 + 0.76 * channel);
+    vec3 trans = exp(-depth * vec3(0.46, 0.28, 0.22));
+    vec3 waterBody = vec3(0.009, 0.058, 0.052) * (0.64 + channel * 0.68);
+    vec3 under = mix(waterBody, bed, trans);
 
-    // Absorção natural de rio urbano/fluvial (esmeralda-oliva escuro profundo, sem azul neon!)
-    vec3 trans = exp(-z * vec3(0.46, 0.25, 0.21));
-    vec3 waterBody = vec3(0.011, 0.032, 0.034) * (0.25 + 0.75 * (u_sunAmt * sunVis + 0.18));
-    vec3 under = bed * trans + waterBody * (1.0 - trans);
-
-    // Reflexo Fresnel realista de céu + vegetação/edifícios escuros nas margens
-    vec3 V = normalize(vec3(0.0, 0.26, 0.965));
-    float NdotV = max(0.02, dot(N, V));
-    float fresnel = 0.035 + 0.90 * pow(1.0 - NdotV, 4.6);
-    float bankDarkRefl = smoothstep(7.5, 0.4, z);
-    vec3 skyRefl = u_skyCol * 0.62;
-    vec3 foliageRefl = vec3(0.018, 0.036, 0.020) * (0.3 + 0.7 * u_sunAmt);
-    vec3 envRefl = mix(skyRefl, foliageRefl, bankDarkRefl * 0.68);
-
-    // Estrelas muito sutis à noite sem chuva
-    if (u_sunAmt < 0.06 && u_rain < 0.15) {
-      float star = pow(hash12(floor((w + N.xy * 14.0) * 1.1)), 42.0);
-      envRefl += vec3(0.65, 0.76, 0.95) * star * 1.2;
-    }
+    // A superfície ondulada mistura o céu com o reflexo da outra margem.
+    vec3 V = normalize(vec3(0.0, 0.73, 0.68));
+    float NdotV = clamp(dot(N, V), 0.0, 1.0);
+    float fresnel = 0.028 + 0.85 * pow(1.0 - NdotV, 3.3);
+    vec2 offset = N.xy * vec2(12.0, 38.0);
+    vec2 reflectedUV = v_uv + offset / u_viewRect.zw;
+    vec4 mirrored = textureLod(u_reflection, vec2(reflectedUV.x, 1.0 - reflectedUV.y), 0.0);
+    float facet = smoothstep(-0.14, 0.17, -N.y - 0.25 * N.x);
+    vec3 skyRefl = u_skyCol * (0.19 + 0.79 * facet);
+    vec3 envRefl = skyRefl * (1.0 - mirrored.a) + mirrored.rgb;
+    float rim = exp(-z * 0.78);
+    envRefl *= 1.0 - rim * 0.78;
 
     // Cintilação pontual nítida do sol apenas nas facetas inclinadas das ondas
     vec3 H = normalize(u_sunDir + V);
     float NdotH = max(0.0, dot(N, H));
-    float glint = pow(NdotH, 320.0) * 5.2 + pow(NdotH, 42.0) * 0.14;
+    float glint = pow(NdotH, 240.0) * 2.4 + pow(NdotH, 48.0) * 0.11;
 
     // Espuma natural sutil apenas rente à muralha/margem e pilares da ponte
     float fNoise = fbm3(w * 0.45 - flowDir * u_time * 1.4);
-    float edgeFoam = smoothstep(1.15, 0.08, z) * smoothstep(0.56, 0.84, fNoise) * 0.42;
-    float pierWake = exp(-pow((w.x - 238.5) / 6.5, 2.0)) * smoothstep(0.58, 0.86, fNoise) * step(226.0, w.x) * 0.35;
+    float edgeFoam = (1.0 - smoothstep(0.08, 1.15, z)) * smoothstep(0.56, 0.84, fNoise) * 0.42;
+    float pierWake = exp(-pow(abs(w.x - 238.5) / 6.5, 2.0)) * smoothstep(0.58, 0.86, fNoise) * step(226.0, w.x) * 0.35;
     float foam = clamp(edgeFoam + pierWake, 0.0, 0.55);
 
     vec3 wLit = mix(
       under * (u_skyCol * 0.28 + u_sunCol * max(0.0, u_sunDir.z) * sunVis * 0.88 + vec3(0.03)),
       envRefl,
-      clamp(fresnel * 0.72 + 0.04, 0.04, 0.52)
+      clamp(fresnel + 0.07 + 0.115 * mirrored.a, 0.06, 0.62)
     );
     wLit += u_sunCol * glint * sunVis;
     wLit = mix(wLit, vec3(0.58, 0.64, 0.62) * (u_skyCol * 0.4 + u_sunCol * sunVis * 0.55 + vec3(0.06)), foam);
-    wLit *= (1.0 - bridgeShadow);
+    wLit *= (1.0 - bridgeShadow) * (1.0 - rim * 0.62);
+    wLit *= 0.64 + 0.36 * smoothstep(11.0, 14.0, bridgeX);
 
     albedo = wLit;
     waterEmission = wLit;
-  } else if (isRoad) {
+  } else if (isRoad || onBridge) {
     // =====================================================================
     // RUAS E AVENIDAS DE ASFALTO URBANO (agregado, faixas, faixa de pedestres, poças)
     // =====================================================================
@@ -483,7 +479,7 @@ void main() {
 
     // Asfalto realista cinza-carvão escuro com variação mineral e marcas de pneu
     albedo = mix(vec3(0.048, 0.050, 0.054), vec3(0.086, 0.089, 0.094), agg * 0.65 + micro * 0.35);
-    albedo *= 0.86 + 0.26 * patchWear;
+    albedo *= (0.78 + 0.36 * patchWear) * aggregate * aggregate;
 
     // Trincas finas de asfalto envelhecido
     float crack = smoothstep(0.022, 0.0, abs(fbm3(w * 0.14 + 3.1) - 0.5));
@@ -491,11 +487,13 @@ void main() {
 
     // Sarjeta levemente escurecida junto ao meio-fio
     float gutter = smoothstep(9.2, 11.0, max(dAv <= 11.0 ? dAv : 0.0, dSt <= 11.0 ? dSt : 0.0));
-    albedo *= (1.0 - gutter * 0.28);
+    if (onBridge) gutter = smoothstep(7.2, 8.2, bridgeX);
+    float wheel = abs(min(dAv, dSt) - 3.6);
+    albedo *= (1.0 - gutter * 0.28) * (1.0 - 0.12 * exp(-wheel * wheel * 0.28));
 
     // Pintura viária desgastada: linha central tracejada e faixas de pedestres nos cruzamentos!
     bool inCross = dAv < 13.5 && dSt < 13.5;
-    float paintWear = 0.62 + 0.38 * smoothstep(0.25, 0.75, agg);
+    float paintWear = (0.62 + 0.38 * smoothstep(0.25, 0.75, agg)) * smoothstep(0.48, 1.12, aggregate);
     if (!inCross) {
       if (dAv < 0.55 && dSt > 17.5 && fract(w.y * 0.075) < 0.52) {
         albedo = mix(albedo, vec3(0.48, 0.37, 0.11), 0.72 * paintWear);
@@ -512,24 +510,28 @@ void main() {
 
     N = normalize(vec3((agg - aggDx) * 1.4, (agg - aggDy) * 1.4, 1.0));
     // Asfalto molhado na chuva forma poças escuras espelhadas com ondículas!
-    float wet = clamp(u_rain * 0.85 + smoothstep(0.65, 0.95, moist) * 0.35, 0.0, 1.0);
-    puddleMask = smoothstep(0.36, 0.72, wet - patchWear * 0.35);
+    // A ponte recebe a chuva diretamente. A umidade do leito só afeta o terreno nas margens.
+    float groundWet = smoothstep(-2.0, 6.0, distToRiver - bridgeHalfLen) * smoothstep(0.65, 0.95, moist);
+    float wet = max(u_rain * 0.82, groundWet * 0.35);
+    puddleMask = smoothstep(0.43, 0.73, wet - patchWear * 0.50 - agg * 0.12);
     albedo *= mix(1.0, 0.42, wet);
     if (puddleMask > 0.05) {
-      float pRip = rainRipples(w * 1.15, u_time) * 0.38;
+      float pRip = rainRipples(w * 1.15, u_time) * 0.15;
       N = normalize(mix(N, vec3(pRip, pRip * 0.85, 1.0), puddleMask * 0.92));
     }
     rough = mix(0.86, mix(0.28, 0.06, puddleMask), wet);
-    specBoost = mix(0.03, mix(0.18, 0.62, puddleMask), wet);
+    specBoost = mix(0.03, mix(0.08, 0.21, puddleMask), wet);
   } else if (isWalk || isPlaza) {
     // =====================================================================
     // CALÇADA PORTUGUESA (PETIT-PAVÉ) E PRAÇAS PAVIMENTADAS EM PEDRA
     // =====================================================================
-    float stoneScale = isPlaza ? 0.52 : 0.72;
-    vec2 tileUV = fract(w * stoneScale);
-    vec2 tileId = floor(w * stoneScale);
-    float seam = smoothstep(0.0, 0.10, tileUV.x) * smoothstep(1.0, 0.90, tileUV.x)
-               * smoothstep(0.0, 0.10, tileUV.y) * smoothstep(1.0, 0.90, tileUV.y);
+    float stoneScale = isPlaza ? 0.42 : 0.36;
+    vec2 stonePos = w * stoneScale + (pavement.rg - 0.45) * 0.14;
+    stonePos.x += mod(floor(stonePos.y), 2.0) * 0.5;
+    vec2 tileUV = fract(stonePos);
+    vec2 tileId = floor(stonePos);
+    vec2 border = min(tileUV, 1.0 - tileUV);
+    float seam = smoothstep(0.0, 0.075, min(border.x, border.y));
     float stoneVar = hash12(tileId + 7.3);
     float grime = fbm3(w * 0.14);
 
@@ -548,9 +550,19 @@ void main() {
       albedo = mix(vec3(0.22, 0.22, 0.21), vec3(0.32, 0.31, 0.29), stoneVar);
     }
 
+    albedo *= vec3(0.78, 0.77, 0.70) * mix(aggregate, mineral, 0.45);
+    if (urbanEmbankment && waterDepth > -6.5) {
+      float face = w.y < ry ? 1.9 : 0.6;
+      float seamX = abs(fract(w.x * 0.16) - 0.5);
+      float wall = 1.0 - smoothstep(face - 0.2, face, -waterDepth);
+      albedo *= mix(1.0, 0.28 + 0.20 * mineral, wall) * (0.80 + 0.20 * smoothstep(0.0, 0.055, seamX));
+      albedo += vec3(0.11) * (1.0 - smoothstep(0.05, 0.38, abs(-waterDepth - face)));
+      float moss = smoothstep(0.40, 0.69, grime + (mineral - 1.0) * 0.26);
+      albedo = mix(albedo, vec3(0.049, 0.091, 0.023) * mineral, moss * smoothstep(1.4, 6.2, -waterDepth));
+    }
     float wet = clamp(u_rain * 0.78 + smoothstep(0.68, 0.95, moist) * 0.3, 0.0, 0.9);
     albedo *= mix(1.0, 0.55, wet);
-    N = normalize(vec3((tileUV.x - 0.5) * (1.0 - seam) * 1.4, (tileUV.y - 0.5) * (1.0 - seam) * 1.4, 1.0));
+    N = normalize(vec3((tileUV - 0.5) * (1.0 - seam) * 0.76, 1.0));
     rough = mix(0.84, 0.18, wet);
     specBoost = mix(0.03, 0.32, wet);
   } else {
@@ -564,7 +576,7 @@ void main() {
     // Deslocamento físico da grama sob o corpo rolante do Orbe!
     vec2 toBody = w - u_bodyPos.xy;
     float dBody = length(toBody);
-    float pressZone = smoothstep(13.5, 2.2, dBody) * smoothstep(9.0, 0.0, u_bodyPos.z);
+    float pressZone = (1.0 - smoothstep(2.2, 13.5, dBody)) * (1.0 - smoothstep(0.0, 9.0, u_bodyPos.z));
     vec2 bodyPush = dBody > 0.01 ? (toBody / dBody) * pressZone * 2.0 : vec2(0.0);
 
     vec2 grassP = w - bodyPush;
@@ -581,7 +593,7 @@ void main() {
     float bladeTint = L1.x >= L2.x ? L1.y : L2.y;
     float bladeNx = (L1.z + L2.z * 0.7 + L3.z * 0.5) * 0.55;
 
-    // Paleta fotográfica natural (verdes-oliva / mata / palha seca realista, sem verde plástico)
+    // A espécie e a umidade modulam a cor do gramado.
     vec3 g0 = vec3(0.072, 0.128, 0.036); // grama-batatais
     vec3 g1 = vec3(0.102, 0.134, 0.042); // capim-fino
     vec3 g2 = vec3(0.052, 0.118, 0.044); // grama-esmeralda
@@ -589,7 +601,6 @@ void main() {
     // Quintais dentro dos quarteirões urbanos têm grama aparada mais uniforme e caminhos de pedra
     if (isUrbanLot) grassBase = mix(grassBase, vec3(0.076, 0.118, 0.044), 0.45);
 
-    vec3 rootSoil = vec3(0.042, 0.036, 0.022);
     vec3 dryStraw = vec3(0.175, 0.165, 0.068);
     vec3 deepClover = vec3(0.036, 0.088, 0.028);
 
@@ -598,10 +609,24 @@ void main() {
 
     // Oclusão profunda na raiz + iluminação natural apenas nas pontas das lâminas dobradas pelo vento
     float windSheen = clamp(windMag * 0.14, 0.0, 0.16);
-    grassCol = mix(rootSoil, grassCol * (0.72 + 0.62 * bladeH + windSheen), 0.32 + 0.68 * smoothstep(0.02, 0.55, bladeH));
-    grassCol *= (1.0 - pressZone * 0.22);
-
-    vec3 grassN = normalize(vec3(bladeNx - wBend.x * 0.32 - bodyPush.x * 0.28, (bladeH - 0.45) * 0.45 - wBend.y * 0.25 - bodyPush.y * 0.28, 1.0));
+    vec2 turfPos = grassP + bioWarp * 0.32 + wBend * 0.22;
+    vec3 turf = textureGrad(u_turf, turfPos / 112.0, dx / 112.0, dy / 112.0).rgb;
+    vec2 across = vec2(-w.y, w.x);
+    vec3 secondary = textureGrad(u_turf, across / 69.0, dx.yx / 69.0, dy.yx / 69.0).rgb;
+    turf = mix(turf, secondary, smoothstep(0.30, 0.74, mesoPatch));
+    float tufts = smoothstep(0.24, 0.72, cloverPatch * 0.5 + mesoPatch * 0.5);
+    float vitality = clamp(0.38 * tufts + moist * 0.54 + grassStage * 0.13, 0.0, 1.0);
+    vec3 stain = mix(vec3(0.69, 0.98, 0.47), vec3(0.28, 1.08, 0.62), vitality);
+    grassCol = mix(grassCol, turf * turf * stain, 0.84);
+    // As pontas só se destacam quando têm resolução na câmera.
+    float detail = 1.0 - smoothstep(0.12, 0.56, length(dx));
+    float tips = smoothstep(0.34, 0.86, bladeH) * detail;
+    grassCol *= 0.74 + tufts * 0.36 + bladeH * 0.26 + windSheen;
+    grassCol += vec3(0.039, 0.057, 0.008) * tips * (0.5 + bladeTint);
+    float fringe = 1.0 - smoothstep(0.0, 2.4, abs(distToRiver - level - 6.5));
+    if (urbanEmbankment) grassCol *= 1.0 - fringe * (0.44 - mineral * 0.16);
+    grassCol *= (1.0 - pressZone * 0.26);
+    vec3 grassN = normalize(vec3(bladeNx * 0.34 - wBend.x * 0.1 - bodyPush.x * 0.18, (bladeH - 0.25) * 0.18 - wBend.y * 0.08 - bodyPush.y * 0.18, 1.0));
 
     // Margem natural de pedras e terra úmida fora da mureta urbana
     float bankT = urbanEmbankment ? 0.0 : smoothstep(-3.8, -0.15, waterDepth + (mesoPatch - 0.5) * 1.8);
@@ -612,7 +637,7 @@ void main() {
     vec3 sandCol = mix(vec3(0.18, 0.145, 0.095), vec3(0.29, 0.235, 0.155), sandGrain);
     sandCol = mix(sandCol, vec3(0.11, 0.105, 0.088), smoothstep(0.06, 0.22, bankPeb.x) * 0.48);
     float wetBank = smoothstep(-2.4, -0.05, waterDepth);
-    sandCol *= mix(1.0, 0.42, wetBank);
+    sandCol = mix(sandCol, grit * grit, 0.82) * mix(1.0, 0.42, wetBank);
     vec3 sandN = normalize(vec3((sandGrain - sandDx) * 1.4, (sandGrain - sandDy) * 1.4, 1.0));
 
     albedo = mix(grassCol, sandCol, bankT);
@@ -647,7 +672,7 @@ void main() {
 
       float mudWet = smoothstep(0.34, 0.78, moist + u_rain * 0.22);
       float puddle = smoothstep(0.54, 0.82, moist + u_rain * 0.25 - clod * 0.22);
-      soilCol *= mix(1.0, 0.36, mudWet);
+      soilCol *= mix(1.0, 0.36, mudWet) * mineral;
       vec3 soilN = normalize(vec3((clod - clodDx) * 1.8, (clod - clodDy) * 1.8, 1.0));
       float pRip = puddle > 0.05 ? rainRipples(w * 1.3, u_time) * 0.38 : 0.0;
       soilN = normalize(mix(soilN, vec3(pRip, pRip * 0.8, 1.0), puddle * 0.88));
@@ -678,16 +703,22 @@ void main() {
   } else {
     vec3 V = normalize(vec3(0.0, 0.22, 0.975));
     float NdotL = max(0.0, dot(N, u_sunDir));
-    vec3 direct = u_sunCol * NdotL * sunVis * (1.0 - bridgeShadow);
+    vec3 direct = u_sunCol * NdotL * sunVis;
     float hemi = clamp(N.z * 0.65 - N.y * 0.35, 0.0, 1.0);
-    vec3 ambient = mix(u_groundCol, u_skyCol, hemi) * (0.34 + 0.12 * (1.0 - totalShade));
+    vec3 ambient = mix(u_groundCol, u_skyCol, hemi) * (0.34 + 0.12 * (1.0 - totalShade) + u_rain * 0.18);
 
     vec3 H = normalize(u_sunDir + V);
     float shininess = mix(160.0, 8.0, rough);
     float spec = pow(max(0.0, dot(N, H)), shininess) * specBoost * (1.0 - rough * 0.72) * sunVis;
-    float fres = pow(1.0 - max(0.0, dot(N, V)), 4.2) * (1.0 - rough) * (0.18 + 0.45 * puddleMask);
+    float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.2) * (1.0 - rough) * (0.18 + 0.45 * puddleMask);
 
     color = albedo * (direct + ambient) + u_sunCol * spec + u_skyCol * fres;
+    if (u_rain > 0.0 && puddleMask > 0.02) {
+      vec2 jitter = N.xy * 7.5 / u_viewRect.zw;
+      vec4 reflected = textureLod(u_reflection, vec2(v_uv.x, 1.0 - v_uv.y) + jitter, 0.0);
+      vec3 wetSky = u_skyCol * 0.36 * (1.0 - reflected.a) + reflected.rgb;
+      color = mix(color, wetSky, 0.28 * u_rain * puddleMask);
+    }
   }
 
   // Cáustica e bioluminescência do Orbe no chão
@@ -713,9 +744,10 @@ void main() {
       vec3 lDir = normalize(vec3(-dv, 18.0));
       float ndl = max(0.20, dot(N, lDir));
       // Reflexo sutil quebrado pela micro-textura das poças de chuva e da água do rio
-      float puddleShimmer = puddleMask * (0.14 + 0.18 * clamp(N.x * 2.5 + N.y * 2.5 + 0.5, 0.0, 1.0));
-      float waterShimmer = waterMask * (0.16 + 0.26 * pow(max(0.0, dot(N, normalize(lDir + vec3(0.0, 0.22, 0.97)))), 18.0));
-      vec3 surf = waterMask > 0.5 ? vec3(waterShimmer) : (albedo * 1.45 + vec3(0.015 + puddleShimmer));
+      float puddleShimmer = puddleMask * (0.06 + 0.12 * clamp(N.x * 2.5 + N.y * 2.5 + 0.5, 0.0, 1.0));
+      float streak = abs(dv.x + N.x * 18.0 + N.y * 4.0);
+      float waterShimmer = 0.12 + exp(-streak * streak * 0.07) * (0.55 + 1.4 * smoothstep(0.02, 0.18, abs(N.y)));
+      vec3 surf = waterMask > 0.5 ? vec3(waterShimmer) : (albedo * 1.18 + vec3(0.012 + puddleShimmer));
       color += surf * u_lightCols[i] * falloff * ndl;
     }
   }
@@ -771,10 +803,10 @@ void main() {
   float flutter = sin(u_time * 5.2 + a_posScale.x * 0.17 + c.x * 4.0) * length(gust) * 0.22;
   vec2 sway = (gust + vec2(flutter, 0.0)) * a_meta.z * max(0.0, hAbove) * 0.095;
 
-  float belowBase = max(0.0, c.y - a_meta.y) * a_posScale.w * 0.45;
+  // A projeção continua abaixo da âncora para manter o pé na mesma posição.
   vec2 worldPos = a_posScale.xy
-    + vec2(lx + sway.x, belowBase + sway.y * 0.3)
-    + u_castVec * (max(0.0, hAbove) + alt * 1.55);
+    + vec2(lx + sway.x, sway.y * 0.3)
+    + u_castVec * (hAbove + alt * 1.55);
 
   vec2 ndc = ((worldPos - u_viewRect.xy) / u_viewRect.zw) * 2.0 - 1.0;
   gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
@@ -808,13 +840,13 @@ uniform float u_rain;
 ${COMMON_NOISE}
 
 void main() {
-  float a = texture(u_albedo, v_uv).a;
+  float a = texture(u_albedo, v_uv, 0.8 + v_heightFrac * 1.7).a;
   if (a < 0.14) discard;
   vec2 fuv = (v_worldPos - u_fieldRect.xy) / u_fieldRect.zw;
   float expMask = smoothstep(0.24, 0.78, texture(u_fieldA, clamp(fuv, 0.001, 0.999)).r);
   float cShade = cloudShade(v_worldBase, u_skyPos, u_cloudCover, u_seedInt, u_sunAmt);
   float att = mix(1.0, 0.28, cShade) * (1.0 - u_rain * 0.45) * (1.0 - v_heightFrac * 0.26) * expMask;
-  float alpha = smoothstep(0.14, 0.58, a) * u_shadowAlpha * att;
+  float alpha = smoothstep(0.09, 0.92, a) * u_shadowAlpha * att;
   if (alpha < 0.005) discard;
   outColor = vec4(u_shadowTint, alpha);
 }
@@ -841,6 +873,7 @@ out vec2 v_world;
 out float v_flip;
 out float v_heightFrac;
 out float v_windMag;
+uniform float u_mirror;
 
 ${COMMON_NOISE}
 
@@ -863,11 +896,12 @@ void main() {
     (c.y - a_meta.y) * a_posScale.w - alt + swayY
   );
   vec2 worldPos = a_posScale.xy + local;
+  if (u_mirror > 0.5) worldPos.y = a_posScale.y - local.y * 1.65;
   vec2 ndc = ((worldPos - u_viewRect.xy) / u_viewRect.zw) * 2.0 - 1.0;
   gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
 
   v_uv = mix(a_uvRect.xy, a_uvRect.zw, c);
-  v_world = a_posScale.xy;
+  v_world = a_posScale.xy + vec2(local.x, local.y * 0.32);
   v_flip = flip;
   v_heightFrac = hFrac;
   v_windMag = gMag;
@@ -927,7 +961,7 @@ void main() {
   // 0.38..0.50 = vidro, quartzo, água de chafariz, olho, pele molhada de anfíbio
   // > 0.52     = janelas iluminadas, vitrines comerciais e postes de luz à noite!
 
-  float isEmissive = smoothstep(0.51, 0.56, mat);
+  float isEmissive = smoothstep(0.51, 0.62, mat);
   float emissiveStr = clamp((mat - 0.51) / 0.49, 0.0, 1.0) * isEmissive;
   float isFoliage = smoothstep(0.19, 0.23, mat) * (1.0 - smoothstep(0.32, 0.36, mat));
   float isGlossy = smoothstep(0.36, 0.43, mat) * (1.0 - isEmissive);
@@ -939,14 +973,14 @@ void main() {
   float wrapDiff = max(0.0, (dot(N, u_sunDir) + 0.18 * isFoliage) / (1.0 + 0.18 * isFoliage));
 
   // Translucidez botânica sutil (nunca lavada ou neon)
-  float rimBack = pow(1.0 - max(0.0, dot(N, V)), 2.8) * max(0.0, dot(N, u_sunDir) * 0.5 + 0.5);
+  float rimBack = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 2.8) * max(0.0, dot(N, u_sunDir) * 0.5 + 0.5);
   vec3 sss = albedo * vec3(1.05, 1.15, 0.45) * u_sunCol * rimBack * isFoliage * sunVis * ao * 0.32;
 
   // Especular rigorosamente restrito a vidro/cristal/olhos — ou chuva molhando superfícies!
   vec3 H = normalize(u_sunDir + V);
   float NdotH = max(0.0, dot(N, H));
-  float specDry = isGlossy * pow(NdotH, 96.0) * 0.48;
-  float specRain = u_rain * pow(NdotH, 64.0) * 0.18;
+  float specDry = isGlossy * pow(NdotH, 96.0) * 0.24;
+  float specRain = u_rain * pow(NdotH, 64.0) * 0.10;
   float spec = (specDry + specRain) * sunVis * ao;
 
   vec3 wetAlbedo = albedo * mix(1.0, 0.74, u_rain * 0.65);
@@ -981,10 +1015,13 @@ void main() {
 
   // Janelas acesas, vitrines e postes de luz acendendo ao anoitecer / chuva
   if (emissiveStr > 0.01) {
-    float lampOn = mix(0.06, 2.2, clamp(u_nightAmt * 1.35 + u_rain * 0.35, 0.0, 1.0));
+    float lampOn = mix(0.04, 1.35, clamp(u_nightAmt * 1.35 + u_rain * 0.35, 0.0, 1.0));
     // De dia, janelas refletem o céu escuro discretamente em vez de parecerem amarelas acesas
-    vec3 dayGlass = mix(vec3(0.05, 0.08, 0.11), u_skyCol * 0.42, 0.45) + u_sunCol * pow(NdotH, 90.0) * 0.35 * sunVis;
-    color = mix(dayGlass, color + albedo * emissiveStr * lampOn, clamp(u_nightAmt * 1.4 + u_rain * 0.4 + (mat > 0.90 ? 0.5 : 0.0), 0.0, 1.0));
+    float trees = smoothstep(0.35, 0.72, fbm3(v_world * vec2(0.54, 1.85)));
+    vec3 dayGlass = mix(u_skyCol * 0.23, vec3(0.012, 0.027, 0.018), trees) * ao + u_sunCol * pow(NdotH, 90.0) * 0.15 * sunVis;
+    float on = clamp(u_nightAmt * 1.4 + u_rain * 0.4 + (mat > 0.90 ? 0.5 : 0.0), 0.0, 1.0);
+    vec3 litGlass = color * 0.38 + albedo * emissiveStr * lampOn * ao;
+    color = mix(color, mix(dayGlass, litGlass, on), isEmissive);
   }
 
   if (u_knownMode > 0.5) {
@@ -1039,6 +1076,7 @@ uniform float u_ill;
 uniform float u_held;
 uniform float u_wet;
 uniform float u_energy;
+uniform float u_pulse;
 uniform float u_blink;
 uniform vec2 u_gaze;
 uniform mat3 u_rotMat;
@@ -1046,127 +1084,145 @@ uniform vec3 u_sunDir;
 uniform vec3 u_sunCol;
 uniform vec3 u_skyCol;
 uniform vec3 u_groundCol;
-uniform float u_sunAmt;
 uniform float u_rain;
 uniform float u_cloudShade;
 uniform float u_nightAmt;
-uniform vec2 u_worldPos;
 
 ${COMMON_NOISE}
 
+float falloff(vec2 p) { return exp(-dot(p, p)); }
+
+// A pupila acompanha o alvo. Os reflexos da córnea continuam presos à luz.
+vec3 cornea(vec2 e, float aa, vec3 sky, vec3 light, vec3 H) {
+  vec2 axis = e - u_gaze * vec2(0.24, 0.21);
+  float radius = length(axis);
+  float pupil = 0.59 + 0.18 * u_nightAmt + 0.10 * u_rain;
+  float fibers = vnoise(axis * (23.0 / max(0.001, radius)));
+  float iris = smoothstep(pupil - aa, pupil + aa, radius) * (1.0 - smoothstep(0.70, 0.96, radius));
+  vec3 color = vec3(0.002, 0.004, 0.0035);
+  color += iris * mix(vec3(0.26, 0.115, 0.023), vec3(0.52, 0.41, 0.12), fibers)
+    * (0.36 + 0.34 * e.y) * (light * 0.67 + sky * 0.46);
+  float reflectSky = smoothstep(0.18, 0.61, -e.y + 0.15 * e.x) * (1.0 - smoothstep(0.68, 1.0, length(e)));
+  color += sky * reflectSky * 0.14;
+  vec2 spark = e - H.xy * 0.70 - vec2(-0.08, 0.016);
+  color += (0.4 * sky + light) * falloff(spark / (0.12 + aa * 0.42)) * 0.80;
+  color += sky * falloff((e + vec2(0.39, 0.40)) / (0.078 + aa * 0.34)) * 0.83;
+  return color;
+}
+
+vec3 expression(vec3 lit, vec2 face, vec3 shell, vec3 sky, vec3 light, vec3 H, float px) {
+  float closed = max(u_blink, u_sleep);
+  float opening = 1.0 - closed;
+  for (float side = -1.0; side <= 1.0; side += 2.0) {
+    vec2 eye = vec2(side * 0.38, -0.078);
+    vec2 radii = 0.17 * vec2(1.0 - side * u_gaze.x * 0.15, 1.16);
+    vec2 e = (face - eye) / radii;
+    float aa = clamp(px / radii.x * 0.6, 0.02, 0.42);
+    float lid = abs(e.y - 0.11 * (e.x * e.x - 0.35) * closed);
+    // As pálpebras cobrem a íris sem comprimir o globo ocular.
+    float cut = length(vec2(e.x, lid / max(0.012, opening)));
+    float mask = (1.0 - smoothstep(0.95 - aa, 0.95 + aa, cut)) * smoothstep(0.0, 0.1, opening);
+    float socket = falloff((e + vec2(0.0, 0.18)) * 0.81);
+    lit *= 1.0 - 0.73 * socket;
+    float lower = 1.0 - smoothstep(0.035, 0.23 + aa, abs(length(e) - 1.03));
+    lit += shell * (light + sky) * lower * 0.24 * max(0.0, e.y) * opening;
+    if (mask > 0.0) lit = mix(lit, cornea(e, aa, sky, light, H), mask);
+    float seam = 1.0 - smoothstep(0.044, 0.14 + aa, lid);
+    lit = mix(lit, vec3(0.005, 0.012, 0.009), closed * seam * (1.0 - smoothstep(0.68, 1.01, abs(e.x))));
+  }
+  vec2 mouth = face - vec2(0.0, 0.21);
+  float curve = (0.021 - 0.05 * u_ill) * (1.0 - smoothstep(0.0, 0.136, abs(mouth.x)));
+  float line = 1.0 - smoothstep(0.009, 0.022 + px * 0.55, abs(mouth.y - curve));
+  return mix(lit, vec3(0.006, 0.017, 0.010), line * 0.88 * (1.0 - smoothstep(0.066, 0.138, abs(mouth.x))));
+}
+
+// Misture as três projeções pelo ângulo da superfície para que as manchas
+// mantenham a escala quando a lateral do Orbe gira para a frente.
+vec3 pigmentation(vec3 p, float px) {
+  vec3 weight = p * p;
+  weight = weight * weight * weight;
+  weight /= dot(weight, vec3(1.0));
+  vec2 skew = vec2(0.33, -0.24);
+  vec2 a = p.yz + p.x * skew;
+  vec2 b = p.zx + p.y * skew;
+  vec2 c = p.xy + p.z * skew;
+  float blotch = dot(weight, vec3(fbm4(a * 4.6 + 1.4), fbm4(b * 4.6 + 1.4), fbm4(c * 4.6 + 1.4)));
+  float fleck = dot(weight, vec3(vnoise(a * 24.0), vnoise(b * 24.0), vnoise(c * 24.0)));
+  float grain = dot(weight, vec3(vnoise(a * 75.0), vnoise(b * 75.0), vnoise(c * 75.0)));
+  return vec3(blotch, fleck, mix(grain, 0.5, smoothstep(0.014, 0.043, px)));
+}
+
+vec3 moss(vec2 q, float px, float down, vec3 light) {
+  float z = sqrt(max(0.0001, 1.0 - dot(q, q)));
+  // Transformação inversa da rotação. O mesmo ponto de pele acompanha o rolamento.
+  vec3 local = vec3(q, z) * u_rotMat;
+  vec3 tint = pigmentation(local, px);
+  float blotch = tint.x, fleck = tint.y, grain = tint.z;
+  float m = (fleck - 0.5) + 0.4 * (grain - 0.5);
+  float detail = 1.0 - smoothstep(0.024, 0.11, px);
+  vec2 face = q - u_gaze * vec2(0.205, 0.154) * (1.0 - u_sleep);
+  float front = falloff(face * vec2(1.2, 1.8));
+  float belly = smoothstep(-0.5, 0.50, q.y + (blotch - 0.48) * 0.65);
+  vec3 shell = mix(vec3(0.006, 0.036, 0.018), vec3(0.13, 0.235, 0.051), smoothstep(0.24, 0.71, blotch));
+  shell = mix(shell, vec3(0.24, 0.26, 0.12), belly * 0.64);
+  shell *= 1.0 + (0.53 * m + 0.27 * (grain - 0.5)) * detail;
+  float freckles = smoothstep(0.73, 0.92, fleck) * (1.0 - front);
+  shell = mix(shell, vec3(0.88, 0.64, 0.16), freckles * 0.43 * detail);
+  shell = mix(shell, shell.brg * vec3(1.4, 1.1, 0.4), u_ill * 0.84);
+
+  vec3 N = normalize(vec3(q / u_squash, z) + vec3(m, grain - 0.5, 0.0) * 0.092 * detail);
+  vec3 V = vec3(0.0, 0.0, 1.0);
+  vec3 H = normalize(u_sunDir + V);
+  float nl = dot(N, u_sunDir);
+  vec3 sky = mix(u_skyCol, vec3(0.65, 0.78, 0.92), 0.27 * (1.0 - u_nightAmt));
+  vec3 hemi = mix(u_groundCol, sky, clamp(0.46 - 0.52 * N.y, 0.0, 1.0));
+  vec3 lit = shell * (hemi * 0.64 + light * max(0.0, nl * 0.82 + 0.18));
+  vec3 core = vec3(0.76, 0.78, 0.28);
+  float rim = 1.0 - z;
+  lit += core * light * (0.10 * rim * max(0.0, nl + 0.4) + 0.004);
+  float scatter = falloff((q - vec2(-0.02, 0.18)) * 1.46);
+  float glow = (0.73 + 0.27 * u_energy) * u_pulse;
+  lit += core * glow * (scatter * (0.009 + 0.105 * u_nightAmt) + 0.035 * rim);
+
+  float wet = max(u_wet, u_rain * 0.74);
+  float source = clamp(dot(N, H), 0.0, 1.0);
+  float spec = pow(source, 290.0) * (0.35 + 1.25 * wet) + pow(source, 34.0) * 0.042;
+  float horizon = smoothstep(0.14, 0.55, -reflect(-V, N).y + (blotch - 0.5) * 0.44);
+  float gleam = rim * rim * rim;
+  lit += light * spec + sky * (0.016 + 0.27 * gleam) * horizon * (0.78 + wet);
+  lit += sky * 0.10 * gleam;
+  lit *= 1.0 - 0.62 * smoothstep(0.54, 1.0, q.y) * down;
+  return expression(lit, face, shell, sky, light, H, px);
+}
+
 void main() {
-  float sunVis = (1.0 - u_cloudShade * 0.78) * (1.0 - u_rain * 0.55);
-
-  vec2 shOff = u_sunDir.xy / max(0.38, u_sunDir.z) * (u_height * 0.65 + 2.2);
-  vec2 shP = (v_local - vec2(0.0, 5.4) + shOff) / vec2(10.2 + u_height * 0.25, 4.1 + u_height * 0.14);
-  float shD = dot(shP, shP);
-  float contactD = dot((v_local - vec2(0.0, 5.2)) / vec2(7.6, 2.8), (v_local - vec2(0.0, 5.2)) / vec2(7.6, 2.8));
-  float shadowA = (exp(-shD * 1.9) * (0.48 - u_height * 0.015) * (0.4 + 0.6 * sunVis))
-    + exp(-contactD * 2.4) * 0.36 * clamp(1.0 - u_height * 0.12, 0.0, 1.0);
-  vec4 result = vec4(vec3(0.018, 0.044, 0.036), clamp(shadowA, 0.0, 0.64));
-
-  if (u_held > 0.01) {
-    float rT = length(v_local - vec2(0.0, -u_height * 0.9));
-    float ring = exp(-pow((rT - 11.2 - sin(u_time * 5.0) * 0.8) / 2.2, 2.0)) * u_held;
-    vec3 tkCol = vec3(0.45, 0.95, 0.88) * (0.8 + 0.2 * sin(u_time * 8.0 + rT));
-    result.rgb = mix(result.rgb, tkCol, clamp(ring * 0.55, 0.0, 0.6));
+  float clear = (1.0 - u_cloudShade * 0.78) * (1.0 - u_rain * 0.62);
+  vec2 rad = vec2(8.85, 8.25) * u_squash;
+  // A base fica ancorada ao chão quando o tórax se expande ou o corpo cede.
+  vec2 center = vec2(0.0, mix(7.25 - rad.y, -0.7, smoothstep(0.0, 3.0, u_height)) - u_height);
+  vec2 q = (v_local - center) / rad;
+  float down = 1.0 - smoothstep(0.0, 4.0, u_height);
+  q.y += smoothstep(0.58, 1.0, q.y) * 0.055 * down;
+  float px = max(0.001, length(fwidth(q)) * 0.66);
+  vec2 floorP = v_local - vec2(0.0, 6.45);
+  vec2 proj = u_sunDir.xy / max(0.42, u_sunDir.z) * vec2(0.90, 0.65) * (6.1 + u_height);
+  vec2 projected = (floorP + proj) / (vec2(9.8, 4.5) + u_height * 0.23);
+  float contact = falloff(floorP / vec2(6.1 * u_squash.x, 1.75)) * down;
+  float shadow = (1.0 - smoothstep(0.32, 1.32 + u_height * 0.06, length(projected))) * clear;
+  float shadeA = contact * 0.90 + shadow * mix(0.59, 0.18, u_nightAmt) * (1.0 - u_height * 0.045);
+  vec4 result = vec4(0.003, 0.007, 0.006, min(0.93, shadeA));
+  if (u_held > 0.0) {
+    float ringD = (length(v_local - center) - 11.2 - sin(u_time * 5.0) * 0.8) / 2.2;
+    float ring = exp(-ringD * ringD);
+    result.rgb = mix(result.rgb, vec3(0.34, 0.83, 0.69), 0.58 * ring);
     result.a = max(result.a, ring * 0.42);
   }
-
-  float breath = sin(u_time * (u_sleep > 0.5 ? 1.35 : 2.6)) * 0.022;
-  vec2 rad = vec2(8.85 * u_squash.x * (1.0 + breath), 8.25 * u_squash.y * (1.0 - breath));
-  vec2 bodyCenter = vec2(0.0, -u_height - (u_sleep > 0.5 ? -1.4 : 0.8));
-  vec2 q = (v_local - bodyCenter) / rad;
-  float r2 = dot(q, q);
-
-  if (r2 < 1.04) {
-    float edgeAlpha = smoothstep(1.03, 0.91, r2);
-    float z = sqrt(max(0.001, 1.0 - min(0.999, r2)));
-    vec3 N = normalize(vec3(q.x / u_squash.x, q.y / u_squash.y, z));
-
-    vec3 pBody = u_rotMat * vec3(q.x, q.y, z);
-    float cellTex = fbm3(pBody.xy * 3.8 + vec2(pBody.z * 2.4, u_time * 0.08));
-    float microBump = (fbm3(pBody.xy * 9.5 + pBody.z * 4.0) - 0.5) * 0.06;
-    N = normalize(N + vec3(microBump, microBump * 0.8, 0.0));
-
-    float pulse = 0.88 + 0.12 * sin(u_time * (2.2 + u_energy * 1.8));
-    vec3 coreHealthy = vec3(0.46, 0.78, 0.38);
-    vec3 coreIll = vec3(0.82, 0.54, 0.18);
-    vec3 coreCol = mix(coreHealthy, coreIll, u_ill);
-
-    vec3 skinHealthy = vec3(0.24, 0.52, 0.34);
-    vec3 skinIll = vec3(0.58, 0.44, 0.19);
-    vec3 deepHealthy = vec3(0.045, 0.185, 0.145);
-    vec3 deepIll = vec3(0.24, 0.15, 0.06);
-    vec3 skinCol = mix(skinHealthy, skinIll, u_ill);
-    vec3 deepCol = mix(deepHealthy, deepIll, u_ill);
-
-    vec3 V = normalize(vec3(0.0, 0.18, 0.984));
-    float NdotV = max(0.02, dot(N, V));
-    float fresnel = 0.04 + 0.96 * pow(1.0 - NdotV, 3.8);
-
-    vec3 pInner = u_rotMat * (vec3(q.x, q.y, z) * 0.75);
-    float motes = pow(fbm3(pInner.xy * 7.2 + vec2(pInner.z * 5.0, -u_time * 0.18)), 3.0) * 1.35;
-    float coreGlow = exp(-dot(q - vec2(0.0, -0.05), q - vec2(0.0, -0.05)) * 3.8) * pulse;
-
-    float wrapL = max(0.0, (dot(N, u_sunDir) + 0.42) / 1.42);
-    float sssRim = pow(1.0 - NdotV, 2.2) * (0.35 + 0.65 * wrapL);
-
-    vec3 ambient = mix(u_groundCol * 0.72, u_skyCol * 0.78, clamp(N.z * 0.6 - N.y * 0.4 + 0.15, 0.0, 1.0));
-    vec3 baseBody = mix(deepCol, skinCol, 0.25 + 0.45 * cellTex + 0.30 * z);
-    vec3 lit = baseBody * (u_sunCol * wrapL * sunVis * 0.85 + ambient * 0.85);
-    lit += coreCol * u_sunCol * sssRim * 0.42 * sunVis;
-    lit += coreCol * (coreGlow * (0.22 + 0.62 * u_nightAmt) + motes * 0.18) * (0.5 + 0.5 * u_energy);
-
-    vec3 H = normalize(u_sunDir + V);
-    float wetBoost = 1.0 + u_wet * 0.55 + u_rain * 0.45;
-    float specSharp = pow(max(0.0, dot(N, H)), 180.0) * 2.1 * wetBoost * sunVis;
-    float specSoft = pow(max(0.0, dot(N, H)), 32.0) * 0.15 * sunVis;
-    float skySpot = smoothstep(0.80, 0.985, dot(N, normalize(vec3(-0.34, -0.58, 0.74)))) * (0.34 + 0.18 * u_sunAmt);
-    lit += u_skyCol * (fresnel * 0.34 + skySpot * 0.45) + u_sunCol * (specSharp + specSoft);
-
-    for (float side = -1.0; side <= 1.0; side += 2.0) {
-      vec2 bPos = q - vec2(side * 0.52 + u_gaze.x * 0.08, 0.17 + u_gaze.y * 0.06);
-      float blush = exp(-dot(bPos / vec2(0.18, 0.10), bPos / vec2(0.18, 0.10)) * 1.5);
-      lit = mix(lit, lit + vec3(0.40, 0.12, 0.08) * (0.32 + 0.68 * u_sunAmt), blush * 0.42);
-    }
-
-    float closed = max(u_sleep, u_blink);
-    for (float side = -1.0; side <= 1.0; side += 2.0) {
-      vec2 eyeCenter = vec2(side * 0.38 + u_gaze.x * 0.11, -0.06 + u_gaze.y * 0.08);
-      vec2 ep = q - eyeCenter;
-      if (closed > 0.55) {
-        float arcY = ep.y - 0.03 * (ep.x * ep.x * 16.0);
-        float lid = smoothstep(0.032, 0.012, abs(arcY)) * smoothstep(0.15, 0.10, abs(ep.x));
-        lit = mix(lit, vec3(0.03, 0.09, 0.075), lid * 0.88);
-      } else {
-        float openScale = mix(1.0, 0.18, clamp(closed * 1.8, 0.0, 1.0));
-        vec2 er = vec2(0.118, 0.175 * openScale);
-        float ed = length(ep / er);
-        if (ed < 1.15) {
-          float eyeMask = smoothstep(1.08, 0.86, ed);
-          float ez = sqrt(max(0.01, 1.0 - min(0.99, ed * ed)));
-          vec3 eN = normalize(vec3(ep.x / er.x, ep.y / er.y, ez));
-          vec3 iris = mix(vec3(0.012, 0.042, 0.038), vec3(0.04, 0.14, 0.11), pow(1.0 - ez, 1.4));
-          float c1 = smoothstep(0.052, 0.016, length(ep - vec2(-0.036, -0.055 * openScale)));
-          float c2 = smoothstep(0.026, 0.008, length(ep - vec2(0.032, 0.045 * openScale))) * 0.48;
-          vec3 eyeCol = iris + (u_skyCol * 0.4 + vec3(0.9, 0.96, 0.94)) * (c1 * 1.35 + c2) + u_sunCol * pow(max(0.0, dot(eN, H)), 90.0) * 0.65 * sunVis;
-          lit = mix(lit, eyeCol, eyeMask);
-        }
-      }
-    }
-
-    vec2 mp = q - vec2(u_gaze.x * 0.06, 0.22 + u_gaze.y * 0.05);
-    float smileCurve = (u_ill > 0.5 ? -0.03 : 0.025) * (1.0 - clamp(abs(mp.x) / 0.11, 0.0, 1.0));
-    float mouth = smoothstep(0.026, 0.010, abs(mp.y - smileCurve)) * smoothstep(0.105, 0.075, abs(mp.x));
-    lit = mix(lit, vec3(0.04, 0.10, 0.075), mouth * 0.72);
-    lit *= mix(0.68, 1.0, smoothstep(0.0, 0.34, NdotV));
-
-    result.rgb = mix(result.rgb, lit, edgeAlpha);
-    result.a = max(result.a, edgeAlpha);
+  float alpha = 1.0 - smoothstep(1.0 - px, 1.0 + px, dot(q, q));
+  if (alpha > 0.0) {
+    result.a = alpha + result.a * (1.0 - alpha);
+    result.rgb = mix(result.rgb, moss(q, px, down, u_sunCol * clear), alpha / result.a);
   }
-
-  if (result.a < 0.004) discard;
+  if (result.a < 0.003) discard;
   outColor = result;
 }
 `
@@ -1281,7 +1337,7 @@ void main() {
 
   if (u_golden > 0.01) {
     float sunGlow = smoothstep(1.25, 0.0, length(v_uv - vec2(0.18, 0.12)));
-    col += u_sunCol * sunGlow * u_golden * 0.06;
+    col += u_sunCol * sunGlow * u_golden * 0.006;
   }
 
   if (u_rain > 0.01) {
@@ -1293,7 +1349,7 @@ void main() {
   float vig = 1.0 - dot(centered, centered) * (0.28 + 0.14 * u_nightAmt);
   col *= clamp(vig, 0.72, 1.0);
 
-  col *= 1.05;
+  col *= vec3(1.05, 1.05, 0.98);
   col = acesFilm(col);
   col = pow(col, vec3(1.0 / 2.2));
 

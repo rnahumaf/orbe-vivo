@@ -202,6 +202,25 @@ test('Retomar preserva a vida e o orçamento. Zerar preserva o JSON anterior e c
   )
 })
 
+test('O olhar para um fruto visível sobrevive à retomada e cessa com a suspensão', async (t) => {
+  const run = await setup(t)
+  const life = run.life
+  const id = life.start()
+  life.s.items = []
+  life.action(id, 'place', { item: 'fruto', x: 180, y: 171 })
+  const signal = 'v' + life.s.items[0].id
+  assert.equal(life.view().attention.signal, signal)
+  const restored = await run.open()
+  assert.equal(restored.view().attention.signal, signal)
+  assert.equal(sense(restored.s).visao.foco, signal)
+  restored.action(id, 'hold')
+  assert.equal(restored.view().attention, null)
+  restored.action(id, 'drop', { x: 144, y: 171 })
+  assert.equal(sense(restored.s).visao.foco, undefined)
+  assert.equal(restored.s.body.effort, 0)
+  assert.equal(run.requests.length, 0)
+})
+
 test('Só o Jev pode iniciar fala. A próxima voz fica na fila durante a consulta', async (t) => {
   const { life, requests, db } = await setup(t, (r) => response(r, { ato: 'falar' }))
   life.start()

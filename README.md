@@ -32,6 +32,7 @@ O Jev 1.16 pode responder à voz com uma ação ou chamar a LLM para produzir te
 
 ## Experimentos no mundo
 
+- Aproxime o mapa até 400% e observe o Orbe parado. Ele pode acompanhar uma ave com os olhos ou voltar o olhar para um fruto que você acabou de colocar à vista. Depois de um percurso rápido, veja como a respiração volta ao ritmo de repouso.
 - Sugira investigar um som oco no chão. A escavação pode revelar uma lâmina de ardósia ou um feixe de raízes. A peça serve para construir ou para vender.
 - Coloque um fruto perto do corpo e sugira guardá-lo, cavar em solo livre e plantar. A muda conserva a espécie do fruto. Acompanhe o crescimento pelo mapa.
 - Procure os balcões nas clareiras perto do rio. Cada loja oferece 5 moedas pelo fruto fresco da encomenda do dia, 2 pelos demais frutos frescos e 3 por uma peça solta. A farmácia vende uma dose por 1 moeda.
@@ -60,7 +61,11 @@ O verificador detecta alterações e cortes acidentais. Quem puder substituir to
 
 ## O que dá para testar nesta versão
 
-O protótipo inclui terreno progressivo, chuva, rio, plantas, comida, objetos móveis, bolsa, dois balcões de troca, desmaio, doença e morte. O bichinho aprende associações simples, ganha prática ao rolar e pode recuperar uma observação anterior. O corpo usa animação 2D. A física detalhada de tecidos, a construção livre, o preparo de chás e a economia de empregos continuam em desenvolvimento conceitual.
+O protótipo inclui terreno progressivo, chuva, rio, plantas, comida, objetos móveis, bolsa, dois balcões de troca, desmaio, doença e morte. O bichinho aprende associações simples, ganha prática ao rolar e pode recuperar uma observação anterior.
+
+Em **Mundo global** e **Reconhecido**, aproxime a câmera para observar a pele de musgo, os olhos e a sombra do Orbe, o cascalho nas margens e o reflexo dos telhados na água. O cenário usa WebGL2 e carrega as texturas do próprio aplicativo. Sem WebGL2, o aplicativo usa a versão 2D.
+
+A física detalhada de tecidos, a construção livre, o preparo de chás e a economia de empregos continuam em desenvolvimento conceitual.
 
 Para gerar o instalador por usuário no Windows x64, use o SDK do .NET 8 ou superior e o Inno Setup 6. No PowerShell, execute `.\windows\build.ps1 -Build "$env:TEMP\OrbeVivo-build"`. A pasta de saída recebe `Instalar-OrbeVivo.exe`. A desinstalação pelo Windows mantém os dados das vidas em `%LOCALAPPDATA%\OrbeVivo`.
 
@@ -92,4 +97,6 @@ $percurso.lugares.observacoes |
 
 ## Licença
 
-[MIT](LICENSE) © 2026 Rodrigo Nahum.
+O código usa a licença [MIT](LICENSE) © 2026 Rodrigo Nahum.
+
+As texturas [Grass Ground](https://polyhaven.com/a/grass_ground), de Charlotte Baglioni, [Brown Mud Rocks 01](https://polyhaven.com/a/brown_mud_rocks_01) e [Aerial Asphalt 01](https://polyhaven.com/a/aerial_asphalt_01), de Rob Tuytel, estão disponíveis sob [CC0 no Poly Haven](https://polyhaven.com/license).

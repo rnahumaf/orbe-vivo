@@ -20,6 +20,10 @@ O Jev escolhe as ações. Em uma única chamada, pode avaliar várias perguntas 
 
 O bichinho é esférico, sem membros. Ele rola sob a ação da gravidade, dá saltos baixos e se deforma quando alguém o aperta ou levanta. Pode mover objetos próximos por telecinese e guardar itens e dinheiro em uma bolsa.
 
+O pulso e a respiração respondem ao esforço, à temperatura, à tensão e à doença. O esforço aumenta conforme a distância percorrida por segundo e o trabalho de cavar ou abrir caminho. Diminui aos poucos, mais depressa durante o sono. O Jev recebe os mesmos ritmos que orientam a respiração visível e as pulsações de luz na pele.
+
+Enquanto está parado e acordado, o Orbe pode acompanhar por alguns segundos um animal em movimento que vê a até três metros. Uma forma nova colocada à vista também pode atrair seu olhar. O foco só aparece na percepção do Jev enquanto o sinal faz parte do campo visual. O ponteiro da pessoa pode mover os olhos no mapa, mas fica fora das percepções do organismo.
+
 O corpo fornece sinais internos, entre eles um equivalente da glicemia e variações associadas a prazer, desejo e bem-estar. O organismo aprende preferências e aversões com a experiência. A IA pode interpretar mal a origem de uma sensação e decide se vai seguir um impulso. Uma lembrança, verdadeira ou distorcida, também pode alterar o estado do corpo.
 
 Cada leitura do estado do organismo consome energia, assim como o movimento. Esgotar a energia disponível provoca um desmaio de quatro horas. O repouso recupera essa capacidade à custa de reservas calóricas. Sem alimento, o corpo emagrece e enfraquece mesmo que passe o tempo dormindo.
@@ -53,7 +57,7 @@ A exploração amplia progressivamente o território gerado. O relevo e o leito 
 
 Plantas e árvores crescem, frutificam e morrem. Alimentos estragam. Doenças são raras e dependem de riscos acumulados, como o contato com superfícies úmidas após a chuva. O mundo inclui farmácias, bulas e plantas com propriedades medicinais próprias desse universo.
 
-O bichinho é o único personagem com consciência controlada por modelos. Insetos, aves, roedores, anfíbios e répteis pequenos se movem por regras estocásticas locais, sem gerar outras regiões. Árvores de várias espécies amadurecem e podem produzir os próprios frutos. A grama cresce em manchas com ciclos próprios. O tamanho das pedras altera a passagem e a possibilidade de transporte.
+O bichinho é o único personagem com consciência controlada por modelos. Insetos, aves, roedores, anfíbios e répteis pequenos se movem por regras estocásticas locais, sem gerar outras regiões. Aves e roedores podem se aproximar de frutos frescos. Insetos também visitam ervas e brotos. Ao verem o Orbe se aproximar, os animais, exceto os insetos, podem interromper o repouso e fugir. Árvores de várias espécies amadurecem e podem produzir os próprios frutos. A grama cresce em manchas com ciclos próprios. O tamanho das pedras altera a passagem e a possibilidade de transporte.
 
 As nuvens projetam sombras móveis. O organismo aquece ou esfria aos poucos em função da superfície, da luz e da umidade. Cavar altera o solo ao alcance do corpo. Abrir caminho modifica apenas o trecho percorrido. O rolamento deixa marcas proporcionais à distância percorrida com o corpo apoiado. O trânsito repetido e a erosão por escoamento expõem a terra. A vegetação se recupera aos poucos quando cessa o desgaste. Cada trecho absorve e perde água conforme a chuva, a proximidade do rio, a insolação, a cobertura vegetal e a composição do solo. A terra exposta e os caminhos ficam barrentos quando o solo acumula água suficiente. O rio e as pontes conservam a prioridade sobre as alterações do solo.
 

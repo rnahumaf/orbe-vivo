@@ -20,6 +20,7 @@ import { appearance, fruit } from '../public/nature.js'
 import { tread } from './hydrology.js'
 import { moisture } from '../public/soil.js'
 import { moveAnimals } from './fauna.js'
+import { exert, watchMovement } from './organism.js'
 import { ecology, expand, landmark, look, nearObjects, object } from './world.js'
 import { MANUAL } from './mind.js'
 import { resistance, turnAside } from './contact.js'
@@ -478,10 +479,18 @@ function checkArrival(s, emit) {
 export function advance(s, dt, emit) {
   const p = s.body
   if (!p.held && !p.sleepUntil) checkArrival(s, emit)
+  const before = s.distance
+  const working = s.plan?.kind === 'escavação' || s.plan?.paving
+  step(s, dt, emit, working)
+  exert(s, dt, s.distance - before, working)
+  watchMovement(s)
+}
+
+function step(s, dt, emit, working) {
+  const p = s.body
   s.t = round(s.t + dt)
   s.clock = 8 * 3600 + s.t
   const resting = p.sleepUntil > 0 || s.plan?.kind === 'descanso'
-  const working = s.plan?.kind === 'escavação' || s.plan?.paving
   const speed = s.plan?.speed ?? 0
   const moving = speed > 0
   const weather = s.weather,
