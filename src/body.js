@@ -1,0 +1,641 @@
+import {
+  blocked,
+  builds,
+  cell,
+  portable,
+  dist,
+  tile,
+  ground,
+  UNIT,
+  clamp,
+  round,
+  position,
+  stamp,
+  radius,
+  noise,
+  description,
+} from '../public/land.js'
+import { exposure, regulate, sky, terrain } from '../public/environment.js'
+import { appearance, fruit } from '../public/nature.js'
+import { tread } from './hydrology.js'
+import { moisture } from '../public/soil.js'
+import { moveAnimals } from './fauna.js'
+import { ecology, expand, landmark, look, nearObjects, object } from './world.js'
+import { MANUAL } from './mind.js'
+import { resistance, turnAside } from './contact.js'
+import { fertile, price, scent, smellChange, uncover, viableSeed, workSite } from './field.js'
+import { bearings, direction, nextPassage, passage } from './navigation.js'
+
+export function remember(s, text) {
+  s.memory.push({ segundos: s.t, texto: text })
+  s.memory = s.memory.slice(-24)
+}
+function target(s, d) {
+  return nearObjects(s).find((o) => 'v' + o.id === d.alvo)
+}
+function moment(s) {
+  const fractional = String(Math.round(s.t * 100) % 100).padStart(2, '0')
+  return {
+    ...position(s.body),
+    at: s.t,
+    instant: 'D' + (1 + Math.floor(s.clock / 86400)) + ' ' + stamp(s.clock) + '.' + fractional,
+    leg: s.turn,
+  }
+}
+function refresh(s) {
+  s.lastLook = null
+  look(s)
+}
+export function note(s, emit, label) {
+  const event = { ...moment(s), ordem: ++s.noteNumber, label }
+  s.notes.push(event)
+  if (s.notes.length > 160) s.notes.shift()
+  const leg = s.legs.at(-1)
+  if (leg && leg.id === s.turn) leg.notes.push(event)
+  emit('percepcao', event)
+}
+export function trace(s, emit, forced = false, cut = false) {
+  const pt = moment(s)
+  if (!forced && s.route.length && dist(s.route.at(-1), pt) < 3) return
+  pt.cut = cut
+  s.route.push(pt)
+  if (s.route.length > 3000) s.route.shift()
+  const leg = s.legs.at(-1)
+  if (leg && leg.id === s.turn) {
+    leg.path.push(pt)
+    look(s, leg)
+    const visible = nearObjects(s)
+    if (leg.lastView) {
+      const changes = visible.filter((o) => !leg.lastView.includes(o.id))
+      if (s.plan?.trigger === 'marco' && changes.some(landmark)) s.plan.found = true
+      if (changes.length)
+        note(
+          s,
+          emit,
+          'À vista · ' +
+            changes.map((o) => 'v' + o.id + ' · ' + appearance(o, description[o.type])).join(', '),
+        )
+    }
+    leg.lastView = visible.map((o) => o.id)
+  }
+  emit('posicao', pt)
+}
+function pathFor(s, d) {
+  const start = position(s.body)
+  const points = [start]
+  if (d.ato === 'aproximar') {
+    const o = target(s, d)
+    if (!o) return points
+    const distance = dist(start, o)
+    const length = distance - radius(o) - (d.cautela ? 16.9 : 16)
+    if (length > 0) {
+      const end = position({
+        x: start.x + ((o.x - start.x) * length) / distance,
+        y: start.y + ((o.y - start.y) * length) / distance,
+      })
+      if (dist(start, end) > 0) points.push(end)
+    }
+  } else if (d.ato === 'explorar') {
+    const next = passage(s, direction(d.rumo), UNIT)
+    points.push(...next)
+  } else {
+    const v = direction(d.direcao)
+    const length = d.ato === 'pular' ? 18 : UNIT * ({ curta: 1, media: 3, longa: 6 }[d.metros] || 3)
+    const count = Math.ceil(length / 3)
+    for (let i = 1; i <= count; i++) {
+      const t = i / count
+      const angle = t * Math.PI * 2
+      const travel = d.forma === 'volta' ? (Math.sin(angle) * length) / (2 * Math.PI) : length * t
+      const deviation =
+        d.forma === 'volta'
+          ? ((1 - Math.cos(angle)) * length) / (2 * Math.PI)
+          : (d.forma === 'arcoE' ? -1 : d.forma === 'arcoD' ? 1 : 0) * Math.sin(Math.PI * t) * length * 0.24
+      points.push(
+        position({
+          x: start.x + v.x * travel - v.y * deviation,
+          y: start.y + v.y * travel + v.x * deviation,
+        }),
+      )
+    }
+  }
+  return points
+}
+
+export function interrupt(s, emit, cause) {
+  if (s.plan?.kind === 'rolar') {
+    trace(s, emit, true)
+    note(s, emit, cause)
+    const leg = s.legs.at(-1)
+    const moved = s.distance - leg.distance
+    const { reflex } = s.plan
+    s.feedback = {
+      direcao: s.lastAction.rumo ?? s.lastAction.direcao,
+      deslocamentoM: round(moved),
+      contato: reflex?.cause ?? cause,
+    }
+    if (reflex) {
+      s.feedback.desvio = {
+        direitaM: round((s.body.x - reflex.origin.x) / UNIT),
+        baixoM: round((s.body.y - reflex.origin.y) / UNIT),
+        resultado: cause,
+      }
+    }
+    remember(s, [s.feedback.direcao, round(moved) + ' m', cause].filter(Boolean).join(' · '))
+    emit(s.plan.recovered ? 'fim_reflexo' : 'fim_percurso', {
+      turno: leg.id,
+      motivo: cause,
+      desvio: s.feedback.desvio,
+      executado: leg.path.length,
+      metros: moved,
+      corpo: position(s.body),
+    })
+    if (moved >= 0.04) s.attempts = 0
+  }
+  s.plan = null
+  s.body.height = 0
+  s.wake = cause
+  s.lastTouch = cause
+}
+
+function contact(s, emit, reason, aim) {
+  const plan = s.plan
+  if (!plan.reflex) {
+    s.learned.alarm = clamp(s.learned.alarm + 0.32, 0, 1)
+    s.learned.affect = -0.35
+  }
+  trace(s, emit, true)
+  const found = turnAside(s, aim, reason)
+  emit('reflexo_motor', {
+    turno: s.turn,
+    contato: reason,
+    posicao: position(s.body),
+    tentativa: plan.reflex.turns,
+    alvo: found ? position(plan.points[1]) : null,
+  })
+  if (found) {
+    note(s, emit, reason + ' · mudança de direção por reflexo')
+    return
+  }
+  // Sem espaço para um passo, a leitura seguinte é espaçada. O relógio, os
+  // sentidos e as intervenções da pessoa continuam ativos nesse intervalo.
+  const progress = dist(s.body, plan.reflex.origin)
+  interrupt(s, emit, 'Pouco espaço para rolar')
+  if (progress >= UNIT / 2) return
+  s.attempts = Math.min(6, s.attempts + 1)
+  const seconds = 5 * 2 ** (s.attempts - 1)
+  s.wake = ''
+  s.plan = { kind: 'observação', until: s.t + seconds, weather: s.weather, trigger: 'tempo', retry: true }
+  emit('intervalo_motor', { segundos: seconds, tentativa: s.attempts })
+}
+
+// Vidas salvas pela versão anterior podem já estar paradas contra um
+// obstáculo. Retome o impulso sem inventar outra decisão nem pagar por ela.
+export function resumeContact(s, emit) {
+  const feedback = s.feedback
+  if (
+    !feedback ||
+    feedback.desvio ||
+    s.plan ||
+    s.pending ||
+    s.body.sleepUntil ||
+    s.body.held ||
+    s.wake !== feedback.contato ||
+    feedback.deslocamentoM >= 0.04 ||
+    s.legs.at(-1)?.id !== s.turn ||
+    !bearings.includes(feedback.direcao)
+  )
+    return
+  const p = s.body,
+    v = direction(feedback.direcao)
+  const aim = { x: p.x + v.x * 0.5, y: p.y + v.y * 0.5 }
+  const reason = resistance(s, p, aim)
+  if (!reason || reason !== feedback.contato) return
+  s.plan = {
+    kind: 'rolar',
+    speed: 4,
+    start: s.t,
+    weather: s.weather,
+    terreno: terrain(s, p.x, p.y),
+    recovered: true,
+  }
+  s.wake = ''
+  s.legs = [{ id: s.turn, path: [], notes: [], known: {}, seen: {}, start: s.clock, distance: s.distance }]
+  contact(s, emit, reason, aim)
+}
+
+function changeSoil(s, p, kind, emit) {
+  const key = cell(p.x, p.y)
+  if (s.soil[key] === kind || ['rio', 'ponte'].includes(ground(p.x, p.y, s.seed, s.level))) return false
+  s.soil[key] = kind
+  delete s.wear[key]
+  s.lastLook = null
+  emit('solo', { turno: s.turn, celula: key, tipo: kind, posicao: position(p) })
+  return true
+}
+
+function finishDigging(s, emit) {
+  const point = workSite(s, s.plan.direction, 9)
+  const traits = point && uncover(s, point)
+  let result = point && changeSoil(s, point, 'terra', emit) ? 'Terra escavada' : 'O solo resistiu à escavação'
+  if (traits) {
+    const piece = object(s, 'material', point.x, point.y)
+    piece.traits = traits
+    result = 'Ao cavar encontrei ' + traits.form
+    emit('achado', { turno: s.turn, objeto: piece })
+  }
+  refresh(s)
+  remember(s, result)
+  note(s, emit, result)
+  interrupt(s, emit, result)
+}
+
+function handleObject(s, d, emit) {
+  const p = s.body,
+    item = target(s, d)
+  const index = d.peca
+    ? p.items.findIndex((item) => 'v' + item.id === d.peca)
+    : d.bolsa === 'ultimo'
+      ? p.items.length - 1
+      : 0
+  const take = () => s.items.splice(s.items.indexOf(item), 1)
+  const close = item && dist(item, p) <= radius(item) + 17
+  const bag = p.items[index]
+  if (d.ato === 'plantar') {
+    const site = workSite(s, d.direcao, 9)
+    if (!viableSeed(bag) || !fertile(s, site)) return 'Preciso de terra livre escavada e de um fruto fresco.'
+    const sprout = object(s, 'broto', site.x, site.y)
+    sprout.species = bag.species
+    p.items.splice(index, 1)
+    p.energy = Math.max(0, p.energy - 0.35)
+    emit('plantio', { turno: s.turn, fruto: bag.id, objeto: sprout })
+    return 'Plantei uma semente de ' + fruit[bag.species].name.toLowerCase() + '.'
+  }
+  if (d.ato === 'construir') {
+    const kind = bag && builds(bag)
+    if (!kind) return 'Sem material de construção nessa posição da bolsa'
+    const point = workSite(s, d.direcao, 15)
+    if (!point || s.items.some((o) => dist(o, point) < radius(o) + 6)) return 'Sem espaço para construir'
+    const built = object(s, kind, point.x, point.y)
+    built.source = bag.id
+    built.traits = { material: bag.traits?.material, strength: bag.traits?.strength, portable: false }
+    if (kind === 'abrigo') s.roofs.push(position(built))
+    p.items.splice(index, 1)
+    p.energy = Math.max(0, p.energy - 0.65)
+    emit('construcao', { turno: s.turn, insumo: bag.id, objeto: built })
+    return kind === 'abrigo' ? 'Abrigo construído' : 'Mureta construída'
+  }
+  if (d.ato === 'soltar') {
+    if (!bag) return 'Bolsa vazia'
+    const loc = { x: p.x + 14, y: p.y }
+    if (blocked(s, loc)) return 'Sem espaço para soltar'
+    s.items.push({ ...p.items.splice(index, 1)[0], ...loc })
+    return 'Objeto retirado da bolsa'
+  }
+  if (d.ato === 'comer' || d.ato === 'tratar') {
+    const usable = (o) => (d.ato === 'comer' ? o?.type === 'fruto' : ['erva', 'remedio'].includes(o?.type))
+    const fromBag = usable(bag) && (d.alimento || !close || !usable(item))
+    const o = fromBag ? bag : close ? item : null
+    if (!usable(o)) return 'Tentativa sem efeito. Não consegui ingerir.'
+    if (fromBag) p.items.splice(index, 1)
+    else take()
+    if (o.type === 'fruto') {
+      const before = p.reserve
+      p.reserve = clamp(p.reserve + (o.rot ? 4 : fruit[o.species].food), 0, 100)
+      if (o.rot) {
+        p.health = Math.max(0, p.health - 8)
+        p.ill = true
+      } else p.health = Math.min(100, p.health + 3)
+      s.learned.sweet = clamp(s.learned.sweet + (o.rot ? -0.6 : 0.3), -1, 1)
+      s.learned.affect = o.rot ? -0.8 : 0.65
+      s.concepts[appearance(o, description[o.type])] = 'Possível alimento'
+      return o.rot
+        ? 'Sabor azedo e desconforto'
+        : 'Sabor doce. Ganho de reserva de ' + round(p.reserve - before) + ' pontos.'
+    }
+    p.ill = false
+    p.health = clamp(p.health + (o.type === 'erva' ? 6 : 12), 0, 100)
+    return 'Desconforto diminuiu'
+  }
+  if (!close) return 'Alvo fora do alcance ou ausente'
+  if (d.ato === 'trocar') {
+    if (item.type === 'loja') {
+      const i = d.peca ? index : p.items.findIndex((o) => price(o, item, s.clock) > 0)
+      const value = i >= 0 ? price(p.items[i], item, s.clock) : 0
+      if (!value) return 'O balcão solicita um fruto fresco ou uma peça solta.'
+      const sold = p.items.splice(i, 1)[0]
+      p.coins += value
+      emit('venda', { turno: s.turn, item: sold.id, moedas: value })
+      return (sold.type === 'fruto' ? 'Fruto' : 'Material') + ' trocado por ' + value + ' moedas'
+    }
+    if (item.type === 'farmacia' && p.coins > 0 && p.items.length < 8) {
+      p.coins--
+      p.items.push({ type: 'remedio', id: ++s.serial, born: s.t })
+      return 'Recebi um frasco de dose única.'
+    }
+    return 'Troca recusada'
+  }
+  if (!portable(item)) return 'O objeto resistiu ao esforço.'
+  if (d.ato === 'guardar') {
+    if (p.items.length >= 8) return 'A bolsa está cheia.'
+    take()
+    const { x, y, ...stored } = item
+    p.items.push(stored)
+    return 'Objeto guardado na bolsa'
+  }
+  const v = direction(d.direcao)
+  const loc = position({ x: item.x + v.x * 15, y: item.y + v.y * 15 })
+  if (blocked(s, loc) || dist(p, loc) < radius(item) + 6) return 'Deslocamento bloqueado'
+  Object.assign(item, loc)
+  return 'O objeto se deslocou.'
+}
+
+export function act(s, d, emit, recall, consulta) {
+  const p = s.body
+  s.turn++
+  s.wake = ''
+  s.lastAction = { ...d }
+  emit('decisao', { turno: s.turn, consulta, escolha: d, posicao: position(p) })
+  if (d.ato === 'cavar') {
+    s.plan = { kind: 'escavação', direction: d.direcao, until: s.t + 6 }
+    note(s, emit, 'Início da escavação')
+    return
+  }
+  const o = target(s, d)
+  if (o && d.hipotese) s.concepts[appearance(o, description[o.type])] = d.hipotese
+  const preferred = p.items[d.bolsa === 'ultimo' ? p.items.length - 1 : 0]
+  const approach =
+    o &&
+    d.foraDeAlcance === 'ir' &&
+    dist(p, o) > radius(o) + 17 &&
+    !(d.alimento && preferred?.type === 'fruto')
+  if (approach || ['andar', 'explorar', 'aproximar', 'pular', 'caminho'].includes(d.ato)) {
+    const points = pathFor(s, approach ? { ...d, ato: 'aproximar' } : d)
+    if (points.length > 1) {
+      s.legs = [
+        { id: s.turn, path: [], notes: [], known: {}, seen: {}, start: s.clock, distance: s.distance },
+      ]
+      s.plan = {
+        kind: 'rolar',
+        points,
+        cursor: 1,
+        speed:
+          d.ato === 'pular'
+            ? 26
+            : d.ato === 'caminho'
+              ? 2
+              : { calma: 2, normal: 4, rapida: 7 }[d.marcha] || 4,
+        paving: d.ato === 'caminho',
+        start: s.t,
+        weather: s.weather,
+        terreno: terrain(s, p.x, p.y),
+        trigger: d.acordar,
+        alert: d.alerta,
+        jump: d.ato === 'pular',
+        scent: scent(s),
+        ...(approach ? { interaction: { type: o.type, rot: !!o.rot } } : {}),
+        ...(d.ato === 'explorar'
+          ? { explore: ({ curta: 4, media: 8, longa: 12 }[d.trecho] ?? 4) * UNIT, heading: direction(d.rumo) }
+          : {}),
+      }
+      emit('percurso_planejado', {
+        turno: s.turn,
+        unidade: '16 px/m',
+        pontos: points,
+        velocidade: s.plan.speed,
+        condicao: d.acordar,
+        alcanceM: s.plan.explore ? s.plan.explore / UNIT : undefined,
+      })
+      trace(s, emit, true)
+      note(s, emit, d.ato === 'pular' ? 'Impulso de salto' : 'Início do movimento')
+      return
+    }
+  }
+  observe(s, d, emit, recall)
+}
+
+function observe(s, d, emit, recall) {
+  const p = s.body
+  let result
+  if (d.ato === 'descansar') result = 'Descanso iniciado'
+  else if (d.ato === 'consultar') {
+    result = d.memoria === 'manual' ? MANUAL : recall(d.memoria)
+  } else if (d.ato === 'aproximar') result = 'Alvo próximo demais ou fora de vista.'
+  else if (d.ato === 'explorar') result = 'Não percebi uma passagem livre.'
+  else result = handleObject(s, d, emit)
+  s.lastTouch = result
+  s.attempts = 0
+  remember(s, result)
+  note(s, emit, result)
+  refresh(s)
+  emit('interacao', { turno: s.turn, escolha: d, resultado: result, corpo: p })
+  const seconds =
+    d.ato === 'descansar'
+      ? { breve: 30, media: 300, longa: 900, cheia: Math.max(1, Math.ceil((100 - p.energy) / recovery)) }[
+          d.pausa
+        ]
+      : d.ato === 'consultar'
+        ? 3
+        : 8
+  s.plan = {
+    kind: d.ato === 'descansar' ? 'descanso' : 'observação',
+    untilFull: d.ato === 'descansar' && d.pausa === 'cheia',
+    until: s.t + seconds,
+    trigger: d.acordar,
+    weather: s.weather,
+  }
+}
+
+const recovery = 0.08
+function checkArrival(s, emit) {
+  const plan = s.plan
+  if (plan?.kind !== 'rolar') return
+  // Só descarte pontos consecutivos já alcançados. Uma volta pode terminar na origem.
+  while (plan.cursor < plan.points.length && dist(plan.points[plan.cursor], s.body) === 0) plan.cursor++
+  if (plan.cursor !== plan.points.length) return
+  if ((plan.reflex ? plan.reflex.limit > 1 : plan.explore) && nextPassage(s, emit)) return
+  const short = plan.explore && (s.distance - s.legs.at(-1).distance) * UNIT < plan.explore - 0.05
+  interrupt(
+    s,
+    emit,
+    plan.reflex ? 'Fim do desvio por reflexo' : short ? 'Sem passagem visível' : 'Destino alcançado',
+  )
+  if (!plan.interaction || plan.reflex || s.messages.length || s.end || s.body.energy <= 0) return
+  const d = s.lastAction,
+    item = target(s, d)
+  if (
+    !item ||
+    dist(s.body, item) > radius(item) + 17 ||
+    item.type !== plan.interaction.type ||
+    !!item.rot !== plan.interaction.rot
+  ) {
+    note(s, emit, 'O alvo mudou ou saiu do alcance')
+    return
+  }
+  s.wake = ''
+  observe(s, d, emit)
+}
+
+export function advance(s, dt, emit) {
+  const p = s.body
+  if (!p.held && !p.sleepUntil) checkArrival(s, emit)
+  s.t = round(s.t + dt)
+  s.clock = 8 * 3600 + s.t
+  const resting = p.sleepUntil > 0 || s.plan?.kind === 'descanso'
+  const working = s.plan?.kind === 'escavação' || s.plan?.paving
+  const speed = s.plan?.speed ?? 0
+  const moving = speed > 0
+  const weather = s.weather,
+    oldHealth = p.health,
+    wasIll = p.ill
+  ecology(s, emit)
+  moveAnimals(s, dt)
+  if (weather !== s.weather) note(s, emit, s.weather)
+  const water =
+    p.held || p.height || ground(p.x, p.y, s.seed, s.level) === 'ponte' ? 0 : moisture(s, p.x, p.y)
+  const transfer = Math.max(0, water - 0.55) * 0.42
+  p.wet = clamp(p.wet + dt * ((s.weather === 'Chuva' ? 0.22 : -0.08) + transfer), 0, 100)
+  regulate(s, dt)
+  const light = exposure(sky(s), p)
+  if (s.lastLight && light !== s.lastLight)
+    note(s, emit, 'Luz · ' + light + ' · ' + p.temperature.toFixed(1).replace('.', ',') + ' °C')
+  s.lastLight = light
+  s.learned.affect *= Math.exp(-dt / 160)
+  s.learned.alarm *= Math.exp(-dt / 32)
+  p.reserve = clamp(p.reserve - dt * (0.0015 + speed * 0.0002 + (p.ill ? 0.001 : 0)), 0, 100)
+  p.energy = clamp(
+    p.energy +
+      dt *
+        (p.sleepUntil
+          ? 100 / 14400
+          : resting
+            ? recovery
+            : working
+              ? -0.09
+              : moving
+                ? -0.006 * speed
+                : -0.0007),
+    0,
+    100,
+  )
+  if (!p.reserve || p.ill)
+    p.health = clamp(p.health - dt * ((p.reserve ? 0 : 0.017) + (p.ill ? 0.003 : 0)), 0, 100)
+  if (!p.health) {
+    s.end = p.reserve ? 'doença' : 'inanição'
+    return
+  }
+  if (p.sleepUntil) {
+    if (s.t >= p.sleepUntil) {
+      p.energy = 100
+      p.sleepUntil = 0
+      s.wake = 'Despertar após desmaio'
+      note(s, emit, s.wake)
+    }
+    return
+  }
+  if (p.energy <= 0) {
+    interrupt(s, emit, 'Desmaio')
+    p.sleepUntil = s.t + 14400
+    s.wake = ''
+    note(s, emit, 'Perda de consciência por quatro horas')
+    return
+  }
+  const plan = s.plan
+  if (p.held || !plan) return
+  if (!wasIll && p.ill) {
+    note(s, emit, 'Mal-estar súbito')
+    interrupt(s, emit, 'Mudança corporal involuntária')
+    return
+  }
+  if (s.t >= s.recallAt && s.memory.length) {
+    const pool = s.anchors.length ? s.anchors : s.memory
+    const pick = pool[Math.floor(noise(s.turn, s.t, s.seed) * pool.length)]
+    s.recallAt = s.t + 180 + Math.floor(noise(s.t, 2, s.seed) * 720)
+    const partial = noise(s.t, 3, s.seed) < 0.33
+    s.spontaneous = {
+      fragmento: partial ? pick.texto.slice(0, Math.ceil(pick.texto.length * 0.6)) + '…' : pick.texto,
+    }
+    emit('evocacao', { original: pick.segundos, texto: s.spontaneous.fragmento, parcial: partial })
+    if (s.learned.alarm > 0.4 || noise(s.t, 4, s.seed) < 0.12) {
+      interrupt(s, emit, 'Lembrança espontânea')
+      return
+    }
+  }
+  if (
+    (plan.trigger === 'tempo' && s.weather !== plan.weather) ||
+    (plan.alert && [25, 10].some((level) => oldHealth >= level && p.health < level))
+  ) {
+    interrupt(s, emit, 'Mudança percebida')
+    return
+  }
+  if (!moving) {
+    if (plan.kind === 'escavação' && s.t >= plan.until) return finishDigging(s, emit)
+    if (plan.untilFull && p.energy >= 100) {
+      note(s, emit, 'Energia recuperada')
+      return interrupt(s, emit, 'Energia recuperada')
+    }
+    if (s.t >= plan.until)
+      interrupt(s, emit, plan.retry ? 'Nova tentativa após contato' : 'Fim de ' + plan.kind)
+    return
+  }
+  const pt = plan.points[plan.cursor]
+  if (!plan.jump && s.learned.alarm > 0.65 && plan.cursor === 1 && !plan.hesitated) {
+    plan.hesitated = true
+    plan.blockedUntil = s.t + 2
+    note(s, emit, 'Tensão sem deslocamento')
+  }
+  if (s.t < plan.blockedUntil) return
+  const speedFactor = plan.jump
+    ? 1
+    : ({ areia: 0.68, grama: 0.85, barro: 0.54, terra: 0.76, caminho: 1.15 }[plan.terreno] ?? 1) *
+      (1 - 0.24 * Math.max(0, water - 0.28)) *
+      (0.85 + p.skill * 0.15) *
+      (p.reserve < 10 ? 0.55 : 1) *
+      (1 - 0.25 * s.learned.alarm)
+  const step = Math.min(1, (dt * speed * speedFactor) / dist(pt, p))
+  const next = step === 1 ? pt : { x: p.x + (pt.x - p.x) * step, y: p.y + (pt.y - p.y) * step }
+  if (plan.jump) p.height = round(Math.max(0, Math.sin((Math.PI * (s.t - plan.start)) / 0.7) * 7))
+  const block = resistance(s, p, next)
+  if (block && !(plan.jump && p.height > 4 && block === 'contato com superfície firme')) {
+    contact(s, emit, block, pt)
+    return
+  }
+  const traveled = dist(next, p) / UNIT
+  if (plan.paving && !plan.reflex && traveled > 0) {
+    changeSoil(s, p, 'caminho', emit)
+    if (cell(p.x, p.y) !== cell(next.x, next.y)) changeSoil(s, next, 'caminho', emit)
+  }
+  if (!plan.jump && traveled > 0) tread(s, p, next)
+  s.distance += traveled
+  p.skill = clamp(p.skill + traveled * 0.001, 0, 1)
+  const before = tile(p.x, p.y)
+  Object.assign(p, next)
+  if (before !== tile(p.x, p.y)) expand(s, false, emit)
+  look(s)
+  trace(s, emit)
+  if (plan.found) return interrupt(s, emit, 'Ponto de referência à vista')
+  if (s.learned.sweet > 0.7 && p.reserve < 28 && !plan.jump) {
+    const fruit = nearObjects(s).find((o) => o.type === 'fruto' && !o.rot && dist(o, p) < 12)
+    if (fruit) {
+      const result = handleObject(s, { ato: 'comer', alvo: 'v' + fruit.id })
+      note(s, emit, result)
+      emit('habito', { ato: 'comer', objeto: fruit.id, resultado: result, corpo: p })
+      remember(s, result)
+      refresh(s)
+      interrupt(s, emit, 'Movimento involuntário junto ao aroma doce')
+      return
+    }
+  }
+  const now = terrain(s, p.x, p.y)
+  if (now !== plan.terreno) {
+    note(s, emit, 'Contato com ' + now)
+    plan.terreno = now
+    if (plan.trigger === 'toque' && !plan.paving) return interrupt(s, emit, 'Mudança no tato')
+  }
+  if (
+    plan.trigger === 'cheiro' &&
+    smellChange(s, (label) => note(s, emit, 'Olfato · ' + label)) &&
+    !plan.reflex
+  )
+    return interrupt(s, emit, 'Mudança de cheiro')
+  if (step === 1) checkArrival(s, emit)
+}

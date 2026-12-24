@@ -1,0 +1,574 @@
+import { create, object, nearObjects, look, expand, restoreEnvironment } from './world.js'
+import { exposure, sky } from '../public/environment.js'
+import { generationRequest, applyProfiles } from './expansion.js'
+import { act, advance, interrupt, note, remember, resumeContact, trace } from './body.js'
+import { tile, blocked, position, round, stamp } from '../public/land.js'
+import {
+  JEV,
+  LLMS,
+  openRouter,
+  openRouterKey,
+  requestDecision,
+  requestLanguage,
+  selectDecision,
+  expression,
+  message,
+} from './mind.js'
+
+const EMPTY = 'Aguardando a primeira vida'
+const MAX_MONTH = 10000
+export const objects = ['fruto', 'arvore', 'pedra', 'erva', 'tronco', 'broto']
+const words = ['falar', 'planejar', 'refletir']
+const captions = {
+  explorar: 'Explorar',
+  plantar: 'Plantar',
+  andar: 'Rolar',
+  caminho: 'Abrir caminho',
+  cavar: 'Cavar',
+  construir: 'Construir',
+  aproximar: 'Aproximar-se',
+  pular: 'Saltar',
+  comer: 'Comer',
+  guardar: 'Guardar',
+  mover: 'Mover',
+  soltar: 'Soltar',
+  tratar: 'Tratar',
+  trocar: 'Fazer uma troca',
+  descansar: 'Descansar',
+  consultar: 'Consultar',
+  falar: 'Falar',
+  refletir: 'Refletir',
+  planejar: 'Planejar',
+}
+function describe(d) {
+  const distance =
+    d.ato === 'explorar'
+      ? { curta: '4 m', media: '8 m', longa: '12 m' }[d.trecho]
+      : { curta: '1 m', media: '3 m', longa: '6 m' }[d.metros]
+  const pause = { breve: '30 s', media: '5 min', longa: '15 min', cheia: 'até recuperar energia' }[d.pausa]
+  const curve = {
+    reta: 'em linha reta',
+    volta: 'em círculo',
+    arcoE: 'em arco à esquerda',
+    arcoD: 'em arco à direita',
+  }[d.forma]
+  const way = {
+    N: 'norte',
+    NE: 'nordeste',
+    L: 'leste',
+    SE: 'sudeste',
+    S: 'sul',
+    SO: 'sudoeste',
+    O: 'oeste',
+    NO: 'noroeste',
+  }[d.rumo ?? d.direcao]
+  return [
+    captions[d.ato],
+    distance,
+    pause,
+    way,
+    curve,
+    d.alvo === 'nenhum' ? null : d.alvo,
+    d.memoria,
+    d.peca,
+    d.tema,
+    d.sentido && 'visão ' + { terreno: 'do terreno', objetos: 'de objetos', termica: 'térmica' }[d.sentido],
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+export class Life {
+  constructor(archive, provider = openRouter, key = openRouterKey(process.env)) {
+    this.archive = archive
+    this.provider = provider
+    this.key = key
+    this.verified = false
+    this.pendingEvents = []
+    this.s = archive.current()
+    this.preview = this.s || create(52)
+    this.flight = null
+    this.worldFlight = null
+    this.nextGeneration = 0
+    this.lastSaved = 0
+    this.queue = []
+    if (this.s) {
+      const s = this.s
+      restoreEnvironment(s)
+      s.pause = true
+      s.body.held = false
+      s.reason = 'Vida recuperada. Retome quando quiser.'
+      this.emit('retomada', { instante: s.t })
+      this.flush()
+    }
+  }
+  emit = (type, data) => {
+    this.pendingEvents.push({ type, at: this.s.t, data: structuredClone(data) })
+  }
+  flush(reason = null) {
+    this.archive.save(this.s, this.pendingEvents, reason)
+    this.pendingEvents = []
+    this.lastSaved = this.s.t
+  }
+  async connect(key) {
+    const candidate = key?.trim() || this.key
+    if (!candidate || /\s/.test(candidate) || candidate.length > 800)
+      throw new Error('Informe uma chave do OpenRouter.')
+    if (this.provider === openRouter) {
+      let ok
+      try {
+        const response = await fetch('https://openrouter.ai/api/v1/key', {
+          headers: { Authorization: 'Bearer ' + candidate },
+          redirect: 'error',
+          signal: AbortSignal.timeout(8000),
+        })
+        ok = response.status
+      } catch {
+        throw new Error('Sem conexão com o OpenRouter. Tente novamente.')
+      }
+      if (ok !== 200)
+        throw new Error(
+          ok === 401
+            ? 'Chave recusada pelo OpenRouter (401). Informe uma chave válida em Orçamento.'
+            : 'Consulta de chave indisponível (' + ok + ').',
+        )
+    }
+    this.key = candidate
+    this.verified = true
+  }
+  config(limit, model) {
+    if (!Number.isFinite(limit) || limit < 0.01 || limit > MAX_MONTH || !LLMS.includes(model))
+      throw new Error('Confira o modelo e o orçamento.')
+    if (this.flight) throw new Error('Aguarde a consulta em curso para mudar a configuração.')
+    this.archive.configure({ limit, model })
+    this.nextGeneration = 0
+  }
+  start() {
+    if (this.s) throw new Error('Já existe uma vida em andamento.')
+    if (!this.verified) throw new Error('Conecte a chave do OpenRouter.')
+    const s = create()
+    this.nextGeneration = 0
+    this.archive.start(s)
+    this.s = s
+    this.emit('regioes_iniciais', {
+      fauna: s.fauna,
+      regioes: Object.keys(s.tiles),
+      objetos: s.items,
+      escala: '16 pixels por metro',
+    })
+    trace(s, this.emit, true)
+    this.emit('vida', { texto: 'Primeiro despertar' })
+    s.pause = false
+    this.flush()
+    return s.id
+  }
+  end(reason) {
+    const s = this.s
+    if (this.flight || this.worldFlight)
+      throw new Error('Aguarde a conclusão da leitura ou expansão em andamento.')
+    if (s.plan) interrupt(s, this.emit, reason)
+    s.end = reason
+    s.pause = true
+    s.body.end = true
+    s.body.held = false
+    this.emit('fim', { motivo: reason, corpo: s.body, posicao: position(s.body) })
+    try {
+      this.flush(reason)
+    } finally {
+      if (!this.archive.current()) {
+        this.preview = s
+        this.s = null
+      }
+    }
+  }
+  require(id) {
+    if (!this.s || this.s.id !== id) throw new Error('Esta vida já terminou. Atualize a tela.')
+    return this.s
+  }
+  action(id, op, args = {}) {
+    const s = this.require(id)
+    if (op === 'pause') {
+      s.pause = true
+      this.emit('pausa', { motivo: 'usuário' })
+    } else if (op === 'resume') {
+      if (!this.verified) throw new Error('Conecte a chave do OpenRouter.')
+      s.pause = false
+      s.reason = ''
+      this.emit('continuacao', {})
+      resumeContact(s, this.emit)
+    } else if (op === 'voice') {
+      let text = message(args.text)
+      if (this.key && args.text.includes(this.key)) throw new Error('Nunca envie a sua chave ao bichinho.')
+      if (s.messages.length >= 8) throw new Error('Aguarde a próxima leitura das mensagens.')
+      s.messages.push({ text, at: s.t })
+      this.emit('voz', { texto: text })
+      if (!s.body.sleepUntil && !this.flight && !s.pending) interrupt(s, this.emit, 'Voz percebida')
+    } else if (op === 'reset') {
+      if (!this.verified) throw new Error('Conecte o OpenRouter para iniciar outra vida.')
+      this.end('reinício solicitado')
+      return this.start()
+    } else if (op === 'hold' || op === 'drop' || op === 'place') {
+      if (this.flight) throw new Error('Aguarde a decisão atual.')
+      const x = Math.round(args.x),
+        y = Math.round(args.y)
+      if (op !== 'hold' && (!Number.isFinite(x) || !Number.isFinite(y) || !s.tiles[tile(x, y)]))
+        throw new Error('Escolha uma área já gerada.')
+      if (op === 'place') {
+        if (
+          !objects.includes(args.item) ||
+          blocked(s, { x, y }) ||
+          Math.hypot(x - s.body.x, y - s.body.y) < 13
+        )
+          throw new Error('Escolha um espaço livre.')
+        const o = object(s, args.item, x, y)
+        this.emit('objeto_criado', o)
+        if (nearObjects(s).some((f) => f.id === o.id)) {
+          note(s, this.emit, 'Uma forma surgiu à vista')
+          if (!s.body.sleepUntil) interrupt(s, this.emit, 'Mudança visual próxima')
+        }
+      } else if (op === 'hold') {
+        if (!s.body.held) {
+          interrupt(s, this.emit, 'Pressão e suspensão')
+          s.body.held = true
+          note(s, this.emit, 'Pressão nas laterais')
+        }
+      } else {
+        if (!args.cancel && blocked(s, { x, y }))
+          throw new Error('Escolha solo livre para soltar o bichinho.')
+        const from = position(s.body)
+        if (!s.body.held) interrupt(s, this.emit, 'Pressão e suspensão')
+        if (!args.cancel) Object.assign(s.body, { x, y })
+        s.body.held = false
+        s.attempts = 0
+        s.feedback = null
+        expand(s, false, this.emit)
+        s.lastTouch = 'Pressão seguida de deslocamento e soltura'
+        s.wake = 'Mudança de apoio'
+        this.emit('transporte', { de: from, para: position(s.body), cancelado: !!args.cancel })
+        s.legs = []
+        trace(s, this.emit, true, true)
+        note(s, this.emit, s.lastTouch)
+      }
+      s.lastLook = null
+      look(s)
+    } else throw new Error('Comando inválido.')
+    this.flush()
+  }
+  halt(reason) {
+    this.s.pause = true
+    this.s.reason = reason
+    this.emit('pausa', { motivo: reason })
+    this.flush()
+  }
+  tick(dt) {
+    const s = this.s
+    if (!s) return
+    if (this.worldFlight?.complete) this.finishGeneration()
+    if (s.end && this.worldFlight) return
+    if (
+      !s.end &&
+      !s.pause &&
+      this.verified &&
+      !this.worldFlight &&
+      s.frontiers.length &&
+      s.t >= this.nextGeneration
+    )
+      this.generate()
+    if (this.flight) {
+      if (!this.flight.complete || (!s.end && !s.pause && this.flight.ready > s.t)) {
+        if (!s.pause && !s.end && s.t < this.flight.ready)
+          advance(s, Math.min(dt, this.flight.ready - s.t), this.emit)
+        return
+      }
+      this.applyResult()
+      if (s.end && !this.worldFlight) this.end(s.end)
+      return
+    }
+    if (s.end) return this.end(s.end)
+    if (s.pause) return
+    if (!s.body.sleepUntil && s.body.energy > 0 && !s.body.held && (s.wake || s.pending)) {
+      if (!this.verified) return this.halt('Conecte sua chave do OpenRouter.')
+      this.think()
+      return
+    }
+    advance(s, dt, this.emit)
+    if (s.end && !this.worldFlight) this.end(s.end)
+    else if (s.t - this.lastSaved >= 2 || (s.wake && !s.body.sleepUntil && !s.body.held)) this.flush()
+  }
+  generate() {
+    const s = this.s
+    const { model, limit, used, held } = this.archive.budget()
+    // Mantém a margem de uma decisão, mesmo se a expansão ocorrer durante o trajeto.
+    if (limit - used - held < 0.01) {
+      this.nextGeneration = s.t + 600
+      return
+    }
+    this.flush()
+    const job = s.frontiers.shift()
+    // Aproveite uma única chamada para áreas que já aguardam juntas. Não
+    // adie uma expansão isolada nem misture condições climáticas diferentes.
+    while (
+      s.frontiers.length &&
+      s.frontiers[0].weather === job.weather &&
+      job.regions.length + s.frontiers[0].regions.length <= 12
+    ) {
+      const next = s.frontiers.shift()
+      job.regions.push(...next.regions)
+      job.ids.push(...next.ids)
+    }
+    const request = generationRequest(s, job, model)
+    if (!request) {
+      this.emit('expansao_vazia', { regioes: job.regions })
+      this.flush()
+      return
+    }
+    const id = this.archive.reserve(s, model, 'Expansão do mundo', 0.004, {
+      endpoint: request.endpoint,
+      entrada: request.body,
+      regioes: job.regions,
+    })
+    if (!id) {
+      s.frontiers.unshift(job)
+      this.nextGeneration = s.t + 600
+      return
+    }
+    this.worldFlight = this.send({ id, job, request })
+  }
+  finishGeneration() {
+    const f = this.worldFlight
+    this.worldFlight = null
+    const receipt = this.receipt(f)
+    try {
+      applyProfiles(this.s, f.job, f.data, this.emit)
+    } catch {
+      // A área física continua disponível. Não repetir uma chamada já cobrada.
+      this.emit('expansao_incompleta', { consulta: f.id, regioes: f.job.regions, http: f.error?.http })
+    }
+    this.settle(f, receipt)
+  }
+  think() {
+    const s = this.s
+    const language = Boolean(s.pending)
+    const { model, today, used, held: reserved, limit, groups } = this.archive.budget()
+    const [year, month, day] = today.split('-').map(Number)
+    const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
+    const usage = groups.filter((row) => row.model === JEV)
+    const calls = usage.reduce((n, row) => n + row.calls, 0)
+    const mean = usage.reduce((n, row) => n + row.cost, 0) / Math.max(1, calls)
+    // O calendário sozinho subestima um run iniciado no fim do mês.
+    // Use também o ritmo por segundo de vida, sem mexer nos sinais do corpo.
+    const continuous = s.turn >= 6 && mean * s.turn * days * 86400 > limit * s.t
+    const compact = continuous || (used + reserved) * days > limit * day
+    const request = language ? requestLanguage(s, model) : requestDecision(s, compact)
+    const cause = language ? s.pending.decision.ato : s.wake
+    const held = language ? 0.004 : 0.006
+    this.flush()
+    const id = this.archive.reserve(s, request.body.model, cause, held, {
+      endpoint: request.endpoint,
+      entrada: request.body,
+    })
+    if (!id) return this.halt('Orçamento disponível insuficiente. Consulte os gastos em Orçamento.')
+    const costTime =
+      0.35 +
+      (100 - s.body.energy) / 80 +
+      (s.body.ill ? 0.45 : 0) +
+      (language ? 1.6 : nearObjects(s).length * 0.035)
+    const ref = {
+      id,
+      language,
+      request,
+      ready: round(s.t + costTime),
+      messageCount: s.messages.length,
+    }
+    this.flight = this.send(ref)
+  }
+  send(ref) {
+    const { request } = ref
+    ref.controller = new AbortController()
+    ref.promise = Promise.resolve()
+      .then(() => this.provider(request, this.key, ref.controller.signal))
+      .then(
+        (data) => {
+          ref.data = data
+        },
+        (error) => {
+          ref.error = error
+        },
+      )
+      .finally(() => {
+        ref.complete = true
+      })
+    return ref
+  }
+  receipt(f) {
+    const usage = f.data?.usage
+    const cost = usage?.cost
+    return {
+      custoUSD:
+        Number.isFinite(cost) && cost >= 0
+          ? cost
+          : [400, 401, 402, 403, 404, 422, 429].includes(f.error?.http)
+            ? 0
+            : null,
+      entrada: usage?.input_tokens ?? 0,
+      saida: usage?.output_tokens ?? 0,
+      ...(f.error?.http ? { http: f.error.http } : {}),
+      modelo: f.request.body.model,
+      instantePrevisto: f.ready,
+    }
+  }
+  applyResult() {
+    const s = this.s,
+      f = this.flight
+    const receipt = this.receipt(f)
+    this.flight = null
+    try {
+      if (f.error) {
+        if (f.error.http === 401) this.verified = false
+        throw new Error(
+          f.error.http
+            ? f.error.message
+            : 'Não foi possível concluir a leitura. Confira a conexão antes de retomar.',
+        )
+      }
+      if (!s.end && !s.body.sleepUntil) {
+        if (f.language) {
+          const answer = expression(f.data)
+          const kind = s.pending.decision.ato
+          this.emit(kind, { texto: answer, consulta: f.id })
+          remember(s, answer)
+          if (kind === 'planejar') s.goal = answer
+          s.pending = null
+          s.reflectionAt = s.t + 120
+          s.plan = { kind: 'observação', until: s.t + 12 }
+        } else {
+          const d = selectDecision(f.request, f.data?.answers)
+          s.vision = d.sentido
+          const context = JSON.parse(f.request.body.state[0]).agora
+          s.recalled = null
+          s.spontaneous = null
+          if (d.reter && d.reter !== 'nenhuma') {
+            const pick = context.lembrancas[Number(d.reter.slice(1))]
+            if (pick && !s.anchors.some((a) => a.segundos === pick.segundos && a.texto === pick.texto)) {
+              s.anchors.push(pick)
+              s.anchors = s.anchors.slice(-4)
+            }
+          }
+          if (d.ressonancia === 'evita') s.learned.alarm = Math.min(1, s.learned.alarm + 0.2)
+          if (d.ressonancia === 'atrai') s.learned.affect = Math.min(1, s.learned.affect + 0.25)
+          for (const voice of s.messages.slice(0, f.messageCount)) remember(s, 'Voz ouvida · ' + voice.text)
+          s.messages.splice(0, f.messageCount)
+          s.body.energy = Math.max(0, s.body.energy - 0.12)
+          if (words.includes(d.ato)) {
+            s.turn++
+            s.wake = ''
+            s.pending = { decision: d, context }
+            this.emit('decisao', { turno: s.turn, consulta: f.id, escolha: d, posicao: position(s.body) })
+          } else {
+            act(
+              s,
+              d,
+              this.emit,
+              (which) => {
+                s.recalled = this.archive.sensory(
+                  s.id,
+                  which === 'inicio',
+                  which === 'recuar' ? s.recallCursor : 0,
+                )
+                if (!s.recalled) return 'Nenhuma percepção anterior disponível.'
+                s.recallCursor = s.recalled.n
+                this.emit('recordacao', { registro: s.recalled.n })
+                return 'Percepção recuperada de ' + s.recalled.agora.hora + ', dia ' + s.recalled.agora.dia
+              },
+              f.id,
+            )
+          }
+        }
+        if (s.messages.length && !s.pending) interrupt(s, this.emit, 'Voz percebida')
+      }
+      if (receipt.custoUSD === null) throw new Error('Uso sem custo confirmado. Valor estimado reservado.')
+    } catch (error) {
+      s.pause = true
+      s.reason = error.message
+      this.emit('pausa', { motivo: s.reason, consulta: f.id })
+    }
+    this.settle(f, receipt)
+  }
+  settle(f, receipt) {
+    const s = this.s
+    this.archive.finishCall(s, f.id, receipt, this.pendingEvents)
+    this.pendingEvents = []
+    this.lastSaved = s.t
+  }
+  journal(id, before, channel = true, after = 0) {
+    const entries = this.archive.history(id, before, 91, channel, after)
+    const older = !after && entries.length > 90
+    const newer = !!after && entries.length > 90
+    if (older) entries.shift()
+    if (newer) entries.pop()
+    return {
+      before: older ? entries[0].n : 0,
+      after: newer ? entries.at(-1).n : 0,
+      rows: entries.flatMap((e) => {
+        const d = e.dados
+        if (e.tipo === 'decisao')
+          return [{ n: e.n, tempo: stamp(8 * 3600 + e.segundos), tipo: e.tipo, texto: describe(d.escolha) }]
+        const texto = d.texto || d.label || d.resultado || d.motivo || d.fragmento
+        return texto && !['contexto', 'fim_percurso', 'fim_reflexo', 'interacao'].includes(e.tipo)
+          ? [{ n: e.n, tempo: stamp(8 * 3600 + e.segundos), tipo: e.tipo, texto }]
+          : []
+      }),
+    }
+  }
+  view() {
+    const s = this.s ?? this.preview
+    return {
+      id: this.s?.id ?? null,
+      ended: s.end,
+      ready: this.verified,
+      hasKey: Boolean(this.key),
+      inFlight: Boolean(this.flight),
+      generating: Boolean(this.worldFlight),
+      sequence: this.archive.sequence,
+      usageRevision: this.archive.usageRevision,
+      paused: s.pause,
+      reason: s.reason,
+      status: s.end
+        ? 'Vida encerrada'
+        : !this.s
+          ? EMPTY
+          : s.pause
+            ? 'Pausado'
+            : s.body.held
+              ? 'Suspenso'
+              : s.body.sleepUntil
+                ? 'Desmaiado'
+                : this.flight
+                  ? this.flight.language
+                    ? 'Refletindo'
+                    : 'Percebendo'
+                  : s.plan?.kind === 'rolar'
+                    ? 'Em movimento'
+                    : (s.plan?.kind ?? 'Despertando'),
+      seed: s.seed,
+      body: s.body,
+      fauna: s.fauna.map(({ id, family, x, y, vx, vy }) => ({ id, family, x, y, vx, vy })),
+      clock: s.clock,
+      t: s.t,
+      weather: s.weather,
+      exposure: exposure(sky(s), s.body),
+      level: s.level,
+      turn: s.turn,
+      plan: s.plan,
+      sceneId: s.id ?? 0,
+      routeSize: s.route.length,
+      notes: s.notes,
+      changed: s.serial,
+      day: 1 + Math.floor(s.clock / 86400),
+    }
+  }
+  scene() {
+    const { items, tiles, known, seen, route, soil, roofs, moisture, wear } = this.s ?? this.preview
+    return { items, tiles, known, seen, route, soil, roofs, moisture, wear }
+  }
+}

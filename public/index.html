@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="orbe" content="LOCAL_SESSION" />
+    <link rel="icon" href="data:," />
+    <title>Orbe Vivo</title>
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./app.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="orb-dot" aria-hidden="true"></span>
+        <h1>Orbe Vivo</h1>
+      </div>
+      <div id="time">Conectando…</div>
+      <strong id="status"></strong>
+      <nav>
+        <button id="sound" aria-pressed="false" title="Ativar ou silenciar paisagem sonora ambiental">
+          Som
+        </button>
+        <button id="cinema" aria-pressed="false" title="Expandir visualização do mundo (Esc para sair)">
+          Imersão
+        </button>
+        <button id="pause" disabled>Pausar</button>
+        <button id="budget">Orçamento</button>
+        <button id="runs">Runs</button>
+      </nav>
+    </header>
+    <div class="notice" hidden id="notice" role="status"></div>
+    <main>
+      <section id="map">
+        <nav class="tools" aria-label="Mapa">
+          <div role="group" aria-label="Visão e ações">
+            <select id="mode" aria-label="Visão do mapa">
+              <option value="global">Mundo global</option>
+              <option value="known">Reconhecido</option>
+              <option value="terreno">Terreno</option>
+              <option value="objetos">Objetos</option>
+              <option value="termica">Térmica</option>
+              <option value="path">Percurso</option>
+            </select>
+            <button id="move" aria-label="Mover bichinho" aria-pressed="false">
+              Mover<span> bichinho</span>
+            </button>
+            <select id="place" aria-label="Colocar objeto">
+              <option value="">Colocar objeto</option>
+              <option value="fruto">Fruto</option>
+              <option value="arvore">Árvore</option>
+              <option value="pedra">Pedra</option>
+              <option value="erva">Erva</option>
+              <option value="tronco">Tronco</option>
+              <option value="broto">Broto</option>
+            </select>
+          </div>
+          <div role="group" aria-label="Câmera" id="zoom">
+            <button id="center">Localizar</button>
+            <button id="less" aria-label="Afastar">−</button>
+            <span id="scale">100%</span>
+            <button id="more" aria-label="Aproximar">+</button>
+          </div>
+        </nav>
+        <div class="world" id="world">
+          <canvas id="view-gl" aria-hidden="true"></canvas>
+          <canvas
+            id="view"
+            width="440"
+            height="260"
+            role="img"
+            aria-label="Mapa com uma criatura esférica"
+            aria-describedby="hint"
+          ></canvas>
+          <div id="atmo-hud" class="hud-pill hud-top-left" hidden aria-hidden="true">
+            <span id="atmo-icon"></span>
+            <span id="atmo-text"></span>
+          </div>
+          <div id="inspect-hud" class="hud-pill hud-bottom-left" hidden aria-hidden="true">
+            <strong id="inspect-title"></strong>
+            <small id="inspect-detail"></small>
+          </div>
+          <div id="scale-hud" class="hud-pill hud-bottom-right" hidden aria-hidden="true">
+            <span id="scale-bar"></span>
+            <small id="scale-label">2 m</small>
+          </div>
+          <div id="cover" hidden>
+            <h2 id="welcome"></h2>
+            <p id="help"></p>
+            <button class="primary" id="start">Iniciar Run 1</button>
+          </div>
+        </div>
+        <span id="hint" hidden></span>
+      </section>
+      <aside aria-label="Diário">
+        <h2 id="side-title" hidden>Percurso por lugar</h2>
+        <nav id="channel" aria-label="Listas do diário">
+          <button data-list="conversa" aria-pressed="true">Conversa</button>
+          <button data-list="decisoes" aria-pressed="false">Decisões</button>
+          <button data-list="percepcoes" aria-pressed="false">Percepções</button>
+        </nav>
+        <div id="feed"></div>
+        <div id="details" hidden></div>
+        <button id="latest" hidden>Voltar ao vivo</button>
+        <form id="chat">
+          <input
+            type="text"
+            id="voice"
+            placeholder="Fale com o bichinho"
+            aria-label="Mensagem para o bichinho"
+            autocomplete="off"
+            maxlength="600"
+            required
+          /><button class="primary">Enviar</button>
+        </form>
+      </aside>
+    </main>
+    <footer>
+      <strong id="energy" class="vital"></strong><strong id="reserve" class="vital"></strong
+      ><strong id="health" class="vital"></strong><strong id="temperature" class="vital"></strong
+      ><span id="bag"></span><span id="spend"></span>
+    </footer>
+    <dialog id="settings" aria-labelledby="heading">
+      <div class="hd">
+        <h2 id="heading">Orçamento</h2>
+        <button data-close>Fechar</button>
+      </div>
+      <form id="access">
+        <label
+          >Chave do OpenRouter<input
+            id="secret"
+            type="password"
+            autocomplete="off"
+            maxlength="800"
+            placeholder="Chave de uso local"
+        /></label>
+        <button>Conectar</button>
+      </form>
+      <small id="connection"></small>
+      <form id="prefs">
+        <label
+          >LLM para fala e reflexão<select id="model">
+            <option value="openai/gpt-6-luna">GPT-6 Luna · Low</option>
+            <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash · Low</option>
+          </select></label
+        >
+        <label
+          >Limite mensal em US$<input id="limit" type="number" step="0.01" min=".01" max="10000" required
+        /></label>
+        <button>Salvar</button>
+      </form>
+      <div class="money">
+        <div>Gasto do mês<b id="total"></b></div>
+        <div>Hoje<b id="today"></b></div>
+        <div>Projeção mensal<b id="forecast"></b></div>
+      </div>
+      <meter id="meter" min="0" max="5" value="0" aria-label="Orçamento mensal utilizado"></meter>
+      <small id="balance"></small>
+      <div class="hd">
+        <h3>Chamadas por motivo</h3>
+        <div>
+          <button id="day" aria-pressed="false">Hoje</button>
+          <button id="month" aria-pressed="true">Mês</button>
+        </div>
+      </div>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Motivo</th>
+              <th>Modelo</th>
+              <th>Chamadas</th>
+              <th>Custo</th>
+            </tr>
+          </thead>
+          <tbody id="charges"></tbody>
+        </table>
+      </div>
+      <small>Custos informados pelo OpenRouter · mês UTC · chave mantida apenas durante a sessão.</small>
+      <p class="error" role="status"></p>
+    </dialog>
+    <dialog id="archive" aria-labelledby="runs-heading">
+      <div class="hd">
+        <h2 id="runs-heading">Runs e histórico</h2>
+        <button data-close>Fechar</button>
+      </div>
+      <p>
+        Os resumos de vidas encerradas ficam em %LOCALAPPDATA%\OrbeVivo. Podem conter mensagens e lembranças
+        pessoais.
+      </p>
+      <div id="history"></div>
+      <button id="reset">Novo mundo</button>
+      <p class="error" role="status"></p>
+    </dialog>
+    <dialog id="confirm" aria-labelledby="question">
+      <h2 id="question">Começar um novo mundo?</h2>
+      <p id="warning"></p>
+      <div class="actions">
+        <button data-close>Cancelar</button
+        ><button id="restart" class="primary">Encerrar e começar outra vida</button>
+      </div>
+      <p class="error" role="status"></p>
+    </dialog>
+  </body>
+</html>
