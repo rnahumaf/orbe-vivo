@@ -1,25 +1,19 @@
 import { clamp } from './land.js'
 
-// Motor geológico generativo/estocástico 3D para rochas do Orbe Vivo.
-// Gera formações rochosas tridimensionais distintas por composição mineral (public/nature.js):
+// Fragmentos de rocha expostos nos escombros das ruínas:
 //   0: basalto  — colunas vulcânicas prismáticas angulares com fratura plana e lascas basais
 //   1: arenito  — afloramento sedimentar estratificado em camadas horizontais erodidas
 //   2: quartzo  — matriz rochosa cravejada de cristais hexagonais terminados em pirâmide
 //   3: granito  — matacões monolíticos geodésicos facetados com clivagem e seixos satélites
 //
-// Pares exatos com os 4 shaders minerais (MAT 12..15) em public/shaders.js.
+export const rochas = ['basalto', 'arenito', 'quartzo', 'granito']
 
 export const MAT_BASALT = 12
 export const MAT_SANDSTONE = 13
 export const MAT_QUARTZ = 14
 export const MAT_GRANITE = 15
 
-const rgb = (r, g, b, a = 1) => [
-  Math.pow(r / 255, 2.2),
-  Math.pow(g / 255, 2.2),
-  Math.pow(b / 255, 2.2),
-  a,
-]
+const rgb = (r, g, b, a = 1) => [r / 255, g / 255, b / 255, a]
 
 function makeRng(seed) {
   let a = seed >>> 0

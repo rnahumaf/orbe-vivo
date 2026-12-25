@@ -1,15 +1,15 @@
-import { clamp, dist } from './land.js'
-import { render, renderBody, foreground, sensory } from './pixels.js'
-import { landscape } from './landscape.js'
+import { clamp, dist, noise, radius } from './land.js'
+import { render, sensory } from './pixels.js'
 import { createRealisticRenderer } from './realistic.js'
-import { DEFAULT_PITCH, project3D, viewBounds } from './view.js'
+import { medidasConteiner } from './geometria.js'
+import { DEFAULT_PITCH, project3D, unprojectGround, viewBounds } from './view.js'
 
 export function visibleSize(width, height, zoom) {
-  const unit = Math.max(2.25 * zoom, width / 980, height / 660)
+  const unit = Math.max(0.1, Math.min(4.2, width / 182, height / 168) * zoom, width / 760, height / 580)
   return { width: Math.max(1, width) / unit, height: Math.max(1, height) / unit }
 }
 
-const point = (p) => ({ x: p.x, y: p.y, height: p.height || 0 })
+const point = (p) => ({ x: p.x, y: p.y, z: p.z || 0 })
 const margin = 11
 const cover = 18
 
@@ -20,7 +20,7 @@ export class Tracking {
     const { from, to, start, duration } = this
     const fraction = duration ? clamp((now - start) / duration, 0, 1) : 1
     const mix = (key) => from[key] + (to[key] - from[key]) * fraction
-    return { x: mix('x'), y: mix('y'), height: mix('height') }
+    return { x: mix('x'), y: mix('y'), z: mix('z') }
   }
   receive(s, now) {
     const p = point(s.body)
@@ -37,14 +37,14 @@ export class Tracking {
     this.held = s.body.held
     this.time = s.t
     this.receivedAt = now
-    if (discontinuity || s.paused || s.ended || s.body.sleepUntil) {
+    if (discontinuity || s.paused || s.ended || s.body.desligado) {
       this.from = this.to = p
       this.start = now
       this.duration = 0
       this.previous = p
       if (discontinuity) this.center = p
       this.phase = 0
-    } else if (p.x !== this.to.x || p.y !== this.to.y || p.height !== this.to.height) {
+    } else if (p.x !== this.to.x || p.y !== this.to.y || p.z !== this.to.z) {
       this.avgGap = this.avgGap ? this.avgGap * 0.65 + clamp(next, 50, 380) * 0.35 : clamp(next, 80, 340)
       this.from = this.sample(now)
       this.to = p
@@ -56,13 +56,13 @@ export class Tracking {
     const body = this.sample(now)
     const elapsed = clamp(now - (this.last ?? now), 0, 64)
     this.last = now
-    const rolling = s.plan?.kind === 'rolar' && !s.paused && !s.body.held
+    const movendo = s.plan?.kind === 'deslocamento' && !s.paused && !s.body.held
     const interpolating = now < this.start + this.duration
     this.phase += dist(this.previous, body) * 0.75
     this.previous = body
     const delta = dist(body, this.center)
     const still = s.paused || s.body.held
-    const gap = rolling || interpolating ? allowance : 0
+    const gap = movendo || interpolating ? allowance : 0
     const shifting = !still && delta > gap + 0.005
     if (shifting) {
       const amount = (1 - gap / delta) * (1 - Math.exp(-elapsed / (gap ? 95 : 140)))
@@ -71,7 +71,7 @@ export class Tracking {
         y: this.center.y + (body.y - this.center.y) * amount,
       }
     } else if (!still && !gap) this.center = body
-    if (!rolling && !interpolating) this.phase = 0
+    if (!movendo && !interpolating) this.phase = 0
     return { body, center: this.center, phase: this.phase, active: interpolating || shifting }
   }
 }
@@ -149,15 +149,30 @@ function drawWhisper(ctx, x, y, text, alpha, maxW) {
   ctx.restore()
 }
 
+function particulas(ctx, ceu, tempo) {
+  const w = ctx.canvas.width, h = ctx.canvas.height
+  const { vento, chuva, areia } = ceu
+  const quantidade = Math.round(w * h / 10000 * (chuva ? 9 : areia ? 11 : 1.4))
+  ctx.save()
+  ctx.lineWidth = chuva ? 1.2 : 1.7
+  ctx.strokeStyle = chuva ? '#c6e1f778' : areia ? '#ffdb8794' : '#fff7ca75'
+  ctx.beginPath()
+  for (let i = 0; i < quantidade; i++) {
+    const n = noise(i, 45), passo = tempo * (0.75 + 0.65 * n)
+    const x = (noise(i, 29) * w + passo * vento * 2.1) % (w + 20) - 10
+    const y = (noise(i, 22) * h + (chuva ? passo * 519 : 8 * Math.sin(n * 7 + passo))) % (h + 10)
+    ctx.moveTo(x, y)
+    ctx.lineTo(x + (chuva ? 3 : areia ? 13 * n : 2.6 * n), y + (chuva ? 17 : areia ? 1.2 : 0.55))
+  }
+  ctx.stroke()
+  ctx.restore()
+}
+
 export function camera(canvas) {
   const ctx = canvas.getContext('2d', { alpha: true })
-  const track = new Tracking(),
-    terrain = layer(),
-    globalView = landscape(ctx),
-    coverLayer = layer(),
-    character = layer()
+  const track = new Tracking(), terrain = layer()
 
-  // Camada WebGL2 dedicada atrás do canvas interativo (fallback automático para 2D)
+  // A superfície e o robô ficam atrás da camada interativa.
   let glCanvas = canvas.parentElement?.querySelector('#view-gl') ?? null
   if (!glCanvas && canvas.parentElement) {
     glCanvas = document.createElement('canvas')
@@ -170,14 +185,17 @@ export function camera(canvas) {
     try {
       realistic = createRealisticRenderer(glCanvas)
     } catch (err) {
-      console.warn('Orbe Vivo: usando renderização 2D alternativa.', err)
-      realistic = null
+      console.warn('Orbe Vivo: usando rasterização local.', err)
+      const reserva = glCanvas.cloneNode(false)
+      glCanvas.replaceWith(reserva)
+      glCanvas = reserva
+      realistic = createRealisticRenderer(reserva, true)
     }
     if (!realistic) glCanvas.hidden = true
   }
 
   let overlay = {
-    pointerWorld: null,
+    ponteiro: null,
     place: '',
     move: false,
     whisper: null,
@@ -195,10 +213,18 @@ export function camera(canvas) {
     locate,
     setOverlay(patch) {
       Object.assign(overlay, patch)
+      if (state && !frameId && (mode === 'global' || mode === 'known')) frameId = requestAnimationFrame(draw)
+    },
+    pontoNoMapa({ clientX, clientY }) {
+      const r = canvas.getBoundingClientRect()
+      const x = ((clientX - r.left) / r.width - 0.5) * view.width
+      const y = ((clientY - r.top) / r.height - 0.5) * view.height
+      const p = unprojectGround(x, y, view.center, orientation, mode === 'path' ? Math.PI / 2 : tilt)
+      return { x: Math.round(p.x), y: Math.round(p.y) }
     },
     pick(wx, wy) {
       return realistic && scene && state
-        ? realistic.pick(wx, wy, scene, state, mode, overlay.peek, tilt, orientation)
+        ? realistic.pick(wx, wy, scene, state, mode, tilt, orientation)
         : null
     },
   }
@@ -228,7 +254,7 @@ export function camera(canvas) {
     mode = tab
     scale = zoom
     manual = pan
-    orientation = rotation
+    orientation = sensory(tab) ? 0 : rotation
     tilt = pitch
     const useReal = Boolean(realistic) && (mode === 'global' || mode === 'known')
     // Em WebGL2 ativo, sincroniza com o próximo vsync em vez de redesenhar múltiplas vezes por evento de mouse
@@ -240,19 +266,9 @@ export function camera(canvas) {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
   }
-  let overlayDirty = false
-  function drawOverlays(w, h, focus, body, dpi, rotation = 0, pitch = DEFAULT_PITCH) {
-    const hasPointerRing = Boolean(overlay.pointerWorld && mode === 'global' && (overlay.place || overlay.move || state.body.held))
-    const hasWhisper = Boolean(overlay.whisper && (mode === 'global' || mode === 'known'))
-    if (!hasPointerRing && !hasWhisper) {
-      if (overlayDirty) {
-        ctx.clearRect(0, 0, canvas.width, canvas.height)
-        overlayDirty = false
-      }
-      return
-    }
-    overlayDirty = true
+  function drawOverlays(w, h, focus, body, dpi, rotation, pitch, ceu, ponto) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
+    if (mode === 'global') particulas(ctx, ceu, state.t)
     const sx = canvas.width / w,
       sy = canvas.height / h
     const toScreen3D = (wx, wy, wz = 0) => {
@@ -260,18 +276,41 @@ export function camera(canvas) {
       return { x: canvas.width / 2 + p3.x * sx, y: canvas.height / 2 + p3.y * sy }
     }
     const sinP = Math.sin(pitch)
-    const bodyZ = state?.inside ? state.inside.floor * 18 + 0.95 : (state?.body?.z || 0)
+    const bodyZ = state.inside ? medidasConteiner.piso : body.z
+    const centro = toScreen3D(body.x, body.y, bodyZ + 0.23)
+    const pulso = overlay.carePulse && (performance.now() - overlay.carePulse.at) / 1200
+    if (overlay.carePulse && pulso >= 1) overlay.carePulse = null
+    ctx.save()
+    ctx.lineWidth = 1.75 * dpi
+    ctx.strokeStyle = state.body.desligado ? '#ff594c' : '#bcfff2'
+    ctx.shadowColor = '#004b41'
+    ctx.shadowBlur = 4 * dpi
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI * (i / 2 + 0.17)
+      ctx.beginPath()
+      ctx.ellipse(centro.x, centro.y, sx * 10.5, 10.5 * sy * sinP, 0, a, a + 0.54)
+      ctx.stroke()
+    }
+    if (overlay.carePulse) {
+      ctx.globalAlpha = 1 - pulso
+      ctx.strokeStyle = overlay.carePulse.kind === 'pilha' ? '#ffe478' : '#ff9fba'
+      ctx.beginPath()
+      ctx.ellipse(centro.x, centro.y, (10 + pulso * 13) * sx, (10 + pulso * 13) * sy * sinP, 0, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.restore()
 
-    // Anel tátil ao colocar objeto ou mover o bichinho
-    if (overlay.pointerWorld && mode === 'global') {
-      const p = toScreen3D(overlay.pointerWorld.x, overlay.pointerWorld.y, 0)
+    // Anel tátil ao colocar objeto ou mover o robô
+    if (ponto && mode === 'global') {
+      const p = toScreen3D(ponto.x, ponto.y, 0)
       if (overlay.place) {
         ctx.save()
         ctx.strokeStyle = 'rgba(218, 252, 232, 0.82)'
         ctx.fillStyle = 'rgba(134, 228, 184, 0.16)'
         ctx.lineWidth = 1.5 * dpi
         ctx.beginPath()
-        ctx.ellipse(p.x, p.y, 8.5 * sx, 8.5 * sinP * sy, 0, 0, Math.PI * 2)
+        const r = radius({ type: overlay.place })
+        ctx.ellipse(p.x, p.y, r * sx, r * sinP * sy, 0, 0, Math.PI * 2)
         ctx.fill()
         ctx.stroke()
         ctx.restore()
@@ -302,7 +341,7 @@ export function camera(canvas) {
       const age = (performance.now() - overlay.whisper.at) / 1000
       if (age < 8.5) {
         const fade = age < 0.35 ? age / 0.35 : age > 7.0 ? (8.5 - age) / 1.5 : 1
-        const bp = toScreen3D(body.x, body.y, bodyZ + (state.body.held ? 15 : 8))
+        const bp = toScreen3D(body.x, body.y, bodyZ + (state.body.held ? 25 : 15))
         bp.y -= 6 * sy
         ctx.save()
         ctx.scale(dpi, dpi)
@@ -352,13 +391,13 @@ export function camera(canvas) {
         h,
         body,
         phase,
-        overlay.pointerWorld,
-        overlay.carePulse,
         orientation,
-        overlay.peek,
+        overlay.peek?.id,
         tilt,
       )
-      drawOverlays(w, h, focus, body, dpi, orientation, tilt)
+      // A câmera pode avançar ou girar mesmo com o ponteiro parado.
+      const ponto = overlay.ponteiro && view.pontoNoMapa(overlay.ponteiro)
+      drawOverlays(w, h, focus, body, dpi, orientation, tilt, info.atmo, ponto)
       perfFrames++
       perfSumMs += info.frameMs || 0
       if (info.meshRebuilt) perfRebuilds++
@@ -369,20 +408,14 @@ export function camera(canvas) {
         glCanvas.dataset.frameMs = (perfSumMs / Math.max(1, perfFrames)).toFixed(2)
         glCanvas.dataset.meshRebuilds = String(perfRebuilds)
         glCanvas.dataset.meshVerts = String(info.meshVerts || 0)
-        glCanvas.dataset.folCount = String(info.folCount || 0)
         perfFrames = 0
         perfRebuilds = 0
         perfSumMs = 0
         perfStamp = perfNow
       }
-      if (overlay.onFrame) overlay.onFrame(info, focus)
-      if (!document.hidden) frameId = requestAnimationFrame(draw)
-      return
-    }
-
-    if (mode === 'global') {
-      globalView(scene, state, focus, w, h, body, phase, orientation)
-      if (active) frameId = requestAnimationFrame(draw)
+      if (overlay.onFrame) overlay.onFrame(info, ponto)
+      if (!document.hidden && (active || overlay.whisper || overlay.carePulse))
+        frameId = requestAnimationFrame(draw)
       return
     }
 
@@ -399,7 +432,7 @@ export function camera(canvas) {
       Math.ceil(bounds.width),
       Math.ceil(bounds.height),
       factor,
-      state.level,
+      state.weather,
       sensor && state.t,
       sensor && state.body.x,
       sensor && state.body.y,
@@ -415,7 +448,7 @@ export function camera(canvas) {
         Math.ceil(bounds.height) + border * 2,
         origin,
         0,
-        sensor,
+        true,
       )
       cache = {
         id,
@@ -451,35 +484,7 @@ export function camera(canvas) {
     ctx.drawImage(cache.bitmap, cache.left, cache.top, cache.width, cache.height)
     ctx.restore()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    if (sensor) return
-    const shape = Math.sin(phase) * 0.055
-    const bodyView = rotateToView(body.x - focus.x, body.y - focus.y, orientation)
-    const x = canvas.width / 2 + bodyView.x * sx,
-      y = canvas.height / 2 + bodyView.y * sy
-    const glyph = character(
-      renderBody(
-        { ...state.body, ...body, sleepUntil: state.body.sleepUntil || state.plan?.kind === 'descanso' },
-        phase,
-      ),
-      factor,
-    )
-    const dx = sx * (1 - shape),
-      dy = sy * (1 + shape)
-    ctx.drawImage(glyph, x - 16 * dx, y + 7 * sy - 33 * dy, 32 * dx, 40 * dy)
-    if (!state.body.held && mode !== 'path') {
-      const front = foreground(mode === 'known' ? Object.values(scene.seen) : scene.items, body, orientation)
-      if (front) {
-        const anchor = rotateToView(Math.round(body.x) - focus.x, Math.round(body.y) - focus.y, orientation)
-        ctx.drawImage(
-          coverLayer(front, factor),
-          canvas.width / 2 + anchor.x * sx - 16 * sx,
-          canvas.height / 2 + anchor.y * sy - 26 * sy,
-          32 * sx,
-          40 * sy,
-        )
-      }
-    }
-    if (active) frameId = requestAnimationFrame(draw)
+    if (!sensor && active) frameId = requestAnimationFrame(draw)
   }
 
   document.addEventListener('visibilitychange', () => {

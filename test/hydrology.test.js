@@ -1,19 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { create, expand, restoreEnvironment, look, sense } from '../src/world.js'
+import { create, expand, object, restoreEnvironment, look, sense } from '../src/world.js'
 import { advance, act } from '../src/body.js'
-import { tread, updateGround } from '../src/hydrology.js'
-import { cell, ground, stream, tile } from '../public/land.js'
-import { moisture, terrain, indexAt, soilName } from '../public/soil.js'
+import { molhar, tread, updateGround } from '../src/hydrology.js'
+import { cell, tile } from '../public/land.js'
+import { moisture, terrain, indexAt, soloBase } from '../public/soil.js'
 import { render } from '../public/pixels.js'
 
 const noop = () => {}
 function field() {
   const s = create(123)
   s.items = []
-  s.fauna = []
+  s.seen = {}
   s.climateAt = 1e6
-  s.organicAt = 1e6
   return s
 }
 function flow(s, seconds) {
@@ -24,22 +23,20 @@ function flow(s, seconds) {
   }
 }
 
-test('O leito e a ponte são fixos. Fora deles não nasce trilha por coordenada nem por uma troca de tempo', () => {
+test('O solo começa estéril e com menos de 7% de umidade, inclusive nas regiões negativas', () => {
   const s = field()
-  for (const weather of ['Chuva', 'Céu aberto']) {
-    s.weather = weather
-    for (let x = 0; x < 480; x += 3)
-      for (const y of [69, 172]) {
-        assert.equal(terrain(s, x, y), 'grama')
-      }
-    assert.equal(terrain(s, 226, stream(226, s.seed)), 'ponte')
-    assert.equal(terrain(s, 132, stream(132, s.seed)), 'rio')
-    assert.equal(ground(226, 160, s.seed, s.level), 'grama')
-  }
+  const tipos = new Set()
+  for (let x = -96; x < 384; x += 4)
+    for (let y = -96; y < 384; y += 4) {
+      tipos.add(terrain(s, x, y))
+      assert.ok(moisture(s, x, y) > 0 && moisture(s, x, y) < 0.07)
+      assert.ok(indexAt(x, y) >= 0 && indexAt(x, y) < 144)
+    }
+  assert.deepEqual(tipos, new Set(['areia', 'crosta', 'cascalho']))
   assert.deepEqual(s.wear, {})
 })
 
-test('Rolagens reais compactam aos poucos e o abandono permite a recuperação', () => {
+test('Passagens repetidas das esteiras abrem uma trilha que o tempo apaga', () => {
   const s = field()
   Object.assign(s.body, { x: 152, y: 172 })
   const walk = (d) => {
@@ -52,73 +49,75 @@ test('Rolagens reais compactam aos poucos e o abandono permite a recuperação',
     assert.equal(s.wake, 'Destino alcançado')
   }
   walk('L')
-  assert.equal(terrain(s, 164, 172), 'grama')
+  assert.equal(terrain(s, 164, 172), 'areia')
   const one = s.wear[cell(164, 172)]
   assert.ok(one > 0 && one < 500)
   for (const d of ['O', 'L', 'O', 'L', 'O']) walk(d)
   assert.equal(terrain(s, 164, 172), 'trilha')
-  assert.equal(terrain(s, 164, 196), 'grama')
+  assert.equal(terrain(s, 164, 196), 'areia')
   assert.equal(s.known[cell(164, 172)].soil, 'trilha')
   advance(s, 36000, noop)
-  assert.equal(terrain(s, 164, 172), 'grama')
+  assert.equal(terrain(s, 164, 172), 'areia')
   assert.equal(s.wear[cell(164, 172)], undefined)
 })
 
-test('Saltos, suspensão e imobilidade não abrem trilha. O rio e a ponte não são pisoteados', () => {
+test('Suspensão, abrigo e imobilidade não abrem trilha. Escavações e canteiros têm prioridade', () => {
   const s = field()
   advance(s, 12, noop)
-  act(s, { ato: 'pular', direcao: 'L', metros: 'curta', forma: 'reta', acordar: 'nada' }, noop)
-  for (let i = 0; s.plan && i < 60; i++) advance(s, 0.1, noop)
-  assert.ok(s.distance > 0)
+  const de = { x: 160, y: 171 }, para = { x: 176, y: 171 }
   s.body.held = true
-  tread(s, { x: 164, y: 192 }, { x: 320, y: 224 })
+  tread(s, de, para)
   s.body.held = false
-  for (const x of [200, 226]) {
-    const y = stream(x, s.seed)
-    tread(s, { x, y: y - 8 }, { x, y: y + 8 })
-  }
+  s.body.inside = { id: 1 }
+  tread(s, de, para)
+  s.body.inside = null
+  s.soil[cell(160, 171)] = 'terra'
+  s.soil[cell(168, 171)] = 'canteiro'
+  tread(s, de, para)
   assert.deepEqual(s.wear, {})
 })
 
-test('Com a mesma umidade, sol e composição alteram a velocidade da secagem', () => {
+test('A textura altera a evaporação e uma estufa retém a água dos canteiros ao alcance', () => {
   const s = field(),
-    shadow = field()
-  s.clock = shadow.clock = 43200
-  const samples = {}
-  for (let x = 4; x <= 420; x += 8) {
-    const y = 204
-    const type = soilName(s, x, y)
-    samples[type] ??= { x, y }
-    for (const field of [s, shadow]) field.moisture[tile(x, y)][indexAt(x, y)] = 8000
+    comEstufa = field()
+  const amostras = {}
+  object(comEstufa, 'estufa', 150, 204)
+  for (const mundo of [s, comEstufa]) {
+    mundo.clock = 0
+    for (let x = 4; x < 384; x += 8) {
+      const y = 204
+      if (x === 164 || x === 212) mundo.soil[cell(x, y)] = 'canteiro'
+      else amostras[soloBase(mundo.seed, x, y)] ??= x
+      mundo.moisture[tile(x, y)][indexAt(x, y)] = 8000
+    }
+    flow(mundo, 120)
   }
-  assert.equal(Object.keys(samples).length, 3)
-  shadow.items.push({ type: 'arvore', x: 164, y: 204, stage: 2 })
-  flow(s, 120)
-  flow(shadow, 120)
-  const sample = ({ x, y }) => moisture(s, x, y)
-  assert.ok(sample(samples.arenoso) < sample(samples.argiloso))
-  assert.ok(moisture(s, 164, 204) < moisture(shadow, 164, 204))
-  assert.ok(moisture(shadow, 164, 204) < 0.8)
+  assert.equal(Object.keys(amostras).length, 3)
+  assert.ok(moisture(s, amostras.areia, 204) < moisture(s, amostras.crosta, 204))
+  assert.ok(moisture(s, 164, 204) < moisture(comEstufa, 164, 204))
+  assert.ok(moisture(comEstufa, 164, 204) < 0.8)
+  assert.equal(moisture(s, 212, 204), moisture(comEstufa, 212, 204))
 })
 
-test('Enxurradas erodem trechos localizados sem pisoteio, respeitam os abrigos e a direção do escoamento', () => {
+test('A tempestade de água umedece o solo e a de areia apaga marcas, sem criar um canteiro', () => {
   const s = field()
-  s.roofs = [{ x: 164, y: 204 }]
-  s.weather = 'Chuva'
-  const dry = moisture(s, 164, 204)
+  const chave = cell(164, 204)
+  s.wear[chave] = 700
+  s.weather = 'Tempestade de água'
   flow(s, 60)
-  assert.ok(moisture(s, 164, 204) < dry)
-  assert.ok(moisture(s, 212, 204) > moisture(s, 164, 204))
-  assert.ok(Object.values(s.wear).every((v) => v < 500))
-  flow(s, 620)
-  const exposed = Object.values(s.wear).filter((v) => v >= 500).length
-  assert.ok(exposed > 0 && exposed < Object.keys(s.tiles).length * 144 * 0.05)
+  const molhado = moisture(s, 164, 204)
+  assert.ok(molhado > 0.15 && molhado < 0.3)
+  assert.equal(terrain(s, 164, 204), 'trilha')
+  s.weather = 'Tempestade de areia'
+  flow(s, 180)
+  assert.ok(moisture(s, 164, 204) < molhado)
+  assert.equal(s.wear[chave], undefined)
   assert.deepEqual(s.soil, {})
 })
 
 test('Água e trilhas sobrevivem à retomada e à expansão sem vazamento nas camadas sensoriais', () => {
   const s = field()
-  s.weather = 'Chuva'
+  s.weather = 'Tempestade de água'
   flow(s, 120)
   const key = cell(164, 172)
   s.wear[key] = 905
@@ -132,11 +131,11 @@ test('Água e trilhas sobrevivem à retomada e à expansão sem vazamento nas ca
   assert.deepEqual(copy.moisture, s.moisture)
   assert.deepEqual(copy.wear, s.wear)
   const water = moisture(s, 164, 172)
-  Object.assign(s.body, { x: -41, y: 190 })
-  expand(s)
+  Object.assign(s.body, { x: -131, y: 190 })
+  assert.ok(expand(s).includes('-2,1'))
   assert.equal(moisture(s, 164, 172), water)
-  assert.ok(s.moisture['-1,1'].length === 144)
-  assert.ok(moisture(s, -44, 188) > 0.5)
+  assert.equal(s.moisture['-2,1'].length, 144)
+  assert.ok(moisture(s, -131, 188) < 0.07)
   const images = () => ['terreno', 'objetos', 'termica'].map((layer) => render(s, layer, 160, 144).data)
   look(s)
   const before = sense(s),
@@ -145,23 +144,18 @@ test('Água e trilhas sobrevivem à retomada e à expansão sem vazamento nas ca
   s.wear[key] = 0
   assert.deepEqual(sense(s), before)
   assert.deepEqual(images(), pixels)
-  assert.ok(before.tato.some((t) => t.includes('umidade')))
+  assert.ok(before.tato.some((t) => t.includes('Umidade')))
 })
 
-test('Migração preserva a escavação original e absorve o prazo antigo uma única vez', () => {
+test('Uma dose de água afeta só a célula escolhida, respeita a saturação e persiste após retomada', () => {
   const s = field()
-  delete s.moisture
-  delete s.waterAt
-  delete s.wear
-  s.t = 650
-  s.dryAt = 750
-  s.soil[cell(173, 204)] = 'terra'
+  const p = { x: -1, y: -1 }, vizinha = moisture(s, 0, -1)
+  molhar(s, p, 0.5)
+  assert.ok(moisture(s, -8, -8) > 0.5)
+  molhar(s, p, 1)
   restoreEnvironment(s)
-  assert.equal(s.soil[cell(173, 204)], 'terra')
-  assert.equal(s.waterAt, s.t)
-  assert.equal(s.dryAt, undefined)
-  assert.ok(moisture(s, 173, 204) > 0.4 && moisture(s, 173, 204) < 0.66)
-  const old = moisture(s, 173, 204)
-  restoreEnvironment(s)
-  assert.equal(moisture(s, 173, 204), old)
+  assert.equal(moisture(s, -1, -1), 1)
+  assert.equal(moisture(s, 0, -1), vizinha)
+  molhar(s, p, -2)
+  assert.equal(moisture(s, -1, -1), 0)
 })

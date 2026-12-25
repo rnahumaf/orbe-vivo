@@ -1,21 +1,15 @@
-import { activeItems, blocked, dist, ground, radius, solid, stream, UNIT } from '../public/land.js'
+import { blocked, dist, radius, solid, UNIT } from '../public/land.js'
 import { passage } from './navigation.js'
 
-// Uma cheia ou o crescimento de uma árvore pode alcançar um corpo imóvel.
 // Se já existe sobreposição, só aceite passos que reduzam a penetração
 // em cada obstáculo. A regra de entrada em solo bloqueado não muda.
 export function resistance(s, from, to) {
   const reason = blocked(s, to)
   if (!reason || reason === 'limite') return reason
-  if (!s.body?.inside && ground(to.x, to.y, s.seed, s.level) === 'rio') {
-    const margin = (p) => Math.abs(p.y - stream(p.x, s.seed))
-    if (ground(from.x, from.y, s.seed, s.level) !== 'rio' || margin(to) <= margin(from)) return reason
-  }
-  const marginPad = s.body?.inside ? 3.5 : 5
-  for (const o of activeItems(s)) {
-    if (!solid(o) || o.id === s.body?.inFurniture?.id) continue
+  for (const o of s.items) {
+    if (!solid(o)) continue
     const after = dist(o, to)
-    if (after < radius(o) + marginPad && after <= dist(o, from)) return reason
+    if (after < radius(o) + 5 && after <= dist(o, from)) return reason
   }
   return null
 }
@@ -74,8 +68,5 @@ export function turnAside(s, aim, contact) {
   ]
   plan.cursor = 1
   plan.speed = Math.max(4, Math.min(plan.speed, 7))
-  plan.hesitated = true
-  plan.jump = false
-  p.height = 0
   return true
 }

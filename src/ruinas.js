@@ -1,0 +1,125 @@
+import { catalogo, dist, EDGE, noise, radius, TILE, tile, visible } from '../public/land.js'
+import { caracterizar } from '../public/nature.js'
+import { centro } from '../public/soil.js'
+import { prepareGround } from './hydrology.js'
+
+export function object(s, type, x, y, silvestre = false) {
+  if (!Object.hasOwn(catalogo, type)) throw new Error('Tipo de objeto desconhecido.')
+  const o = { id: ++s.serial, type, x: Math.round(x), y: Math.round(y), born: s.t }
+  s.items.push(caracterizar(s, o, silvestre))
+  return o
+}
+
+// O raio inclui toda a base. Reserve espaço para as esteiras e para a saída do abrigo.
+export function cabeNoSolo(s, objeto, folga = 1) {
+  const r = radius(objeto)
+  if (dist(objeto, s.body) < r + 6) return false
+  for (const dx of [-r, r])
+    for (const dy of [-r, r])
+      if (!s.tiles[tile(objeto.x + dx, objeto.y + dy)]) return false
+  for (const [chave, tipo] of Object.entries(s.soil))
+    if (tipo === 'canteiro' && dist(objeto, centro(chave)) < r + 3) return false
+  return !s.items.some((o) => dist(o, objeto) < r + radius(o) + folga)
+}
+
+// Reserve todos os lugares antes de consumir uma camada ou desmontar o alvo.
+// Uma peça solta pode ficar sobre o morro. A altura acompanha as camadas restantes.
+export function locaisParaSoltar(s, origem, tipos) {
+  const p = s.body
+  const area = { ...s, items: s.items.filter((o) => o !== origem && o.type !== 'monte') }
+  const rumo = Math.atan2((origem.y ?? p.y) - p.y, (origem.x ?? p.x) - p.x)
+  const candidatos = origem.type ? [] : [origem]
+  for (const raio of [12, 18]) {
+    for (let i = 0; i < 16; i++) {
+      const a = rumo + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * Math.PI / 8
+      candidatos.push({ x: Math.round(p.x + raio * Math.cos(a)), y: Math.round(p.y + raio * Math.sin(a)) })
+    }
+  }
+  const locais = []
+  for (const type of tipos) {
+    const ponto = candidatos.find((q) =>
+      cabeNoSolo(area, { ...q, type }, 0.5) && visible(area, p, q.x, q.y))
+    if (!ponto) return null
+    area.items.push({ ...ponto, type })
+    locais.push(ponto)
+  }
+  return locais
+}
+
+// Um antigo pátio de triagem serve de origem. Sinais de vida ficam além da vista inicial.
+const patio = [
+  ['conteiner', 113, 158],
+  ['ruina', 96, 103, 0],
+  ['ruina', 165, 88, 1],
+  ['ruina', 247, 139, 2],
+  ['ruina', 82, 240, 3],
+  ['monte', 198, 143],
+  ['monte', 122, 212],
+  ['monte', 252, 214],
+  ['carcaca', 173, 211],
+  ['sucata', 145, 182],
+  ['pilha', 175, 168],
+  ['fio', 132, 139],
+  ['circuito', 155, 145],
+  ['painel_solar', 207, 190],
+  ['agua', 139, 111],
+  ['substrato', 210, 108],
+  ['broto', 262, 174],
+  ['grama', 55, 196],
+  ['planta', 275, 85],
+]
+
+function povoar(s, tx, ty) {
+  const sorteio = (i) => noise(tx * 193 + i, ty, s.seed + 543)
+  const tipos = ['sucata', 'sucata', 'sucata', 'chapa', 'fio', 'circuito', 'carcaca', 'peca', 'pilha']
+  const raro = sorteio(1)
+  const plano = [
+    sorteio(2) < 0.65 ? 'ruina' : 'monte',
+    'monte',
+    sorteio(3) < 0.27 ? 'conteiner' : 'carcaca',
+    raro < 0.048 ? (sorteio(4) < 0.5 ? 'grama' : 'broto')
+      : raro < 0.13 ? 'agua' : raro < 0.29 ? 'substrato' : 'sucata',
+    ...Array.from({ length: 4 }, (_, i) => tipos[Math.floor(sorteio(i + 5) * tipos.length)]),
+  ]
+  for (let i = 0; i < plano.length; i++) {
+    const type = plano[i]
+    for (let tentativa = 0; tentativa < 7; tentativa++) {
+      const k = 10 + 14 * i + tentativa * 2
+      const x = tx * TILE + 5 + Math.floor((TILE - 10) * sorteio(k))
+      const y = ty * TILE + 5 + Math.floor((TILE - 10) * sorteio(k + 1))
+      const o = caracterizar(s, { type, x, y }, true)
+      const r = radius(o)
+      if (Math.min(x - tx * TILE, y - ty * TILE, (tx + 1) * TILE - x, (ty + 1) * TILE - y) < r + 2) continue
+      if (dist(o, { x: 160, y: 171 }) < 75 + r || !cabeNoSolo(s, o, 4)) continue
+      object(s, type, x, y, true)
+      break
+    }
+  }
+}
+
+export function expand(s, inicial = false, emit) {
+  const primeiro = s.items.length
+  const lista = [], cx = Math.floor(s.body.x / TILE), cy = Math.floor(s.body.y / TILE)
+  const alcance = inicial ? 2 : 1
+  for (let ty = cy - alcance; ty <= cy + alcance; ty++)
+    for (let tx = cx - alcance; tx <= cx + alcance; tx++) {
+      const chave = `${tx},${ty}`
+      if (s.tiles[chave] || Math.max(Math.abs(tx), Math.abs(ty)) > EDGE) continue
+      lista.push(chave)
+      s.tiles[chave] = true
+    }
+  if (!lista.length) return lista
+  if (inicial) {
+    for (const [tipo, x, y, variante] of patio) {
+      const o = object(s, tipo, x, y, true)
+      if (variante != null) o.variante = variante
+    }
+  }
+  for (const chave of lista) povoar(s, ...chave.split(',').map(Number))
+  prepareGround(s, lista)
+  const objetos = s.items.slice(primeiro)
+  if (!inicial && emit && objetos.length)
+    s.frontiers.push({ regions: lista, ids: objetos.map((o) => o.id), weather: s.weather, at: s.t })
+  emit?.('expansao', { regioes: lista, objetos })
+  return lista
+}

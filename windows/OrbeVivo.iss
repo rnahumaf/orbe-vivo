@@ -1,7 +1,7 @@
 [Setup]
 AppId=OrbeVivo
 AppName=Orbe Vivo
-AppVersion=0.1.0
+AppVersion=0.2.0
 DefaultDirName={localappdata}\Programs\OrbeVivo
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -18,6 +18,20 @@ RestartApplications=no
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
+[InstallDelete]
+; Retire só os módulos e a textura da superfície antiga em uma atualização.
+Type: files; Name: "{app}\app\public\atlas.js"
+Type: files; Name: "{app}\app\public\city.js"
+Type: files; Name: "{app}\app\public\creature3d.js"
+Type: files; Name: "{app}\app\public\fauna3d.js"
+Type: files; Name: "{app}\app\public\floorplan.js"
+Type: files; Name: "{app}\app\public\pose.js"
+Type: files; Name: "{app}\app\public\sprites.js"
+Type: files; Name: "{app}\app\public\trees3d.js"
+Type: files; Name: "{app}\app\public\materials\grass_ground.jpg"
+Type: files; Name: "{app}\app\src\fauna.js"
+Type: files; Name: "{app}\app\src\organism.js"
+
 [Files]
 Source: "{#Build}\desktop\*"; DestDir: "{app}"; Excludes: "*.xml"; Flags: ignoreversion recursesubdirs
 Source: "..\server.js"; DestDir: "{app}\app"; Flags: ignoreversion
@@ -26,6 +40,7 @@ Source: "..\LICENSE"; DestDir: "{app}\app"; Flags: ignoreversion
 Source: "..\public\*.js"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\public\materials\*.jpg"; DestDir: "{app}\app\public\materials"; Flags: ignoreversion
 Source: "..\public\index.html"; DestDir: "{app}\app\public"; Flags: ignoreversion
+Source: "..\public\orbe.svg"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\public\style.css"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\src\*.js"; DestDir: "{app}\app\src"; Flags: ignoreversion
 Source: "desktop.mjs"; DestDir: "{app}\app\windows"; Flags: ignoreversion

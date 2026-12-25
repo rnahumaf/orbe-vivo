@@ -1,46 +1,40 @@
-# Modelos e custos
+# Modelos, custos e privacidade
 
-O Orbe Vivo usa apenas o OpenRouter. Uma chave pessoal dá acesso ao modelo de decisão e à LLM escolhida em **Orçamento**.
+O servidor local usa o OpenRouter. A prévia e os testes automatizados dispensam chamadas externas. Iniciar ou retomar uma missão exige uma chave verificada.
 
-| Função | Modelo | Quando o app consulta |
+| Função | Modelo | Contexto |
 | --- | --- | --- |
-| Decisão | [Jev 1.16](https://openrouter.ai/typesafe/jev-1.16) | Ao despertar, quando há uma nova percepção que exige atenção ou ao terminar uma ação |
-| Linguagem | [GPT-6 Luna](https://openrouter.ai/openai/gpt-6-luna) ou [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) | Quando o Jev escolhe falar, refletir ou planejar |
-| Expansão do mundo | LLM selecionada no orçamento, em consulta independente | Uma vez por lote de regiões novas com objetos, após o início da exploração |
+| Decisão | [Jev 1.16](https://openrouter.ai/typesafe/jev-1.16) | Sensores, carga, objetivos, lembranças, voz da pessoa, rádio e imagem sensorial |
+| Linguagem | [GPT-6 Luna](https://openrouter.ai/openai/gpt-6-luna) ou [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) | Escolha do Jev e percepções daquele turno para falar, refletir, planejar ou transmitir |
+| Descrições industriais | Modelo de linguagem selecionado | Clima, identificadores de regiões novas e contagem de vestígios por tipo |
 
-O Jev usa a [API Decisions](https://openrouter.ai/docs/guides/features/decisions). O contexto inclui os sentidos, a voz, a intenção atual, as lembranças recentes e as que ele destacou. A imagem segue o [formato multimodal](https://openrouter.ai/docs/guides/community/multimodal-decisions). Ao fim de um trajeto, o app envia uma imagem consolidada. Consultar uma memória visual pode incluir a imagem original da experiência solicitada.
+## Decisões e transmissões
 
-O [Jev exige pelo menos 280 pixels de cada lado](https://docs.typesafe.ai/images#limits). O app duplica cada pixel da visão de 160 × 144 em ambos os eixos para transmitir 320 × 288. O mapa de percurso de 256 × 240 recebe margens até atingir 280 × 280. As duas operações preservam o campo de visão. A recuperação de imagens antigas aplica a mesma adaptação apenas na saída e conserva o registro original.
+A [API Decisions](https://openrouter.ai/docs/guides/features/decisions) recebe opções de ação e perguntas condicionais. O motor aproveita as respostas do ramo escolhido. Se o piloto decidir alcançar um objeto distante e interagir no mesmo turno, o robô verifica novamente a identidade, a visibilidade e o alcance na chegada. Uma interrupção ou um desvio cancela a continuação.
 
-As perguntas especulativas cobrem ações alternativas, alvos, direção, esforço e condições de despertar. A lista de ações reflete o alcance, o que é portátil, a capacidade da bolsa e os materiais à vista. O Jev escolhe alvos diferentes por ação. Um alvo único aparece na própria opção de ação. Há uma condição compartilhada para alvos distantes. Se o Jev decidir chegar ao alcance e agir, o corpo confirma a presença, a identidade, o alcance e o estado de conservação do alvo antes de executar a ação no mesmo turno. Um desvio ou uma interrupção cancela a continuação.
+Para respeitar as [dimensões de entrada do Jev](https://docs.typesafe.ai/images#limits), o app amplia a leitura de 160 × 144 para 320 × 288 duplicando pixels. O percurso de 256 × 240 recebe margens opacas até 280 × 280. O processo preserva o campo conhecido. Ao consultar uma memória, o app pode anexar o registro sensorial anterior.
 
-Explorar permite entrar em hibernação por até 12 m, com ajustes locais de direção. O tato e a visão continuam limitados ao corpo. O despertar por cheiro considera o mesmo aroma descrito na percepção. O corpo registra as variações no percurso, mas não interrompe a cada cruzamento do limite de um aroma familiar. Um cheiro imprevisto pode interromper o plano.
+A [API Responses](https://openrouter.ai/docs/api_reference/responses/overview) recebe texto, com `store: false`, esforço `low` e até 600 tokens de saída. O modelo não recebe ferramentas de terminal, arquivos ou navegação. A transmissão do Orbe usa uma chamada de linguagem. O motor local produz as mensagens de Aurora e calcula as sugestões.
 
-A LLM recebe a escolha e as percepções em texto pela [API Responses](https://openrouter.ai/docs/api_reference/responses/overview), com esforço `low` e saída limitada a 600 tokens. O app envia a cada chamada o contexto necessário. O modelo não dispõe de ferramentas de navegação, arquivos, terminal ou controle externo. O mapa global, as regras de geração e o orçamento ficam fora dos sinais enviados aos modelos.
+## Expansão
 
-## Objetos de uma expansão
+O motor pode reunir até 12 regiões de mesmo clima por chamada. A resposta, limitada a 800 tokens, propõe forma e material de sucata, carcaças, chapas, fios e circuitos. `src/expansion.js` valida os textos antes de aplicá-los. Posições, massa, energia, raridade, componentes e crescimento vegetal são definidos localmente.
 
-A posição dos objetos e as regras físicas ficam no motor local. Uma chamada separada à API Responses recebe apenas o clima, os identificadores das novas regiões e a contagem por tipo, espécie e composição. A LLM propõe aparência, material, massa, firmeza, possibilidade de transporte e uso na construção. O motor valida a resposta e aplica variações individuais estáveis de massa e firmeza. A criação inicial, a revisita e o movimento dos animais não exigem essa consulta.
+Áreas iniciais e revisitas dispensam geração. Sem vestígios elegíveis, o diário registra `expansao_vazia`. Uma falha registra `expansao_incompleta` e a exploração continua com as descrições locais. O app evita repetir uma chamada já cobrada.
 
-O motor pode reunir até 12 regiões que já aguardam geração sob o mesmo clima. Se todos os objetos da fila já desapareceram, o motor registra `expansao_vazia` e dispensa a chamada.
+## Orçamento
 
-A expansão usa até 1.600 tokens de saída e reserva US$ 0,004, mantendo margem para uma decisão do Jev. Sem margem suficiente, o pedido aguarda. Se a resposta falhar na validação ou o provedor recusar a chamada, a área continua acessível com propriedades locais. O histórico registra `expansao_incompleta` e o motor evita repetir a cobrança. Consulte **Orçamento** para acompanhar o motivo **Expansão do mundo**.
+A meta inicial é **US$ 5 por mês UTC**, compartilhada pelas missões do banco local. O painel mostra gasto por dia, projeção, reservas e chamadas agrupadas por modelo e motivo.
 
-## Contabilidade local
+- O app reserva US$ 0,006 por decisão e US$ 0,004 por chamada de linguagem ou expansão. A expansão aguarda se faltar margem para uma decisão.
+- Se o ritmo de gasto ultrapassar a meta projetada, o Jev pode avaliar reconhecimento e risco em conjunto para sinais semelhantes. As ações, os alvos e as posições permanecem individuais.
+- Ao receber `usage.cost`, o app substitui a reserva pelo [custo informado pelo provedor](https://openrouter.ai/docs/cookbook/administration/usage-accounting). Um custo desconhecido mantém a reserva pendente. Confira a fatura do OpenRouter.
+- Falta de margem para decidir ou falar, falhas de rede nessas chamadas e respostas incompatíveis pausam a missão. Uma chamada em andamento pode terminar após a pausa.
 
-A meta inicial é **US$ 5 por mês**, configurável no painel. O período começa no primeiro dia do mês em UTC e reúne todas as vidas no computador. A projeção extrapola o gasto acumulado pela fração de dias do mês já iniciados.
+As reservas são estimativas. Preços, outros usos da chave e chamadas mais caras podem fazer a fatura ultrapassar a meta. Para limitar os gastos no provedor, configure também o [limite da chave](https://openrouter.ai/settings/keys).
 
-1. Antes da consulta, o app reserva US$ 0,006 para uma decisão ou US$ 0,004 para uma chamada de linguagem. Esses valores são margens locais de planejamento.
-2. O app também estima quanto custaria manter a frequência de decisões do run por um mês inteiro de atividade, a partir da sexta decisão e do custo médio mensal por consulta do Jev. Se essa estimativa ou a projeção de calendário exceder a meta, o Jev avalia a identificação e o risco em conjunto para sinais com as mesmas características percebidas. As posições e os alvos continuam individuais. A adaptação preserva as ações, a memória e a fisiologia.
-3. Quando a resposta chega, o app registra os tokens e substitui a reserva pelo [custo informado pelo OpenRouter](https://openrouter.ai/docs/cookbook/administration/usage-accounting) em `usage.cost`. Uma falha de autenticação identificada libera a reserva. Em caso de custo desconhecido, a reserva fica pendente. Confira esses casos no painel do provedor.
-4. Se faltar saldo para a próxima reserva, o mundo pausa. Uma falha de rede ou uma resposta incompatível também pausa o mundo. A retomada depende de uma ação da pessoa.
+## Credenciais e dados
 
-A redução na quantidade de perguntas não equivale à mesma porcentagem de economia em dinheiro. O cálculo cobre as chamadas desta instalação. Outros usos da chave, créditos, alterações de preço e chamadas com custo superior à reserva podem causar diferenças em relação à fatura. Para impor um limite no provedor, ajuste também o limite da chave no [OpenRouter](https://openrouter.ai/settings/keys).
+O servidor lê `OPENROUTER_API_KEY_bichinho_virtual` e, se ela estiver ausente ou vazia, `OPENROUTER_API_KEY`. Uma chave digitada em **Orçamento** vale para a sessão. A credencial segue no cabeçalho de autenticação e fica fora do diário.
 
-## Privacidade
-
-Ao iniciar, o servidor local lê `OPENROUTER_API_KEY_bichinho_virtual`. Usa `OPENROUTER_API_KEY` apenas se a primeira variável estiver ausente ou vazia. Se o OpenRouter recusar a chave específica, o servidor informa a recusa e não tenta outra chave por conta própria. Uma chave validada pelo campo **Orçamento** vale apenas para a sessão atual.
-
-A chave vai ao OpenRouter no cabeçalho de autenticação. O diário guarda o corpo da requisição, o modelo, o motivo, o resultado escolhido e o uso. A credencial fica fora do diário.
-
-As percepções e mensagens selecionadas chegam ao OpenRouter e ao provedor do modelo. Considere isso antes de conversar com o bichinho. Os arquivos de cada run ficam no computador e podem conter o texto das conversas. Não os publique como parte de uma contribuição.
+O OpenRouter e os provedores recebem as mensagens e percepções selecionadas. O banco e os JSONs locais incluem os contextos enviados, imagens sensoriais, conversas, escolhas e custos. Evite dados privados na conversa e mantenha esses arquivos fora do Git.

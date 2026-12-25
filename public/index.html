@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="orbe" content="LOCAL_SESSION" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" type="image/svg+xml" href="./orbe.svg" />
     <title>Orbe Vivo</title>
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.js"></script>
@@ -12,7 +12,7 @@
   <body>
     <header>
       <div class="brand">
-        <span class="orb-dot" aria-hidden="true"></span>
+        <img src="./orbe.svg" width="31" height="31" alt="" />
         <h1>Orbe Vivo</h1>
       </div>
       <div id="time">Conectando…</div>
@@ -26,7 +26,7 @@
         </button>
         <button id="pause" disabled>Pausar</button>
         <button id="budget">Orçamento</button>
-        <button id="runs">Runs</button>
+        <button id="runs">Histórico</button>
       </nav>
     </header>
     <div class="notice" hidden id="notice" role="status"></div>
@@ -35,27 +35,21 @@
         <nav class="tools" aria-label="Mapa">
           <div role="group" aria-label="Visão e ações">
             <select id="mode" aria-label="Visão do mapa">
-              <option value="global">Mundo global</option>
-              <option value="known">Reconhecido</option>
-              <option value="terreno">Terreno</option>
-              <option value="objetos">Objetos</option>
+              <option value="global">Superfície</option>
+              <option value="known">Memória</option>
+              <option value="terreno">Solo</option>
+              <option value="objetos">Sinais</option>
               <option value="termica">Térmica</option>
               <option value="path">Percurso</option>
             </select>
-            <button id="move" aria-label="Mover bichinho" aria-pressed="false">
-              Mover<span> bichinho</span>
+            <button id="move" aria-label="Mover robô" aria-pressed="false">
+              Mover<span> robô</span>
             </button>
             <select id="place" aria-label="Colocar objeto">
-              <option value="">Colocar objeto</option>
-              <option value="fruto">Fruto</option>
-              <option value="arvore">Árvore</option>
-              <option value="pedra">Pedra</option>
-              <option value="erva">Erva</option>
-              <option value="tronco">Tronco</option>
-              <option value="broto">Broto</option>
+              <option value="">Adicionar</option>
             </select>
-            <button id="feed-orbe" title="Oferecer um fruto fresco ao alcance do Orbe" disabled>
-              Alimentar
+            <button id="pilha" title="Enviar uma pilha ao alcance do robô ou reiniciá-lo se faltar energia" disabled>
+              Enviar pilha
             </button>
             <button id="pet-orbe" title="Fazer carinho suave no Orbe" disabled>Carinho</button>
             <button id="tickle-orbe" title="Fazer cócegas divertidas no Orbe" disabled>Cócegas</button>
@@ -85,9 +79,9 @@
             <button
               id="peek-toggle"
               aria-pressed="false"
-              title="Ativar Corte 3D: clique em casas ou prédios para abrir o interior dos andares"
+              title="Ver o interior e a carga de um contêiner sem mover o robô"
             >
-              Corte 3D
+              Depósito
             </button>
             <button id="center">Localizar</button>
             <button id="less" aria-label="Afastar">−</button>
@@ -102,18 +96,16 @@
             width="440"
             height="260"
             role="img"
-            aria-label="Mapa com uma criatura esférica"
+            aria-label="Robô de exploração entre ruínas e morros de detritos"
             aria-describedby="hint"
           ></canvas>
           <div id="atmo-hud" class="hud-pill hud-top-left" hidden aria-hidden="true">
             <span id="atmo-icon"></span>
             <span id="atmo-text"></span>
           </div>
-          <div id="floor-hud" class="hud-pill hud-top-right" hidden>
-            <span id="floor-label"></span>
-            <button id="floor-down" type="button" aria-label="Descer andar" title="Descer andar">▼</button>
-            <button id="floor-up" type="button" aria-label="Subir andar" title="Subir andar">▲</button>
-            <button id="floor-close" type="button" aria-label="Fechar corte 3D" title="Fechar corte 3D">×</button>
+          <div id="abrigo" class="hud-pill hud-top-right" hidden>
+            <span id="deposito"></span>
+            <button id="fechar-deposito" type="button" aria-label="Fechar depósito">×</button>
           </div>
           <div id="inspect-hud" class="hud-pill hud-bottom-left" hidden aria-hidden="true">
             <strong id="inspect-title"></strong>
@@ -123,15 +115,40 @@
             <span id="scale-bar"></span>
             <small id="scale-label">2 m</small>
           </div>
-          <div id="cover" hidden>
-            <h2 id="welcome"></h2>
-            <p id="help"></p>
-            <button class="primary" id="start">Iniciar Run 1</button>
-          </div>
         </div>
         <span id="hint" hidden></span>
       </section>
       <aside aria-label="Diário">
+        <div id="missao">
+          <div class="identificador">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
+              <path d="M12 21v-8C12 9 15 5 22 5c-1 7-5 9-10 9ZM12 17C6 17 3 15 2 9c6 0 10 3 10 8ZM6 21h12"/>
+            </svg>
+            Recuperação vegetal
+          </div>
+          <div id="cover" hidden>
+            <h2 id="welcome"></h2>
+            <p id="help"></p>
+            <button class="primary" id="start">Iniciar missão</button>
+            <small>Usa créditos do OpenRouter · Diário salvo neste dispositivo</small>
+          </div>
+          <div class="contadores" id="progresso" hidden>
+            <span><b id="especies"></b>Espécies</span>
+            <span><b id="plantios"></b>Plantios</span>
+            <span><b id="descendentes"></b>Descendentes</span>
+          </div>
+          <p id="transporte" hidden></p>
+          <details id="radio" open>
+            <summary class="identificador">
+              <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" aria-hidden="true">
+                <path d="m4 6 14 14A10 10 0 0 1 4 6Zm7 7 3-3M5 21l3-4M2 21h10M13 6a5 5 0 0 1 5 5M13 2a9 9 0 0 1 9 9"/>
+              </svg>
+              Estação orbital Aurora
+              <span id="estado-radio"></span>
+            </summary>
+            <p id="sinal"></p>
+          </details>
+        </div>
         <h2 id="side-title" hidden>Percurso por lugar</h2>
         <nav id="channel" aria-label="Listas do diário">
           <button data-list="conversa" aria-pressed="true">Conversa</button>
@@ -145,8 +162,8 @@
           <input
             type="text"
             id="voice"
-            placeholder="Fale com o bichinho"
-            aria-label="Mensagem para o bichinho"
+            placeholder="Fale com o Orbe"
+            aria-label="Mensagem para o Orbe"
             autocomplete="off"
             maxlength="600"
             required
@@ -155,10 +172,32 @@
       </aside>
     </main>
     <footer>
-      <strong id="energy" class="vital"></strong><strong id="reserve" class="vital"></strong
-      ><strong id="health" class="vital"></strong><strong id="joy" class="vital"></strong
-      ><strong id="temperature" class="vital"></strong><span id="bag"></span><span id="spend"></span>
+      <strong id="bateria" class="vital"></strong>
+      <strong id="integridade" class="vital"></strong>
+      <strong id="oxidacao" class="vital"></strong>
+      <strong id="temperatura" class="vital"></strong>
+      <strong id="alegria" class="vital"></strong>
+      <button id="bag" title="Ver carga do robô e guia de montagem"></button>
+      <span id="spend"></span>
     </footer>
+    <dialog id="carga" aria-labelledby="titulo-carga">
+      <div class="hd">
+        <h2 id="titulo-carga">Carga e montagem</h2>
+        <button data-close>Fechar</button>
+      </div>
+      <p id="massa"></p>
+      <div id="inventario"></div>
+      <h3>Manual de campo</h3>
+      <p>O Orbe pode desmontar sucata e carcaças para recuperar componentes. Os contêineres servem de abrigo e depósito.</p>
+      <p id="guia-cultivo"></p>
+      <div class="tablewrap">
+        <table>
+          <thead><tr><th>Montagem</th><th>Componentes</th></tr></thead>
+          <tbody id="montagens"></tbody>
+        </table>
+      </div>
+      <p class="error" role="status"></p>
+    </dialog>
     <dialog id="settings" aria-labelledby="heading">
       <div class="hd">
         <h2 id="heading">Orçamento</h2>
@@ -178,9 +217,9 @@
       <small id="connection"></small>
       <form id="prefs">
         <label
-          >LLM para fala e reflexão<select id="model">
-            <option value="openai/gpt-6-luna">GPT-6 Luna · Low</option>
-            <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash · Low</option>
+          >Modelo para linguagem e expansão<select id="model">
+            <option value="openai/gpt-6-luna">GPT-6 Luna</option>
+            <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash</option>
           </select></label
         >
         <label
@@ -220,11 +259,11 @@
     </dialog>
     <dialog id="archive" aria-labelledby="runs-heading">
       <div class="hd">
-        <h2 id="runs-heading">Runs e histórico</h2>
+        <h2 id="runs-heading">Histórico de missões</h2>
         <button data-close>Fechar</button>
       </div>
       <p>
-        Os resumos de vidas encerradas ficam em %LOCALAPPDATA%\OrbeVivo. Podem conter mensagens e lembranças
+        Os registros das missões encerradas ficam em %LOCALAPPDATA%\OrbeVivo. Podem conter mensagens e lembranças
         pessoais.
       </p>
       <div id="history"></div>
@@ -235,8 +274,8 @@
       <h2 id="question">Começar um novo mundo?</h2>
       <p id="warning"></p>
       <div class="actions">
-        <button data-close>Cancelar</button
-        ><button id="restart" class="primary">Encerrar e começar outra vida</button>
+        <button data-close>Cancelar</button>
+        <button id="restart" class="primary">Encerrar e começar outra missão</button>
       </div>
       <p class="error" role="status"></p>
     </dialog>

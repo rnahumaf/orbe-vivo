@@ -73,7 +73,7 @@ internal sealed class Window : Form
             server.Exited += (_, _) =>
             {
                 if (IsHandleCreated && !closing)
-                    BeginInvoke(() => Fail("O servidor local parou. Abra o aplicativo novamente para recuperar a vida."));
+                    BeginInvoke(() => Fail("O servidor local parou. Abra o aplicativo novamente para recuperar a missão."));
             };
             await browser.EnsureCoreWebView2Async();
             if (closing) return;

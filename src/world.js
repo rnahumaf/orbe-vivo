@@ -1,698 +1,264 @@
 import { randomInt } from 'node:crypto'
-import { populate, perceivedAnimals } from './fauna.js'
-import { rhythms, sightLine } from './organism.js'
-import { hollowGround, irrigated, order, plantingSites, price, scent, viableSeed } from './field.js'
-import { openings } from './navigation.js'
 import {
-  appearance,
-  bounty,
-  diversify,
-  fruit,
-  grassAt,
-  grasses,
-  plantAge,
-  rocks,
-  treeStage,
-} from '../public/nature.js'
-import { exposure, initialTemperature, sky, surfaceHeat, terrain } from '../public/environment.js'
-import { canalFlow, coverAt, moisture, muddy, soilName } from '../public/soil.js'
-import {
-  AVENUE_ORIGIN,
-  MAX_RIVER_LEVEL,
-  NORTH_ROAD_Y,
-  WALK_HALF,
-  blockCoords,
-  buildingSpec,
-  cityZone,
-  planBlockLots,
-  validateBuildingPlacement,
-  validateObjectPlacement,
-} from '../public/city.js'
-import { prepareGround, updateGround } from './hydrology.js'
-import {
-  activeItems,
-  BAG_LIMIT,
-  BAG_MAX_KG,
-  BAG_MAX_VOLUME,
-  bagLoad,
-  builds,
-  enterableBuilding,
-  enterableFurniture,
-  fitsInBag,
-  itemWeightKg,
-  portable,
-  radius,
-  TILE,
-  EDGE,
-  SIGHT,
-  UNIT,
-  ground,
-  stream,
-  cell,
-  tile,
-  noise,
-  dist,
-  visible,
-  solid,
-  position,
-  stamp,
-  description,
-  round,
-  clamp,
+  activeItems, aoAlcance, BAG_LIMIT, bagLoad, canCarryMore, cell, dist, gerador, HAND_MAX_ITEMS, itemWeightKg,
+  label, LIMITE_DEPOSITO, noise, PESO_DEPOSITO, portable, position, round, SIGHT, solid, stamp, UNIT, visible, vivo,
 } from '../public/land.js'
-import {
-  availableMeals,
-  bagSummary,
-  canDisassemble,
-  craftableRecipes,
-  RECIPES,
-} from './crafting.js'
-import { currentFloor, currentInterior } from './interior.js'
+import { exposure, potencia, sky, surfaceHeat } from '../public/environment.js'
+import { appearance, especies, faseVegetal, protecaoRestante } from '../public/nature.js'
+import { centro, moisture, terrain } from '../public/soil.js'
+import { foco, gerarRecursos, telemetria } from './robo.js'
+import { locaisDeTrabalho } from './field.js'
+import { atualizarCultivo, avaliarExtracao } from './cultivo.js'
+import { openings } from './navigation.js'
+import { prepareGround, protegida, updateGround } from './hydrology.js'
+import { desmontavel, disponiveis, receitas, resumoCarga } from './crafting.js'
+import { expand } from './ruinas.js'
+import { novoRadio } from './radio.js'
+export { expand, object } from './ruinas.js'
 
-export function restoreEnvironment(s) {
-  s.body.temperature ??= initialTemperature
-  s.body.effort ??= 0
-  s.body.z ??= 0
-  s.body.inside ??= null
-  s.body.inFurniture ??= null
-  s.interiors ??= {}
-  s.recipes ??= []
-  s.soil ??= {}
-  s.roofs ??= []
-  s.frontiers ??= []
-  s.vision ??= 'terreno'
-  const oldGround = !s.moisture
-  prepareGround(s)
-  if (oldGround && Object.keys(s.tiles).length) {
-    s.lastLook = null
-    if (s.plan?.terreno) s.plan.terreno = terrain(s, s.body.x, s.body.y)
-  }
-  s.dug ??= {}
-  s.aromas ??= {}
-  s.joy ??= 0.28
-  s.care ??= null
-  if (!s.fauna) {
-    s.fauna = []
-    s.animalSerial = 0
-    for (const o of [...s.items, ...s.body.items, ...Object.values(s.seen)]) diversify(s, o, true)
-    if (Object.keys(s.tiles).length) populate(s, Object.keys(s.tiles), true)
-  }
-}
-export function create(seed = randomInt(1, 100000000)) {
+export function create(seed = randomInt(1, 100000000), t = 0, serial = 0) {
   const s = {
-    seed,
-    t: 0,
-    clock: 8 * 3600,
+    versaoMundo: 2,
+    seed, t, serial,
+    clock: 8 * 3600 + t,
     turn: 0,
-    level: 14,
+    oxigenio: 4.2,
     weather: 'Céu aberto',
-    climateAt: 240,
-    organicAt: 60,
+    climateAt: t + 240,
+    cultivoEm: t,
     body: {
-      x: 160,
-      y: 171,
-      energy: 100,
-      reserve: 76,
-      health: 100,
-      wet: 0,
-      ill: false,
-      sleepUntil: 0,
-      items: [],
-      coins: 0,
-      skill: 0,
-      held: false,
+      x: 160, y: 171, z: 0,
+      bateria: 100, integridade: 100, oxidacao: 0, umidade: 0, temperatura: 28,
+      desligado: false, esforco: 0, items: [], bagWorn: true, skill: 0, held: false, inside: null,
     },
-    tiles: {},
-    items: [],
-    serial: 0,
-    known: {},
-    seen: {},
-    memory: [],
-    messages: [],
-    notes: [],
-    route: [],
-    legs: [],
-    distance: 0,
-    plan: null,
-    wake: 'Primeiro despertar',
-    pause: true,
-    reason: '',
-    end: null,
-    lastTouch: 'Contorno apoiado no chão',
-    concepts: {},
-    lastLook: null,
-    lastAction: null,
-    goal: '',
-    pending: null,
-    reflectionAt: 0,
-    attempts: 0,
-    noteNumber: 0,
-    learned: { sweet: 0, alarm: 0, affect: 0 },
-    anchors: [],
-    spontaneous: null,
-    recallAt: 180,
+    tiles: {}, items: [], soil: {}, dug: {}, known: {}, seen: {},
+    memory: [], messages: [], notes: [], route: [], legs: [], distance: 0,
+    recipes: [], frontiers: [], vision: 'terreno',
+    plan: null, wake: 'Primeira conexão com o robô', pause: true, reason: '', end: null,
+    lastTouch: 'Esteiras apoiadas no solo', concepts: {}, lastLook: null, lastAction: null,
+    goal: '', pending: null, reflectionAt: 0, attempts: 0, noteNumber: 0,
+    learned: { alarm: 0, affect: 0 }, anchors: [], spontaneous: null, recallAt: t + 180,
+    joy: 0.28, care: null,
+    missao: { descobertas: [], plantios: 0, descendentes: [] },
+    radio: novoRadio(t),
   }
-  restoreEnvironment(s)
   expand(s, true)
   look(s)
   return s
 }
 
-export function object(s, type, x, y, wild = false) {
-  const item = { id: ++s.serial, type, x: Math.round(x), y: Math.round(y), born: s.t }
-  diversify(s, item, wild)
-  s.items.push(item)
-  return item
+// O instantâneo antigo fica no histórico. O mapa, as coordenadas e as tarefas
+// dependem da versão da superfície; lembranças e contadores pertencem à vida.
+export function restoreEnvironment(s) {
+  if (s.versaoMundo == null) {
+    const novo = create(s.seed, s.t, s.serial)
+    for (const chave of ['id', 'turn', 'distance', 'noteNumber', 'memory', 'anchors', 'messages', 'joy'])
+      if (s[chave] != null) novo[chave] = s[chave]
+    for (const chave of Object.keys(s)) delete s[chave]
+    Object.assign(s, novo, { wake: 'Conexão com o robô de exploração' })
+    return true
+  }
+  if (s.versaoMundo !== 2) throw new Error('Versão de mundo incompatível.')
+  prepareGround(s)
+  return false
 }
-const URBAN_FIXED = new Set(['loja', 'farmacia', 'casa', 'predio', 'banco', 'poste', 'fonte'])
 
-export function expand(s, initial = false, emit) {
-  const first = s.items.length
-  const list = [],
-    cx = Math.floor(s.body.x / TILE),
-    cy = Math.floor(s.body.y / TILE)
-
-  const placeValidatedBuilding = (lot) => {
-    if (!validateBuildingPlacement(lot, s.seed, s.items, { body: s.body })) return null
-    const b = object(s, lot.type, lot.x, lot.y, !initial)
-    b.variant = lot.variant
-    b.scale = lot.scale ?? 1
-    b.radius = lot.radius ?? Math.round((buildingSpec(b)?.r ?? 17) * b.scale)
-    return b
-  }
-
-  const placeValidatedObject = (type, x, y, allowedZones, opts = {}) => {
-    const probe = { type, x, y, stage: opts.stage ?? 2, size: opts.size ?? 6 }
-    if (!validateObjectPlacement(probe, s.seed, allowedZones, s.items, { body: s.body, ...opts })) return null
-    const created = object(s, type, x, y, Boolean(opts.wild))
-    if (opts.species != null) created.species = opts.species
-    if (opts.stage != null) created.stage = opts.stage
-    if (opts.size != null) created.size = opts.size
-    return created
-  }
-
-  if (initial) {
-    // 1) Fachada comercial e residencial validada nos quarteirões ao norte da Marginal Norte (y = 2)
-    const northRowY = NORTH_ROAD_Y - WALK_HALF - 4 // y = 2 (recuo limpo atrás da calçada norte!)
-    for (const [type, x, variant, scale] of [
-      ['casa', 82, 1, 1.0],
-      ['farmacia', 142, 0, 1.0],
-      ['casa', 186, 4, 0.96],
-      ['loja', 272, 0, 1.0],
-      ['predio', 326, 0, 1.0],
-      ['predio', 376, 5, 0.96],
-    ]) {
-      const spec = buildingSpec({ type, variant })
-      placeValidatedBuilding({
-        type,
-        x,
-        y: northRowY,
-        variant,
-        scale,
-        radius: Math.round((spec?.r ?? 17) * scale),
+// Um registro visual não contém o inventário oculto. A cópia impede que
+// uma alteração posterior fora do campo de visão corrija a lembrança.
+function registrar(s, o, emit) {
+  const { estoque, items, ...vista } = o
+  if (aoAlcance(s.body, o) && (estoque || items)) vista.quantidade = (estoque ?? items).length
+  const anterior = s.seen[o.id]
+  if (vivo(anterior) && o.type === 'residuo')
+    emit?.('perda_observada', { objeto: o.id, texto: `O exemplar de ${especies[anterior.especie]} secou.` })
+  if (vivo(o)) {
+    if (anterior?.type === 'broto' && o.type !== 'broto')
+      emit?.('maturacao_observada', { objeto: o.id, texto: `O broto de ${especies[o.especie]} amadureceu.` })
+    if (!s.missao.descobertas.includes(o.especie)) {
+      s.missao.descobertas.push(o.especie)
+      emit?.('descoberta', { objeto: o.id, especie: o.especie, texto: `Encontrei ${especies[o.especie]}!` })
+    }
+    if (o.matriz && !s.missao.descendentes.includes(o.id)) {
+      s.missao.descendentes.push(o.id)
+      emit?.('descendente', {
+        objeto: o.id, matriz: o.matriz, texto: `Vi uma nova geração de ${especies[o.especie]} no canteiro.`,
       })
     }
-
-    // 2) Praça Central Beira-Rio, Pitangueira autêntica, chafariz, bancos e postes sobre as calçadas
-    placeValidatedObject('arvore', 120, 160, ['parque'], { species: 0, stage: 2, pad: 6 })
-    placeValidatedObject('fonte', 142, 194, ['praca'], { pad: 4 })
-    placeValidatedObject('banco', 112, 194, ['parque', 'praca'], { pad: 4 })
-    placeValidatedObject('banco', 188, 166, ['parque'], { pad: 4 })
-    placeValidatedObject('banco', 274, 66, ['parque'], { pad: 4 })
-    placeValidatedObject('placa', 202, 70, ['parque'], { pad: 4 })
-    placeValidatedObject('tronco', 286, 174, ['parque'], { pad: 4 })
-    placeValidatedObject('pedra', 96, 204, ['parque'], { pad: 4, size: 6 })
-    placeValidatedObject('fruto', 134, 168, ['parque'], { species: 0, pad: 3 })
-    placeValidatedObject('fruto', 184, 184, ['parque'], { pad: 3 })
-    placeValidatedObject('erva', 198, 158, ['parque'], { pad: 3 })
-    // Arbustos floridos ornamentais em canteiros do Parque Beira-Rio (hibisco, azaleia, manacá, alamanda, jasmim, hortênsia!)
-    for (const [ax, ay, asp] of [
-      [172, 160, 0],
-      [200, 174, 1],
-      [160, 206, 2],
-      [126, 208, 3],
-      [178, 208, 4],
-      [256, 172, 5],
-      [258, 76, 1],
-    ]) {
-      placeValidatedObject('arbusto', ax, ay, ['parque'], { species: asp, pad: 3 })
-    }
-    for (const [px, py] of [
-      [211, 160],
-      [241, 160],
-      [211, 210],
-      [241, 210],
-      [211, 52],
-      [241, 52],
-    ]) {
-      placeValidatedObject('poste', px, py, ['calcada'], { pad: 6 })
-    }
-    // Canteiro urbano ajardinado no parque leste (validado contra rio e colisões)
-    for (let x = 296; x < 336; x += 14)
-      for (let y = 158; y < 176; y += 12)
-        placeValidatedObject(x % 3 ? 'broto' : 'erva', x, y, ['parque'], { pad: 3 })
   }
-
-  const minTy = initial ? cy - 2 : cy - 1
-  const maxTy = initial ? cy + 2 : cy + 1
-  for (let ty = maxTy; ty >= minTy; ty--)
-    for (let tx = cx - 1; tx <= cx + (initial ? 3 : 1); tx++) {
-      const key = tx + ',' + ty
-      if (s.tiles[key] || Math.max(Math.abs(tx), Math.abs(ty)) > EDGE) continue
-      list.push(key)
-      s.tiles[key] = true
-
-      const x0 = tx * TILE,
-        y0 = ty * TILE
-
-      // 1. Quarteirões urbanos subdivididos por lotes arquitetônicos determinísticos (sem invasão de vias ou água!)
-      const b0 = blockCoords(x0 + 1, y0 + 1)
-      const b1 = blockCoords(x0 + TILE - 1, y0 + TILE - 1)
-      for (let by = b0.by; by <= b1.by; by++) {
-        for (let bx = b0.bx; bx <= b1.bx; bx++) {
-          const lots = planBlockLots(bx, by, s.seed)
-          for (const lot of lots) {
-            if (Math.floor(lot.x / TILE) !== tx || Math.floor(lot.y / TILE) !== ty) continue
-            placeValidatedBuilding(lot)
-          }
-        }
-      }
-
-      // 2. Mobiliário urbano rigorosamente alinhado às calçadas e praças (nunca na pista nem dentro de prédios)
-      for (let gy = 12; gy < TILE; gy += 32) {
-        for (let gx = 12; gx < TILE; gx += 32) {
-          const x = x0 + gx
-          const y = y0 + gy
-          const z = cityZone(x, y, s.seed, MAX_RIVER_LEVEL)
-          if (z === 'calcada') {
-            const r = noise(x, y, s.seed + 613)
-            if (r < 0.14) placeValidatedObject('poste', x, y, ['calcada'], { pad: 14, wild: true })
-            else if (r < 0.22) placeValidatedObject('banco', x, y, ['calcada'], { pad: 12, wild: true })
-          } else if (z === 'praca') {
-            const r = noise(x, y, s.seed + 619)
-            if (r < 0.10) placeValidatedObject('fonte', x, y, ['praca'], { pad: 16, wild: true })
-            else if (r < 0.26) placeValidatedObject('banco', x, y, ['praca'], { pad: 10, wild: true })
-          }
-        }
-      }
-
-      // 3. Vegetação e elementos naturais em parques, praças e jardins internos dos quarteirões
-      for (let n = 0; n < 36; n++) {
-        const x = x0 + Math.floor(noise(tx * 67 + n, ty, s.seed) * TILE)
-        const y = y0 + Math.floor(noise(tx, ty * 67 + n, s.seed + 3) * TILE)
-        const z = cityZone(x, y, s.seed, MAX_RIVER_LEVEL)
-        if (z !== 'parque' && z !== 'quarteirao') continue
-        const inPark = z === 'parque'
-        const r = noise(x, y, s.seed)
-        if (!inPark && r > 0.42) continue
-        const type =
-          r < 0.30
-            ? 'arvore'
-            : r < 0.46
-              ? 'pedra'
-              : r < 0.58
-                ? 'fruto'
-                : r < 0.78
-                  ? 'arbusto'
-                  : r < 0.90
-                    ? 'erva'
-                    : 'broto'
-        const spOpt = type === 'arbusto' ? { species: Math.floor(noise(x + 17, y + 31, s.seed + 91) * 6) } : {}
-        placeValidatedObject(type, x, y, inPark ? ['parque'] : ['quarteirao'], {
-          pad: inPark ? 8 : 6,
-          wild: true,
-          riverMargin: MAX_RIVER_LEVEL + 6,
-          ...spOpt,
-        })
-      }
-    }
-  if (list.length) prepareGround(s, list)
-  const animalStart = s.fauna.length
-  if (list.length) populate(s, list, initial)
-  if (list.length && emit) {
-    const items = s.items.slice(first)
-    if (!initial && items.length) {
-      // Uma peça aproveitável por região nova (nunca substitui edificações ou mobiliário urbano).
-      const placed = new Set()
-      for (const item of items) {
-        if (URBAN_FIXED.has(item.type)) continue
-        const region = tile(item.x, item.y)
-        if (!placed.has(region)) {
-          item.type = 'material'
-          placed.add(region)
-        }
-      }
-      s.frontiers.push({ regions: list, ids: items.map((o) => o.id), weather: s.weather, at: s.t })
-    }
-    emit('expansao', { regioes: list, objetos: items, fauna: s.fauna.slice(animalStart) })
-  }
-  return list
+  return vista
 }
-
-export function look(s, leg = null) {
+export function look(s, leg = null, emit) {
   const p = s.body
+  if (p.desligado || p.end) return
+  if (p.inside) {
+    const o = activeItems(s)[0]
+    if (o) s.seen[o.id] = registrar(s, o, emit)
+    return
+  }
   if (!leg && s.lastLook && dist(p, s.lastLook) < 3 && s.t - s.lastLook.at < 3) return
-  const near = s.items.filter((o) => dist(p, o) <= SIGHT)
-  const w = { tiles: s.tiles, occluders: near.filter(solid) }
-  const air = sky(s)
+  const perto = s.items.filter((o) => dist(p, o) <= SIGHT)
+  const local = { tiles: s.tiles, weather: s.weather, occluders: perto.filter(solid) }
+  const ceu = sky(s)
   for (let y = Math.floor(p.y / 8) - 8; y <= Math.floor(p.y / 8) + 8; y++)
     for (let x = Math.floor(p.x / 8) - 8; x <= Math.floor(p.x / 8) + 8; x++) {
-      const a = x * 8 + 4,
-        b = y * 8 + 4
-      if (visible(w, p, a, b)) {
-        const key = cell(a, b)
-        const soil = coverAt(s, key),
-          water = moisture(s, a, b)
-        const observed = { level: s.level, soil, wet: muddy(soil, water), at: s.t }
-        s.known[key] = observed
-        if (leg)
-          leg.known[key] = { ...observed, heat: Math.round(surfaceHeat(air, a, b, terrain(s, a, b), water)) }
-      }
+      const a = x * 8 + 4, b = y * 8 + 4
+      if (!visible(local, p, a, b)) continue
+      const chave = cell(a, b), solo = terrain(s, a, b), agua = moisture(s, a, b)
+      const observado = { soil: solo, umidade: agua, at: s.t }
+      s.known[chave] = observado
+      if (leg) leg.known[chave] = { ...observado, heat: Math.round(surfaceHeat(ceu, a, b, solo, agua)) }
     }
-  for (const [id, o] of Object.entries(s.seen)) {
-    if (visible(w, p, o.x, o.y)) delete s.seen[id]
+  const atuais = {}
+  for (const o of perto)
+    if (visible(local, p, o.x, o.y)) atuais[o.id] = registrar(s, o, emit)
+  for (const vistos of leg ? [s.seen, leg.seen] : [s.seen]) {
+    for (const [id, o] of Object.entries(vistos))
+      if (!atuais[id] && visible(local, p, o.x, o.y)) delete vistos[id]
+    Object.assign(vistos, atuais)
   }
-  if (leg)
-    for (const [id, o] of Object.entries(leg.seen)) {
-      if (visible(w, p, o.x, o.y)) delete leg.seen[id]
-    }
-  for (const o of near)
-    if (visible(w, p, o.x, o.y)) {
-      s.seen[o.id] = { ...o }
-      if (leg) leg.seen[o.id] = { ...o }
-    }
   s.lastLook = { ...position(p), at: s.t }
 }
 export function nearObjects(s) {
   return activeItems(s)
     .filter((o) => dist(o, s.body) <= SIGHT && visible(s, s.body, o.x, o.y))
     .sort((a, b) => dist(a, s.body) - dist(b, s.body))
-    .slice(0, 14)
+    .slice(0, 18)
 }
-export const landmark = (o) =>
-  ['placa', 'loja', 'farmacia', 'abrigo'].includes(o.type) || (o.type === 'casa' && Boolean(o.crafted))
-
-// Só o último registro sensorial. Uma mudança fora de vista não corrige a lembrança.
-function bearingsFromMemory(s, nearby) {
-  return Object.values(s.seen)
-    .filter((o) => landmark(o) && !nearby.some((item) => item.id === o.id))
-    .sort((a, b) => dist(a, s.body) - dist(b, s.body))
-    .slice(0, 3)
-    .map((o) => ({
-      aspecto: description[o.type],
-      direitaM: round((o.x - s.body.x) / UNIT),
-      baixoM: round((o.y - s.body.y) / UNIT),
-    }))
-}
-function properties(o) {
-  const t = o.traits
+export const landmark = (o) => ['conteiner', 'ruina', 'condensador', 'estufa'].includes(o.type) || gerador(o)
+const relativo = (p, o) => ({
+  direitaM: round((o.x - p.x) / UNIT),
+  baixoM: round((o.y - p.y) / UNIT),
+  distanciaM: round(dist(p, o) / UNIT),
+})
+const sinal = (o) => 'v' + o.id
+function descrever(s, o) {
   return {
-    forma: t?.form,
-    material: o.type === 'pedra' ? rocks[o.composition] : t?.material,
-    massaG: t?.grams,
-    firmeza: t?.strength,
-    construir: builds(o) || undefined,
+    sinal: sinal(o),
+    tipo: o.type,
+    aspecto: appearance(o),
+    material: o.perfil?.material,
+    pesoKg: portable(o) ? itemWeightKg(o) : undefined,
+    carga: o.carga == null ? undefined : round(o.carga),
+    vigor: vivo(o) ? round(o.vigor) : undefined,
+    protecaoRestanteS: o.extraido ? round(protecaoRestante(o, s.t)) : undefined,
   }
 }
-
-export function sense(s) {
-  const p = s.body
-  const air = sky(s)
-  const rhythm = rhythms(s)
-  const inside = s.body.inside
-  const interior = currentInterior(s)
-  const floor = currentFloor(s)
-  const nearby = nearObjects(s)
-  const shop = nearby.find((o) => o.type === 'loja')
-  const objetos = nearby.map((o) => ({
-    sinal: 'v' + o.id,
-    aspecto: appearance(o, description[o.type]),
-    hipotese: s.concepts[appearance(o, description[o.type])] || undefined,
-    direitaM: round((o.x - p.x) / UNIT),
-    baixoM: round((o.y - p.y) / UNIT),
-    distanciaM: round(dist(p, o) / UNIT),
-    alcance: dist(p, o) <= radius(o) + 17,
+function lerObjeto(s, ceu, o, estufas) {
+  const p = s.body, alcance = aoAlcance(p, o)
+  const proximo = alcance && o.type === 'conteiner'
+  const agua = vivo(o) ? moisture(s, o.x, o.y) : null
+  return {
+    ...descrever(s, o),
+    ...relativo(p, o),
+    alcance,
+    hipotese: s.concepts[appearance(o)],
     portatil: portable(o),
-    cabeNaMala: fitsInBag(o),
-    pesoKg: portable(o) || o.type === 'mala' ? round(itemWeightKg(o)) : undefined,
-    mala: o.type === 'mala' || undefined,
-    balcao: o.type === 'loja' || o.type === 'farmacia' || undefined,
-    entravel: (!inside && enterableBuilding(o)) || enterableFurniture(o) || undefined,
-    desmontavel: canDisassemble(o) || undefined,
-    ...properties(o),
-    detalhe:
-      o.type === 'mala'
-        ? `Sua mala no chão (${(o.weightKg ?? 0).toFixed(1).replace('.', ',')} kg · ${(o.items || []).length} itens)`
-        : o.type === 'farmacia'
-        ? 'Dose única de remédio por 1 moeda para mal-estar após umidade'
-        : o.type === 'loja'
-          ? 'Encomenda do dia · ' +
-            fruit[order(o, s.clock)].name +
-            ' por 5 moedas. Outros frutos frescos por 2 ou peças soltas por 3.'
-          : o.type === 'placa'
-            ? 'Seta para o leste. Balcão de trocas adiante. Uma marca indica a ponte ao sul.'
-            : o.type === 'escada_interior'
-              ? [o.up ? 'sobe ao andar superior' : null, o.down ? 'desce ao andar inferior' : null]
-                  .filter(Boolean)
-                  .join(' · ')
-              : o.type === 'porta_saida'
-                ? 'Saída para o exterior'
-                : o.type === 'refeicao'
-                  ? o.rot
-                    ? 'Refeição estragada'
-                    : (o.mealName ?? 'Refeição preparada') + ' · nutre ' + (o.food ?? 50) + ' pts'
-                  : o.type === 'fruto'
-                    ? (o.rot ? 'Manchas escuras, cheiro azedo' : 'Cheiro ' + fruit[o.species].scent) +
-                      (o.gifted ? ' · presente da pessoa' : '')
-                    : o.gifted
-                      ? 'Presente da pessoa'
-                      : undefined,
-  }))
-  const fauna = inside ? [] : perceivedAnimals(s)
-  const focus = sightLine(s)?.signal
-  const groundHere = floor ? 'piso_' + floor.material : terrain(s, p.x, p.y)
-  const grass = !inside && groundHere === 'grama' ? grassAt(p.x, p.y, s.seed, s.t) : null
-  const hollow = inside ? [] : hollowGround(s)
-  const samples = []
+    podeGuardar: portable(o) && canCarryMore(p.items, o, p.bagWorn).ok,
+    desmontavel: !p.inside && (o.type !== 'conteiner' || alcance) && desmontavel(o),
+    deposito: proximo ? o.estoque.map((it) => descrever(s, it)) : undefined,
+    capacidade: proximo ? `${LIMITE_DEPOSITO} itens, até ${PESO_DEPOSITO} kg` : undefined,
+    geracaoPorSegundo: gerador(o) ? round(potencia(ceu, o)) : undefined,
+    ampolas: o.type === 'condensador' ? Math.floor(o.agua) : undefined,
+    umidade: vivo(o) ? round(agua * 100) : undefined,
+    fase: vivo(o) ? faseVegetal(o, agua) : undefined,
+    podeExtrair: vivo(o) ? !avaliarExtracao(s, o).erro : undefined,
+    sobEstufa: vivo(o) ? protegida(estufas, o) : undefined,
+    cultivado: o.cultivado,
+    presente: o.gifted,
+  }
+}
+export function sense(s) {
+  const p = s.body, ceu = sky(s), carga = bagLoad(p.items, p.bagWorn)
+  const perto = nearObjects(s), locais = locaisDeTrabalho(s)
+  const estufas = perto.filter((o) => o.type === 'estufa')
+  const objetos = perto.map((o) => lerObjeto(s, ceu, o, estufas))
+  const campo = []
   for (const dy of [-1, 0, 1])
     for (const dx of [-1, 0, 1]) {
-      const x = p.x + UNIT * dx,
-        y = p.y + UNIT * dy
-      if (!visible(s, p, x, y)) {
-        samples.push(null)
-        continue
+      const x = p.x + UNIT * dx, y = p.y + UNIT * dy
+      if (!visible(s, p, x, y)) campo.push(null)
+      else if (p.inside) campo.push(['aço', 21])
+      else {
+        const tipo = terrain(s, x, y)
+        campo.push([tipo, Math.round(surfaceHeat(ceu, x, y, tipo, moisture(s, x, y)))])
       }
-      const kind = terrain(s, x, y)
-      samples.push([kind, Math.round(surfaceHeat(air, x, y, kind, moisture(s, x, y)))])
     }
-  const flooded = canalFlow(s)
-  const noiseWater =
-    Array.from({ length: 11 }, (_, i) => ground(p.x, p.y + (i - 5) * 12, s.seed, s.level)).includes('rio') ||
-    irrigated(s, p, flooded)
-  const activeCare = s.care && s.t <= s.care.until ? s.care : null
-  const careTouch =
-    activeCare?.kind === 'carinho'
-      ? 'Carinho suave da pessoa'
-      : activeCare?.kind === 'cocegas'
-        ? 'Cócegas divertidas da pessoa'
-        : activeCare?.kind === 'alimentar'
-          ? 'Alimento oferecido pela pessoa'
-          : null
-  const craftable = craftableRecipes(p.items, Boolean(inside))
-  const meals = availableMeals(p.items)
-  const bagSlice = p.items.length <= 24 ? p.items : p.items.slice(0, 24)
+  const atencao = foco(s)?.signal
+  const marcos = Object.values(s.seen)
+    .filter((o) => (landmark(o) || vivo(o)) && !perto.some((item) => item.id === o.id))
+    .sort((a, b) => dist(a, p) - dist(b, p)).slice(0, 4)
+  const canteiros = Object.entries(s.known)
+    .filter(([, registro]) => registro.soil === 'canteiro')
+    .map(([chave, registro]) => ({
+      ...relativo(p, centro(chave)), umidade: round(registro.umidade * 100), observadoHaS: round(s.t - registro.at),
+    }))
+    .sort((a, b) => a.distanciaM - b.distanciaM).slice(0, 4)
   return {
-    dia: 1 + Math.floor(s.clock / 86400),
-    hora: stamp(s.clock),
-    estado: s.wake,
-    clima: s.weather,
-    luz: inside ? 'interior' : exposure(air, p),
-    ambiente:
-      inside || p.inFurniture
-        ? {
-            local: inside ? 'interior' : 'exterior',
-            edificio: interior?.name,
-            andar: inside ? inside.floor + 1 : 0,
-            totalAndares: interior?.totalFloors ?? 0,
-            escadaSobe: Boolean(floor?.stairs?.up),
-            escadaDesce: Boolean(floor?.stairs?.down),
-            dentroDeMovel: p.inFurniture?.name,
-          }
-        : undefined,
-    passagensM: openings(s),
-    marcosLembrados: bearingsFromMemory(s, nearby),
-    terraParaPlantar: !inside && p.items.some(viableSeed) ? plantingSites(s) : undefined,
+    dia: 1 + Math.floor(s.clock / 86400), hora: stamp(s.clock), estado: s.wake,
+    clima: s.weather, luz: exposure(ceu, p), ventoKmH: ceu.vento, oxigenioPercentual: s.oxigenio,
+    ambiente: p.inside ? 'contêiner vedado' : 'superfície',
+    missao: {
+      especiesEncontradas: s.missao.descobertas.map((tipo) => especies[tipo]),
+      plantios: s.missao.plantios, descendentesObservados: s.missao.descendentes.length,
+    },
+    orbita: { mensagem: s.radio.mensagem, aguardandoResposta: s.radio.pendente, ultimoRelato: s.radio.ultimoRelato },
+    passagensM: openings(s), marcosLembrados: marcos.map((o) => ({ aspecto: appearance(o), ...relativo(p, o) })),
+    soloAoAlcance: locais, canteirosLembrados: canteiros,
     visao: {
       camada: s.vision,
-      foco: focus && (objetos.some((o) => o.sinal === focus) || fauna.some((a) => a.sinal === focus))
-        ? focus
-        : undefined,
+      foco: objetos.some((o) => o.sinal === atencao) ? atencao : undefined,
       legenda: {
-        terreno:
-          'Grama verde, terra marrom, barro escuro, água azul, canal de água azul-claro e caminhos ocre.',
-        objetos: 'Amarelo ao alcance, verde-água distante, rosa móvel e centro escuro sólido.',
-        termica:
-          'Do frio ao quente em °C. Azul abaixo de 20, celeste até 24, verde até 28, amarelo até 32, laranja até 36 e vermelho acima.',
+        terreno: 'Areia ocre, crosta bege, cascalho cinza, detritos ferrugem, escavação marrom, canteiro verde-escuro.',
+        objetos: 'Amarelo ao alcance, turquesa distante, centro escuro sólido e verde vivo para formas vegetais.',
+        termica: 'Azul abaixo de 20 °C, celeste até 24, verde até 28, amarelo até 32, laranja até 36 e vermelho acima.',
       }[s.vision],
-      grade: '3×3 de NO a SE, passo de 1 m, [piso, °C], centro sob o corpo. Nulo fora de vista.',
-      vizinhanca: samples,
+      grade: '3×3 de NO a SE, passo de 1 m, [piso, °C], centro sob o robô. Nulo fora de vista.',
+      vizinhanca: campo,
     },
-    tato: [
+    tato: p.desligado || p.end ? ['Sensores desligados'] : [
       s.lastTouch,
-      groundHere,
-      ...(p.inFurniture ? ['Acomodado dentro de ' + p.inFurniture.name.toLowerCase()] : []),
-      ...(careTouch ? [careTouch] : []),
-      ...(!inside && !p.held && !p.height && !['rio', 'ponte'].includes(groundHere)
-        ? ['Solo ' + soilName(s, p.x, p.y) + ' · umidade ' + Math.round(moisture(s, p.x, p.y) * 100) + '%']
-        : []),
-      ...(grass ? [grasses[grass.species] + ' ' + ['nova', 'crescida', 'madura'][grass.stage]] : []),
-      ...(hollow.length ? ['Solo com som oco · ' + hollow.join(', ')] : []),
-      p.held ? 'pressão e suspensão' : 'contato com o chão',
+      p.inside ? 'Piso metálico' : p.z > 0 ? `Sobre detritos a ${round(p.z / UNIT)} m` : terrain(s, p.x, p.y),
+      ...(p.held || p.inside ? [] : ['Umidade do solo: ' + Math.round(moisture(s, p.x, p.y) * 100) + '%']),
+      ...(locais.oco.length ? ['Eco de cavidade: ' + locais.oco.join(', ')] : []),
     ],
-    som: inside
-      ? 'ambiente interno abrigado'
-      : noiseWater
-        ? 'ruído de água corrente'
-        : s.weather === 'Chuva'
-          ? 'gotas batendo no chão'
-          : 'folhas ao vento',
-    odor: scent(s),
+    som: p.desligado || p.end ? 'sem sinal' : p.inside ? 'vento abafado pela vedação' : ceu.chuva ? 'gotas no metal' :
+      ceu.areia ? 'abrasão de areia no chassi' : 'vento entre as estruturas',
     corpo: {
-      energia: round(p.energy),
-      respiracoesPorMin: rhythm.breaths,
-      batimentosPorMin: rhythm.pulse,
-      temperaturaC: round(p.temperature),
-      reserva: round(p.reserve),
-      integridade: round(p.health),
-      alegria: round(s.joy ?? 0.28),
-      afetoRecente: activeCare ? activeCare.kind : undefined,
-      umidade: round(p.wet),
-      desconforto: p.ill,
-      usandoMala: p.bagWorn !== false,
-      malaDeixada: p.droppedBag || undefined,
-      pesoCarregadoKg: bagLoad(p.items, p.bagWorn !== false).weightKg,
-      pesoLimiteKg: p.bagWorn !== false ? BAG_MAX_KG : 2.5,
-      volumeCarregadoL: bagLoad(p.items, p.bagWorn !== false).volumeL,
-      volumeLimiteL: p.bagWorn !== false ? BAG_MAX_VOLUME : 6,
-      esforcoLocomocao: bagLoad(p.items, p.bagWorn !== false).energyMult,
-      bolsaCapacidade: BAG_LIMIT,
-      bolsaTotal: p.items.length,
-      bolsaResumo: p.items.length ? bagSummary(p.items) : undefined,
-      bolsa: bagSlice.map((o) => ({
-        sinal: 'v' + o.id,
-        aspecto: appearance(o, description[o.type]),
-        pesoKg: round(itemWeightKg(o)),
-        semente: viableSeed(o) || undefined,
-        venda: price(o, shop, s.clock) || undefined,
-        ...properties(o),
-        detalhe: o.rot
-          ? 'Cheiro azedo'
-          : o.type === 'refeicao'
-            ? (o.mealName ?? 'Refeição preparada') + ' · nutre ' + (o.food ?? 50) + ' pts'
-            : o.type === 'remedio'
-              ? 'Bula do frasco. Dose única em caso de indisposição.'
-              : undefined,
-      })),
-      receitasDisponiveis: craftable.length ? craftable.map((k) => k + ': ' + RECIPES[k].name) : undefined,
-      receitasAprendidas: s.recipes?.length ? s.recipes : undefined,
-      refeicoesDisponiveis: meals.length ? meals.map((m) => m.id + ': ' + m.name) : undefined,
-      moedas: p.coins,
-      ultimoImpulso: s.lastAction,
-      sinais: [
-        round(s.learned.affect),
-        round(s.learned.alarm),
-        round(objetos.some((o) => o.detalhe?.startsWith('Cheiro doce')) ? s.learned.sweet : 0),
-      ],
-      fluidez: round(p.skill),
-      ecoMotor: s.feedback,
+      bateria: round(p.bateria), integridade: round(p.integridade), oxidacao: round(p.oxidacao),
+      temperaturaC: round(p.temperatura), umidade: round(p.umidade), ...telemetria(s),
+      alegria: round(s.joy), afetoRecente: s.care?.kind,
+      usandoMala: p.bagWorn, malaDeixada: p.droppedBag && relativo(p, p.droppedBag),
+      pesoCarregadoKg: carga.weightKg, pesoLimiteKg: carga.maxKg,
+      volumeCarregadoL: carga.volumeL, volumeLimiteL: carga.maxVol, esforcoLocomocao: carga.energyMult,
+      capacidadeItens: p.bagWorn ? BAG_LIMIT : HAND_MAX_ITEMS,
+      totalItens: p.items.length,
+      resumoCarga: resumoCarga(p.items),
+      carga: p.items.map((o) => descrever(s, o)),
+      receitasDisponiveis: disponiveis(p.items, p.inside).map((k) => label[k] + ': ' + receitas[k].uso),
+      receitasAprendidas: s.recipes, ultimoImpulso: s.lastAction,
+      sinais: [round(s.learned.affect), round(s.learned.alarm)], fluidez: round(p.skill), ecoMotor: s.feedback,
     },
-    objetos,
-    fauna,
-    voz: s.messages.map((m) => m.text),
-    intencao: s.goal,
-    lembrancas: s.memory.slice(-6),
-    referencias: s.anchors,
-    evocacao: s.spontaneous,
+    objetos, voz: s.messages.map((m) => m.text), intencao: s.goal, lembrancas: s.memory.slice(-6),
+    referencias: s.anchors, evocacao: s.spontaneous,
   }
 }
 
-export function ecology(s, emit) {
-  if (updateGround(s)) look(s)
+export function ecology(s, emit = () => {}) {
+  const ceu = sky(s)
+  const dt = s.t - s.waterAt
+  if (updateGround(s, ceu)) {
+    gerarRecursos(s, ceu, dt)
+    atualizarCultivo(s, ceu, s.t - s.cultivoEm, emit)
+    s.cultivoEm = s.t
+    s.lastLook = null
+  }
   if (s.t >= s.climateAt) {
     const n = noise(Math.floor(s.t), 56, s.seed)
-    s.weather = n < 0.33 ? 'Chuva' : n < 0.62 ? 'Nublado' : 'Céu aberto'
-    s.level = clamp(s.level + (n < 0.33 ? 3 : -1), 6, 20)
+    s.weather = n < 0.065 ? 'Tempestade de água' : n < 0.23 ? 'Tempestade de areia' :
+      n < 0.42 ? 'Vento forte' : n < 0.63 ? 'Poeira em suspensão' : 'Céu aberto'
+    s.climateAt = s.t + Math.floor((n < 0.23 ? 60 : 140) + noise(13, s.t, s.seed) * (n < 0.23 ? 90 : 320))
     s.lastLook = null
-    look(s)
-    s.climateAt = s.t + 120 + Math.floor(noise(13, s.t, s.seed) * 420)
-    emit('clima', { tempo: s.weather, largura: s.level })
+    emit('clima', { tempo: s.weather, ventoKmH: sky(s).vento })
   }
-  if (s.t < s.organicAt) return
-  s.organicAt = s.t + 60
-  const flooded = canalFlow(s)
-  const remove = new Set(),
-    changes = []
-  for (const o of [...s.items]) {
-    const r = noise(o.id, Math.floor(s.t), s.seed),
-      age = s.t - o.born
-    const watered = irrigated(s, o, flooded)
-    if (o.type === 'broto' && (watered ? age > 120 && r < 0.28 : age > 300 && r < 0.11)) {
-      o.type = 'arvore'
-      o.born = s.t
-      o.initialAge = 0
-      diversify(s, o)
-      changes.push(o)
-    } else if (o.type === 'arvore' && o.stage !== treeStage(o, s.t)) {
-      o.stage = treeStage(o, s.t)
-      changes.push(o)
-    } else if (o.type === 'arvore' && r < bounty(o, s.t) * (watered ? 1.45 : 1) && s.items.length < 2500) {
-      const x = o.x + 10,
-        y = o.y + 6
-      if (
-        s.tiles[tile(x, y)] &&
-        validateObjectPlacement(
-          { type: 'fruto', x, y },
-          s.seed,
-          ['parque', 'praca', 'quarteirao'],
-          s.items,
-          { pad: 3, riverMargin: MAX_RIVER_LEVEL + 3 },
-        )
-      ) {
-        const drop = object(s, 'fruto', x, y)
-        drop.species = o.species
-        changes.push(drop)
-      }
-    } else if (o.type === 'fruto' && !o.rot && age > fruit[o.species].life && r < 0.06) {
-      o.rot = true
-      changes.push(o)
-    } else if (
-      (o.rot && r > 0.85) ||
-      (['arvore', 'erva'].includes(o.type) && plantAge(o, s.t) > 7200 && r < 0.005)
-    )
-      remove.add(o.id)
-  }
-  s.items = s.items.filter((o) => !remove.has(o.id))
-  for (const o of s.body.items) {
-    if (
-      o.type === 'fruto' &&
-      !o.rot &&
-      s.t - o.born > fruit[o.species].life &&
-      noise(o.id, Math.floor(s.t), s.seed) < 0.06
-    ) {
-      o.rot = true
-      changes.push({ ...o, bolsa: true })
-    } else if (
-      o.type === 'refeicao' &&
-      !o.rot &&
-      s.t - o.born > (o.life ?? 2400) &&
-      noise(o.id, Math.floor(s.t), s.seed) < 0.05
-    ) {
-      o.rot = true
-      changes.push({ ...o, bolsa: true })
-    }
-  }
-  if (changes.length || remove.size) emit('ciclo_organico', { alterados: changes, removidos: [...remove] })
-  s.lastLook = null
-  look(s)
-  if (s.body.wet > 68 && noise(4, Math.floor(s.t), s.seed) < 0.012) s.body.ill = true
+  if (!s.lastLook && !s.body.desligado) look(s, null, emit)
 }

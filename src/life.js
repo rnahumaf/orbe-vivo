@@ -1,11 +1,14 @@
-import { create, object, nearObjects, look, expand, restoreEnvironment } from './world.js'
+import { create, object, nearObjects, look, expand, restoreEnvironment, sense } from './world.js'
 import { exposure, sky } from '../public/environment.js'
 import { generationRequest, applyProfiles } from './expansion.js'
 import { act, advance, interrupt, note, remember, resumeContact, trace } from './body.js'
-import { rhythms, sightLine } from './organism.js'
-import { BAG_LIMIT, tile, blocked, clamp, position, round, stamp } from '../public/land.js'
-import { currentInterior } from './interior.js'
-import { fruit } from '../public/nature.js'
+import { foco, telemetria } from './robo.js'
+import {
+  aoAlcance, tile, blocked, clamp, label, ofertas, position, relevo, round, stamp, visible,
+} from '../public/land.js'
+import { caracterizar } from '../public/nature.js'
+import { cabeNoSolo } from './ruinas.js'
+import { confirmarRelato } from './radio.js'
 import { bearings, direction } from './navigation.js'
 import {
   JEV,
@@ -19,35 +22,45 @@ import {
   message,
 } from './mind.js'
 
-const EMPTY = 'Aguardando a primeira vida'
+const EMPTY = 'Prévia sem custo'
 const MAX_MONTH = 10000
-export const objects = ['fruto', 'arvore', 'pedra', 'erva', 'tronco', 'broto']
-const words = ['falar', 'planejar', 'refletir']
+const atividades = {
+  deslocamento: 'Em movimento',
+  brincadeira: 'Brincando',
+  escavação: 'Escavando',
+  desmontagem: 'Desmontando',
+  observação: 'Observando',
+  espera: 'Em espera',
+}
+export { ofertas as objects }
+const linguagem = { falar: 'Falando', planejar: 'Planejando', refletir: 'Refletindo', transmitir: 'Transmitindo' }
 const captions = {
   explorar: 'Explorar',
   plantar: 'Plantar',
-  andar: 'Caminhar',
-  caminho: 'Abrir caminho',
+  andar: 'Deslocar-se',
   cavar: 'Cavar',
-  canal: 'Escavar canal',
-  construir: 'Construir',
+  vasculhar: 'Vasculhar morro',
+  construir: 'Montar',
   desmontar: 'Desmontar',
-  cozinhar: 'Cozinhar',
-  entrar: 'Entrar',
-  sair: 'Sair',
-  escada: 'Usar escada',
+  extrair: 'Retirar broto',
+  regar: 'Regar',
+  preparar: 'Preparar canteiro',
+  coletar: 'Coletar água',
+  entrar: 'Entrar no contêiner',
+  sair: 'Sair do contêiner',
+  depositar: 'Depositar',
+  retirar: 'Retirar do depósito',
   brincar: 'Brincar',
   aproximar: 'Aproximar-se',
-  pular: 'Saltar',
-  comer: 'Comer',
+  recarregar: 'Recarregar',
   guardar: 'Guardar',
   mover: 'Mover',
   soltar: 'Soltar',
   deixar_mala: 'Deixar mala',
   pegar_mala: 'Pegar mala',
-  tratar: 'Tratar',
-  trocar: 'Fazer uma troca',
-  descansar: 'Descansar',
+  reparar: 'Reparar',
+  esperar: 'Aguardar',
+  transmitir: 'Transmitir à órbita',
   consultar: 'Consultar',
   falar: 'Falar',
   refletir: 'Refletir',
@@ -58,7 +71,7 @@ function describe(d) {
     d.ato === 'explorar'
       ? { curta: '4 m', media: '8 m', longa: '12 m' }[d.trecho]
       : { curta: '1 m', media: '3 m', longa: '6 m' }[d.metros]
-  const pause = { breve: '30 s', media: '5 min', longa: '15 min', cheia: 'até recuperar energia' }[d.pausa]
+  const pause = { breve: '15 s', media: '1 min', longa: '3 min' }[d.pausa]
   const curve = {
     reta: 'em linha reta',
     volta: 'em círculo',
@@ -76,10 +89,8 @@ function describe(d) {
     NO: 'noroeste',
   }[d.rumo ?? d.direcao]
   return [
-    captions[d.ato],
-    d.obra,
-    d.receita,
-    d.lance,
+    captions[d.ato] ?? d.ato,
+    label[d.obra],
     d.gesto?.replace('_', ' '),
     distance,
     pause,
@@ -108,13 +119,16 @@ export class Life {
     this.worldFlight = null
     this.nextGeneration = 0
     this.lastSaved = 0
-    this.queue = []
     if (this.s) {
       const s = this.s
-      restoreEnvironment(s)
+      if (s.versaoMundo == null) this.emit('transicao_mundo', { estadoAnterior: s })
+      const migrada = restoreEnvironment(s)
       s.pause = true
       s.body.held = false
-      s.reason = 'Vida recuperada. Retome quando quiser.'
+      s.reason = migrada
+        ? 'Histórico preservado. A missão recomeça na superfície com um novo robô.'
+        : 'Missão recuperada. Retome quando quiser.'
+      if (migrada) this.emit('orbita', { texto: s.radio.mensagem })
       this.emit('retomada', { instante: s.t })
       this.flush()
     }
@@ -161,20 +175,21 @@ export class Life {
     this.nextGeneration = 0
   }
   start() {
-    if (this.s) throw new Error('Já existe uma vida em andamento.')
+    if (this.s) throw new Error('Já existe uma missão em andamento.')
     if (!this.verified) throw new Error('Conecte a chave do OpenRouter.')
     const s = create()
     this.nextGeneration = 0
     this.archive.start(s)
     this.s = s
     this.emit('regioes_iniciais', {
-      fauna: s.fauna,
+      oxigenioPercentual: s.oxigenio,
       regioes: Object.keys(s.tiles),
       objetos: s.items,
       escala: '16 pixels por metro',
     })
     trace(s, this.emit, true)
-    this.emit('vida', { texto: 'Primeiro despertar' })
+    this.emit('vida', { texto: s.wake })
+    this.emit('orbita', { texto: s.radio.mensagem })
     s.pause = false
     this.flush()
     return s.id
@@ -188,7 +203,9 @@ export class Life {
     s.pause = true
     s.body.end = true
     s.body.held = false
-    this.emit('fim', { motivo: reason, corpo: s.body, posicao: position(s.body) })
+    this.emit('fim', {
+      motivo: reason, corpo: s.body, posicao: position(s.body), missao: s.missao, relatos: s.radio.relatorios,
+    })
     try {
       this.flush(reason)
     } finally {
@@ -199,7 +216,7 @@ export class Life {
     }
   }
   require(id) {
-    if (!this.s || this.s.id !== id) throw new Error('Esta vida já terminou. Atualize a tela.')
+    if (!this.s || this.s.id !== id) throw new Error('Esta missão já terminou. Atualize a tela.')
     return this.s
   }
   action(id, op, args = {}) {
@@ -219,31 +236,32 @@ export class Life {
       if (s.messages.length >= 8) throw new Error('Aguarde a próxima leitura das mensagens.')
       s.messages.push({ text, at: s.t })
       this.emit('voz', { texto: text })
-      if (!s.body.sleepUntil && !this.flight && !s.pending) interrupt(s, this.emit, 'Voz percebida')
+      if (!s.body.desligado && !this.flight && !s.pending) interrupt(s, this.emit, 'Voz percebida')
     } else if (op === 'reset') {
-      if (!this.verified) throw new Error('Conecte o OpenRouter para iniciar outra vida.')
+      if (!this.verified) throw new Error('Conecte o OpenRouter para iniciar outra missão.')
       this.end('reinício solicitado')
       return this.start()
     } else if (op === 'hold' || op === 'drop' || op === 'place') {
       if (this.flight) throw new Error('Aguarde a decisão atual.')
+      if (op !== 'place' && s.body.inside) throw new Error('O robô está abrigado em um contêiner.')
       const x = Math.round(args.x),
         y = Math.round(args.y)
       if (op !== 'hold' && (!Number.isFinite(x) || !Number.isFinite(y) || !s.tiles[tile(x, y)]))
         throw new Error('Escolha uma área já gerada.')
       if (op === 'place') {
         if (
-          !objects.includes(args.item) ||
-          blocked(s, { x, y }) ||
+          !ofertas.includes(args.item) ||
+          !cabeNoSolo(s, caracterizar(s, { type: args.item, x, y })) ||
           Math.hypot(x - s.body.x, y - s.body.y) < 13
         )
           throw new Error('Escolha um espaço livre.')
-        const o = object(s, args.item, x, y)
-        if (args.item === 'fruto' && Math.hypot(x - s.body.x, y - s.body.y) <= 48) o.gifted = true
+        const o = object(s, args.item, x, y, true)
+        o.gifted = true
         this.emit('objeto_criado', o)
         if (nearObjects(s).some((f) => f.id === o.id)) {
-          note(s, this.emit, o.gifted ? 'A pessoa ofereceu um fruto à vista' : 'Uma forma surgiu à vista')
-          if (!s.body.sleepUntil) {
-            interrupt(s, this.emit, o.gifted ? 'Alimento oferecido pela pessoa' : 'Mudança visual próxima')
+          note(s, this.emit, 'A pessoa enviou um objeto à superfície.')
+          if (!s.body.desligado) {
+            interrupt(s, this.emit, 'Mudança visual próxima')
             s.attention = { object: o.id, until: s.t + 2.6 }
           }
         }
@@ -256,13 +274,12 @@ export class Life {
         }
       } else {
         if (!args.cancel && blocked(s, { x, y }))
-          throw new Error('Escolha solo livre para soltar o bichinho.')
+          throw new Error('Escolha solo livre para soltar o robô.')
         const from = position(s.body)
         if (!s.body.held) interrupt(s, this.emit, 'Pressão e suspensão')
         if (!args.cancel) {
           s.body.inside = null
-          s.body.inFurniture = null
-          s.body.z = 0
+          s.body.z = relevo(s.items, { x, y })
           Object.assign(s.body, { x, y })
         }
         s.attention = null
@@ -278,20 +295,34 @@ export class Life {
         note(s, this.emit, s.lastTouch)
       }
       s.lastLook = null
-      look(s)
+      look(s, null, this.emit)
     } else if (op === 'care') {
       const kind = args.kind
-      if (!['carinho', 'cocegas', 'alimentar'].includes(kind)) throw new Error('Interação inválida.')
-      if (kind === 'alimentar') {
+      if (!['carinho', 'cocegas', 'pilha'].includes(kind)) throw new Error('Interação inválida.')
+      if (kind === 'pilha') {
         if (this.flight) throw new Error('Aguarde a decisão atual.')
+        if (s.body.desligado || s.body.bateria <= 0) {
+          s.body.bateria = 35
+          s.body.desligado = false
+          s.wake = 'Reinício com a pilha enviada pela pessoa'
+          this.emit('recarga', { ganho: 35, origem: 'pessoa', texto: s.wake })
+          note(s, this.emit, s.wake)
+          s.lastLook = null
+          look(s, null, this.emit)
+          this.flush()
+          return
+        }
+        if (s.body.inside) throw new Error('Aguarde a abertura do contêiner.')
         let spot = null
-        for (const reach of [14, 17, 20]) {
+        for (const reach of [14, 17, 19]) {
           for (const key of bearings) {
             const v = direction(key)
             const cand = { x: Math.round(s.body.x + v.x * reach), y: Math.round(s.body.y + v.y * reach) }
             if (
               s.tiles[tile(cand.x, cand.y)] &&
-              !blocked(s, cand) &&
+              cabeNoSolo(s, { type: 'pilha', ...cand }) &&
+              aoAlcance(s.body, { type: 'pilha', ...cand }) &&
+              visible(s, s.body, cand.x, cand.y) &&
               Math.hypot(cand.x - s.body.x, cand.y - s.body.y) >= 13
             ) {
               spot = cand
@@ -300,46 +331,44 @@ export class Life {
           }
           if (spot) break
         }
-        if (!spot) throw new Error('Sem espaço livre próximo para oferecer alimento.')
-        const o = object(s, 'fruto', spot.x, spot.y)
+        if (!spot) throw new Error('Sem espaço livre próximo para oferecer a pilha.')
+        const o = object(s, 'pilha', spot.x, spot.y)
         o.gifted = true
         s.joy = clamp((s.joy ?? 0.28) + 0.14, 0, 1)
         s.learned.affect = clamp(s.learned.affect + 0.22, -1, 1)
-        s.care = { kind: 'alimentar', at: s.t, until: s.t + 4 }
+        s.care = { kind, at: s.t, until: s.t + 4 }
         s.attention = { object: o.id, until: s.t + 4 }
         this.emit('objeto_criado', o)
-        this.emit('alimento', {
-          texto: 'Você ofereceu ' + fruit[o.species].name.toLowerCase() + ' ao Orbe',
+        this.emit('pilha', {
+          texto: 'Você enviou uma pilha ao Orbe.',
           objeto: o.id,
           alegria: round(s.joy),
         })
-        note(s, this.emit, 'A pessoa ofereceu um fruto fresco ao alcance')
-        remember(s, 'A pessoa ofereceu um fruto fresco para mim')
-        if (!s.body.sleepUntil && !s.pending) interrupt(s, this.emit, 'Alimento oferecido pela pessoa')
+        note(s, this.emit, 'A pessoa ofereceu uma pilha ao alcance.')
+        remember(s, 'Recebi uma pilha da pessoa.')
+        if (!s.pending) interrupt(s, this.emit, 'Pilha oferecida pela pessoa')
         s.lastLook = null
-        look(s)
+        look(s, null, this.emit)
       } else if (kind === 'carinho') {
         s.learned.affect = clamp(s.learned.affect + 0.45, -1, 1)
         s.learned.alarm = clamp(s.learned.alarm - 0.4, 0, 1)
         s.joy = clamp((s.joy ?? 0.28) + 0.28, 0, 1)
-        s.body.effort = clamp((s.body.effort ?? 0) - 0.15, 0, 1)
         s.care = { kind: 'carinho', at: s.t, until: s.t + 5 }
         s.lastTouch = 'Carinho suave e acolhedor na superfície'
         this.emit('carinho', { texto: 'Você fez carinho suave no Orbe', alegria: round(s.joy) })
         note(s, this.emit, 'Carinho recebido da pessoa')
         remember(s, 'Recebi carinho da pessoa e me senti muito bem')
-        if (!s.body.sleepUntil && !this.flight && !s.pending) interrupt(s, this.emit, 'Carinho recebido')
+        if (!s.body.desligado && !this.flight && !s.pending) interrupt(s, this.emit, 'Carinho recebido')
       } else {
         s.learned.affect = clamp(s.learned.affect + 0.4, -1, 1)
         s.learned.alarm = clamp(s.learned.alarm - 0.25, 0, 1)
         s.joy = clamp((s.joy ?? 0.28) + 0.32, 0, 1)
-        s.body.effort = clamp((s.body.effort ?? 0) + 0.22, 0, 1)
         s.care = { kind: 'cocegas', at: s.t, until: s.t + 4.5 }
         s.lastTouch = 'Cócegas rápidas e divertidas nas laterais'
         this.emit('cocegas', { texto: 'Você fez cócegas divertidas no Orbe', alegria: round(s.joy) })
         note(s, this.emit, 'Cócegas recebidas da pessoa')
         remember(s, 'A pessoa fez cócegas em mim e foi muito divertido')
-        if (!s.body.sleepUntil && !this.flight && !s.pending) interrupt(s, this.emit, 'Cócegas recebidas')
+        if (!s.body.desligado && !this.flight && !s.pending) interrupt(s, this.emit, 'Cócegas recebidas')
       }
     } else throw new Error('Comando inválido.')
     this.flush()
@@ -357,6 +386,7 @@ export class Life {
     if (s.end && this.worldFlight) return
     if (
       !s.end &&
+      !s.body.desligado &&
       !s.pause &&
       this.verified &&
       !this.worldFlight &&
@@ -376,14 +406,14 @@ export class Life {
     }
     if (s.end) return this.end(s.end)
     if (s.pause) return
-    if (!s.body.sleepUntil && s.body.energy > 0 && !s.body.held && (s.wake || s.pending)) {
+    if (!s.body.desligado && s.body.bateria > 0 && !s.body.held && (s.wake || s.pending)) {
       if (!this.verified) return this.halt('Conecte sua chave do OpenRouter.')
       this.think()
       return
     }
     advance(s, dt, this.emit)
     if (s.end && !this.worldFlight) this.end(s.end)
-    else if (s.t - this.lastSaved >= 2 || (s.wake && !s.body.sleepUntil && !s.body.held)) this.flush()
+    else if (s.t - this.lastSaved >= 2 || (s.wake && !s.body.desligado && !s.body.held)) this.flush()
   }
   generate() {
     const s = this.s
@@ -445,7 +475,7 @@ export class Life {
     const usage = groups.filter((row) => row.model === JEV)
     const calls = usage.reduce((n, row) => n + row.calls, 0)
     const mean = usage.reduce((n, row) => n + row.cost, 0) / Math.max(1, calls)
-    // O calendário sozinho subestima um run iniciado no fim do mês.
+    // O calendário sozinho subestima uma missão iniciada no fim do mês.
     // Use também o ritmo por segundo de vida, sem mexer nos sinais do corpo.
     const continuous = s.turn >= 6 && mean * s.turn * days * 86400 > limit * s.t
     const compact = continuous || (used + reserved) * days > limit * day
@@ -460,8 +490,8 @@ export class Life {
     if (!id) return this.halt('Orçamento disponível insuficiente. Consulte os gastos em Orçamento.')
     const costTime =
       0.35 +
-      (100 - s.body.energy) / 80 +
-      (s.body.ill ? 0.45 : 0) +
+      (100 - s.body.bateria) / 80 +
+      s.body.oxidacao / 200 +
       (language ? 1.6 : nearObjects(s).length * 0.035)
     const ref = {
       id,
@@ -521,13 +551,14 @@ export class Life {
             : 'Não foi possível concluir a leitura. Confira a conexão antes de retomar.',
         )
       }
-      if (!s.end && !s.body.sleepUntil) {
+      if (!s.end && !s.body.desligado && (!f.language || s.pending)) {
         if (f.language) {
           const answer = expression(f.data)
           const kind = s.pending.decision.ato
           this.emit(kind, { texto: answer, consulta: f.id })
           remember(s, answer)
           if (kind === 'planejar') s.goal = answer
+          if (kind === 'transmitir') confirmarRelato(s, answer, this.emit)
           s.pending = null
           s.reflectionAt = s.t + 120
           s.plan = { kind: 'observação', until: s.t + 12 }
@@ -548,8 +579,8 @@ export class Life {
           if (d.ressonancia === 'atrai') s.learned.affect = Math.min(1, s.learned.affect + 0.25)
           for (const voice of s.messages.slice(0, f.messageCount)) remember(s, 'Voz ouvida · ' + voice.text)
           s.messages.splice(0, f.messageCount)
-          s.body.energy = Math.max(0, s.body.energy - 0.12)
-          if (words.includes(d.ato)) {
+          s.body.bateria = Math.max(0, s.body.bateria - 0.12)
+          if (Object.hasOwn(linguagem, d.ato)) {
             s.turn++
             s.wake = ''
             s.pending = { decision: d, context }
@@ -610,7 +641,7 @@ export class Life {
       }),
     }
   }
-  view() {
+  view(comPercepcoes = false) {
     const s = this.s ?? this.preview
     return {
       id: this.s?.id ?? null,
@@ -624,62 +655,50 @@ export class Life {
       paused: s.pause,
       reason: s.reason,
       status: s.end
-        ? 'Vida encerrada'
+        ? 'Missão encerrada'
         : !this.s
           ? EMPTY
           : s.pause
             ? 'Pausado'
             : s.body.held
               ? 'Suspenso'
-              : s.body.sleepUntil
-                ? 'Desmaiado'
+              : s.body.desligado
+                ? 'Sem bateria'
                 : this.flight
                   ? this.flight.language
-                    ? 'Refletindo'
+                    ? linguagem[s.pending?.decision.ato] ?? 'Refletindo'
                     : 'Percebendo'
-                  : s.plan?.kind === 'rolar'
-                    ? 'Em movimento'
-                    : s.plan?.kind === 'brincadeira'
-                      ? 'Brincando'
-                      : s.plan?.kind === 'canal'
-                        ? 'Escavando canal'
-                        : s.plan?.kind === 'desmontagem'
-                          ? 'Desmontando'
-                          : (s.plan?.kind ?? 'Despertando'),
+                  : atividades[s.plan?.kind] ?? 'Despertando',
       seed: s.seed,
       body: s.body,
-      bagLimit: BAG_LIMIT,
-      inside: s.body.inside
-        ? {
-            ...s.body.inside,
-            name: currentInterior(s)?.name ?? 'Interior',
-            totalFloors: currentInterior(s)?.totalFloors ?? 1,
-          }
-        : null,
-      inFurniture: s.body.inFurniture ?? null,
+      inside: s.body.inside,
       recipes: s.recipes ?? [],
       joy: round(s.joy ?? 0.28),
       care: s.care && s.t <= s.care.until ? s.care : null,
-      rhythm: rhythms(s),
-      attention: sightLine(s),
-      fauna: s.fauna.map(({ id, family, x, y, vx, vy }) => ({ id, family, x, y, vx, vy })),
+      telemetria: telemetria(s),
+      // O diário lê os sensores no mesmo instante que o rodapé e a posição das esteiras.
+      percepcoes: comPercepcoes ? sense(s) : undefined,
+      attention: foco(s),
+      radio: s.radio,
+      missao: s.missao,
+      oxigenio: s.oxigenio,
+      vento: sky(s).vento,
       clock: s.clock,
       t: s.t,
       weather: s.weather,
       exposure: exposure(sky(s), s.body),
-      level: s.level,
       turn: s.turn,
       plan: s.plan,
       sceneId: s.id ?? 0,
-      routeSize: s.route.length,
+      posicaoEm: s.route.at(-1)?.at,
+      ambienteEm: s.waterAt,
       notes: s.notes,
       changed: s.serial,
       day: 1 + Math.floor(s.clock / 86400),
     }
   }
   scene() {
-    const { items, tiles, known, seen, route, soil, roofs, moisture, wear, interiors } =
-      this.s ?? this.preview
-    return { items, tiles, known, seen, route, soil, roofs, moisture, wear, interiors: interiors ?? {} }
+    const { id, items, tiles, known, seen, route, soil, moisture, wear } = this.s ?? this.preview
+    return { id: id ?? 0, items, tiles, known, seen, route, soil, moisture, wear }
   }
 }

@@ -1,108 +1,49 @@
-import { noise } from './land.js'
+import { description, gerador, noise, vivo } from './land.js'
 
-// Espécies do mundo e propriedades de jogo. O observador recebe só os sinais sensoriais.
-export const fruit = [
-  {
-    tree: 'pitangueira',
-    name: 'Pitanga',
-    look: 'Fruto pequeno vermelho com gomos',
-    scent: 'doce e ácido',
-    food: 26,
-    life: 760,
-  },
-  {
-    tree: 'amoreira',
-    name: 'Amora',
-    look: 'Conjunto de bagas arroxeadas',
-    scent: 'doce e suave',
-    food: 27,
-    life: 640,
-  },
-  {
-    tree: 'laranjeira',
-    name: 'Laranja',
-    look: 'Esfera alaranjada de casca rugosa',
-    scent: 'cítrico',
-    food: 31,
-    life: 1600,
-  },
-  {
-    tree: 'mangueira',
-    name: 'Manga',
-    look: 'Fruto amarelo ovalado',
-    scent: 'doce e intenso',
-    food: 38,
-    life: 1100,
-  },
-  {
-    tree: 'goiabeira',
-    name: 'Goiaba',
-    look: 'Forma verde com casca fina',
-    scent: 'floral',
-    food: 29,
-    life: 960,
-  },
-]
-export const trees = [...fruit.map((f) => f.tree), 'araucária', 'ipê']
-export const rocks = ['basalto', 'arenito', 'quartzo', 'granito']
-export const grasses = ['grama-batatais', 'capim-fino', 'grama-esmeralda']
-export const animals = {
-  inseto: 'Ponto alado em zigue-zague',
-  ave: 'Forma com asas e bico',
-  roedor: 'Corpo baixo com cauda fina',
-  anfibio: 'Pequena forma saltadora de pele lisa',
-  reptil: 'Forma alongada com escamas',
-}
-export function grassAt(x, y, seed, t) {
-  const a = Math.floor(x / 8),
-    b = Math.floor(y / 8)
-  const species = Math.floor(noise(Math.floor(x / 32), Math.floor(y / 32), seed + 201) * grasses.length)
-  const duration = 1200 + species * 660
-  const age = (t + Math.floor(noise(a, b, seed + 202) * duration)) % duration
-  return { species, age, stage: Math.floor((age / duration) * 3) }
-}
-export function plantAge(o, t) {
-  return Math.max(0, (o.initialAge ?? 0) + t - o.born)
-}
-export function treeStage(o, t) {
-  const age = plantAge(o, t)
-  return age < 600 ? 0 : age < 1800 ? 1 : 2
-}
-export function diversify(s, o, wild = false) {
-  if (!['arvore', 'fruto', 'pedra'].includes(o.type)) return
-  const r = noise(o.id, 9, s.seed)
-  const area = noise(Math.floor(o.x / 64), Math.floor(o.y / 64), s.seed + 41)
-  const mix = r < 0.55 ? area : noise(o.id, 18, s.seed)
-  if (o.type === 'arvore') {
-    o.species ??= Math.floor(mix * trees.length)
-    o.initialAge ??= wild ? Math.floor(7200 * noise(o.id, 12, s.seed)) : 2400
-    o.stage = treeStage(o, s.t)
-  } else if (o.type === 'fruto') {
-    o.species ??= Math.floor(mix * fruit.length)
-  } else {
-    o.composition ??= Math.floor(mix * rocks.length)
-    o.size ??= wild ? 4 + Math.floor(noise(o.id, 4, s.seed) * 5) : 6
+export const especies = { grama: 'capim-de-sal', planta: 'suculenta de roseta' }
+export const ruinas = ['Silo rompido', 'Pórtico industrial', 'Antena caída', 'Estação de bombeamento']
+export const PROTECAO_SEGUNDOS = 180
+export const UMIDADE_PLANTIO = 0.24
+export const UMIDADE_PROPAGACAO = 0.3
+export const VIGOR_MATRIZ = 70
+export const RAIO_ESTUFA = 22
+export const RAIO_PROPAGACAO = 18
+export const hidratada = (agua) => agua >= 0.21 && agua <= 0.9
+export const metaCrescimento = (o) => o.type === 'broto' ? 90 : 150
+export const protecaoRestante = (o, t) => o.protegido ? Math.max(0, o.extraidoEm + PROTECAO_SEGUNDOS - t) : 0
+
+export function faseVegetal(o, agua) {
+  if (!hidratada(agua)) {
+    if (o.silvestre) return 'Em dormência'
+    return agua > 0.9 ? 'Solo encharcado' : 'Falta água'
   }
+  const progresso = Math.min(100, Math.floor(100 * o.crescimento / metaCrescimento(o)))
+  return (o.type === 'broto' ? 'Maturação' : 'Proliferação') + `: ${progresso}%`
 }
-export function appearance(o, fallback) {
-  if (o.type === 'fruto') return fruit[o.species].look
-  if (o.type === 'arvore')
-    return (
-      (o.species === 5 ? 'Copa em cone' : o.species === 6 ? 'Copa com flores' : 'Copa arredondada') +
-      ' · ' +
-      ['jovem', 'em crescimento', 'adulta'][o.stage]
-    )
-  if (o.type === 'pedra')
-    return (
-      ['Rocha escura', 'Rocha granulada ocre', 'Rocha cristalina clara', 'Rocha cinza salpicada'][
-        o.composition
-      ] +
-      ' · ' +
-      (o.size < 6 ? 'pequena' : o.size > 6 ? 'grande' : 'média')
-    )
-  return fallback
+
+// As variações dependem da posição. A ordem de exploração não altera os achados.
+export function caracterizar(s, o, silvestre = false) {
+  const n = noise(o.x, o.y, s.seed + 827)
+  if (o.type === 'ruina') o.variante = Math.floor(n * ruinas.length)
+  if (o.type === 'monte') {
+    o.camadas = 3 + Math.floor(n * 5)
+    o.radius = 13 + o.camadas * 1.6
+  }
+  if (o.type === 'conteiner') o.estoque = []
+  if (o.type === 'pilha') o.carga = 24 + Math.floor(n * 22)
+  if (gerador(o)) o.carga = 0
+  if (o.type === 'condensador') o.agua = 0
+  if (vivo(o)) {
+    o.especie = o.type === 'broto' ? (n < 0.5 ? 'grama' : 'planta') : o.type
+    o.vigor = 100
+    o.crescimento = 0
+    o.silvestre = silvestre
+  }
+  return o
 }
-export function bounty(o, t) {
-  const phase = (Math.floor(t / 3600) + o.species) % 6
-  return o.stage === 2 && o.species < fruit.length ? (phase <= 2 ? 0.09 : 0.015) : 0
+export function appearance(o) {
+  if (o.type === 'ruina') return ruinas[o.variante] ?? description.ruina
+  if (o.type === 'monte') return `Morro de detritos · ${o.camadas} camadas`
+  if (vivo(o)) return `${description[o.type]} · ${especies[o.especie]}`
+  return o.perfil?.forma ?? description[o.type]
 }

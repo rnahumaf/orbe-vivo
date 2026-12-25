@@ -15,15 +15,26 @@ const channels = {
     'planejar',
     'carinho',
     'cocegas',
-    'alimento',
+    'pilha',
+    'recarga',
+    'reparo',
+    'descoberta',
+    'achado',
+    'canteiro',
+    'extracao',
+    'plantio',
+    'rega',
+    'maturacao_observada',
+    'perda_observada',
+    'descendente',
+    'orbita',
+    'transmitir',
     'brincadeira',
     'entrada',
     'saida',
-    'escada',
-    'entrou_movel',
-    'saiu_movel',
+    'estoque',
     'desconstrucao',
-    'culinaria',
+    'construcao',
     'receita_aprendida',
   ],
   decisoes: ['decisao'],
@@ -31,7 +42,7 @@ const channels = {
 }
 export const fileName = (id) => 'run-' + String(id).padStart(6, '0') + '.json'
 
-// The journal, current checkpoint and charge reservation commit together.
+// Diário, estado atual e reserva de cobrança são gravados na mesma transação.
 export class Archive {
   constructor(folder) {
     this.folder = folder
@@ -87,14 +98,14 @@ export class Archive {
       this.write(state, [
         {
           type: 'nascimento',
-          data: { semente: state.seed, corpo: state.body, versao: 1, horario: state.clock },
+          data: { semente: state.seed, corpo: state.body, versao: state.versaoMundo, horario: state.clock },
         },
       ])
     })
   }
   write(state, events, reason = null) {
     const row = this.db.prepare('SELECT seq, hash FROM runs WHERE id=? AND end IS NULL').get(state.id)
-    if (!row) throw new Error('Vida encerrada.')
+    if (!row) throw new Error('Missão encerrada.')
     const insert = this.db.prepare('INSERT INTO events VALUES(?,?,?,?)')
     for (const { type, data, at } of events) {
       const payload = {
@@ -146,7 +157,7 @@ export class Archive {
       .all(id, last, after, ...types, count)
     return (after ? rows : rows.reverse()).map((r) => JSON.parse(r.entry))
   }
-  // Revisit a sensory record, never the global map, credentials or a newer reconstruction.
+  // A recordação consulta somente os registros sensoriais originais.
   sensory(id, first, before = 0) {
     const sql =
       "SELECT entry FROM events WHERE run=? AND seq<? AND type='contexto' AND json_extract(entry,'$.dados.endpoint')='decisions' ORDER BY seq "
@@ -209,7 +220,7 @@ export class Archive {
   }
   *report(id) {
     const row = this.db.prepare('SELECT * FROM runs WHERE id=?').get(id)
-    if (!row) throw new Error('Run inexistente.')
+    if (!row) throw new Error('Missão inexistente.')
     const usage = this.db
       .prepare(
         'SELECT model modelo,COUNT(*) chamadas,COUNT(*)-COUNT(cost) pendentes, SUM(cost) custoUSD,SUM(input) entrada,SUM(output) saida FROM charges WHERE run=? GROUP BY model',

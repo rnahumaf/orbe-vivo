@@ -66,9 +66,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     if (!process.argv[2]) throw new Error('Forneça o caminho do arquivo JSON.')
     const info = await audit(process.argv[2])
     console.log(
-      'Run ' +
+      'Missão ' +
         info.run +
-        ' íntegro. ' +
+        ' íntegra. ' +
         info.quantidadeEventos +
         ' registros, ' +
         info.decisoes +

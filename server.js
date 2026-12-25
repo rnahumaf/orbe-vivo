@@ -7,35 +7,30 @@ import { homedir } from 'node:os'
 import { once } from 'node:events'
 import { Archive, fileName } from './src/archive.js'
 import { Life } from './src/life.js'
-import { sense } from './src/world.js'
 import { groundMaterials } from './public/materials.js'
 
 const assets = new Map(
   [
     'index.html',
+    'orbe.svg',
     'app.js',
     'diary.js',
     'camera.js',
     'land.js',
-    'city.js',
-    'floorplan.js',
     'soil.js',
     'landscape.js',
     'view.js',
-    'sprites.js',
     'pixels.js',
     'environment.js',
     'nature.js',
-    'atlas.js',
+    'receitas.js',
     'materials.js',
     ...groundMaterials.map(({ file }) => file),
     'shaders.js',
     'mesh3d.js',
-    'trees3d.js',
+    'geometria.js',
     'rocks3d.js',
-    'fauna3d.js',
-    'creature3d.js',
-    'pose.js',
+    'robo3d.js',
     'realistic.js',
     'audio.js',
     'style.css',
@@ -46,6 +41,7 @@ const mime = {
   js: 'text/javascript; charset=utf-8',
   html: 'text/html; charset=utf-8',
   jpg: 'image/jpeg',
+  svg: 'image/svg+xml',
 }
 function matches(a, b) {
   return Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
@@ -93,10 +89,9 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
       if (req.method === 'GET') {
         if (name === 'state') {
           lastRequest = Date.now()
-          return send(200, app.view())
+          return send(200, app.view(url.searchParams.has('percepcoes')))
         }
-        if (name === 'scene')
-          return send(200, { ...app.scene(), obs: sense(app.s ?? app.preview), id: app.view().sceneId })
+        if (name === 'scene') return send(200, app.scene())
         if (name === 'budget') return send(200, archive.budget())
         if (name === 'runs') return send(200, archive.list())
         if (name === 'diary' && Number.isSafeInteger(id))
@@ -111,7 +106,7 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
           )
         if (name === 'export' && id > 0 && Number.isSafeInteger(id)) {
           const row = archive.list().find((r) => r.id === id)
-          if (!row) return send(404, { error: 'Vida não encontrada.' })
+          if (!row) return send(404, { error: 'Missão não encontrada.' })
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
             'Content-Disposition': 'attachment; filename="' + fileName(id) + '"',
@@ -120,7 +115,7 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
             return createReadStream(archive.path(id))
               .on('error', () => res.destroy())
               .pipe(res)
-          // Read from one consistent snapshot, never from a live, growing cursor.
+          // Exporte um único instantâneo, mesmo quando o diário continua crescendo.
           for (const part of archive.report(id)) res.write(part)
           return res.end()
         }
@@ -204,7 +199,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   try {
     const service = await serve()
     console.log('Orbe Vivo em ' + service.origin)
-    console.log('Vidas e histórico em ' + folder)
+    console.log('Missões e histórico em ' + folder)
     for (const name of ['SIGINT', 'SIGTERM'])
       process.once(name, () => service.close().then(() => process.exit()))
   } catch (e) {

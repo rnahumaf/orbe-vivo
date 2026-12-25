@@ -1,7 +1,6 @@
 // Mapas difusos CC0 do Poly Haven, em JPEG de 1024 px.
-// Grass Ground, de Charlotte Baglioni, Brown Mud Rocks 01 e Aerial Asphalt 01, de Rob Tuytel.
+// Brown Mud Rocks 01 e Aerial Asphalt 01, de Rob Tuytel.
 export const groundMaterials = [
-  { uniform: 'u_turf', file: 'materials/grass_ground.jpg', base: [111, 96, 67] },
   { uniform: 'u_gravel', file: 'materials/brown_mud_rocks_01.jpg', base: [98, 86, 72] },
   { uniform: 'u_asphalt', file: 'materials/aerial_asphalt_01.jpg', base: [110, 104, 108] },
 ]

@@ -1,14 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Tracking } from '../public/camera.js'
-import { blocked, dist, stream } from '../public/land.js'
+import { blocked, dist } from '../public/land.js'
 import { resistance } from '../src/contact.js'
 import { create, object } from '../src/world.js'
 import { act, advance } from '../src/body.js'
 
 test('A câmera cede espaço ao corpo e depois desliza entre posições observadas', () => {
   const track = new Tracking()
-  const sample = (x, t) => ({ sceneId: 1, t, body: { x, y: 100 }, plan: { kind: 'rolar' } })
+  const sample = (x, t) => ({ sceneId: 1, t, body: { x, y: 100 }, plan: { kind: 'deslocamento' } })
   const start = sample(0, 0)
   track.receive(start, 0)
   track.frame(0, start)
@@ -43,11 +43,11 @@ test('Uma aproximação menor que a precisão das coordenadas termina sem criar 
   const s = create(52)
   s.items = []
   s.body.y = 171.2
-  const fruit = object(s, 'fruto', 169, 171)
-  assert.ok(dist(fruit, s.body) > 9 && dist(fruit, s.body) < 9.005)
+  const alvo = object(s, 'carcaca', 183, 171)
+  assert.ok(dist(alvo, s.body) > 23 && dist(alvo, s.body) < 23.005)
   const events = []
   const emit = (type) => events.push(type)
-  act(s, { ato: 'aproximar', alvo: 'v' + fruit.id, marcha: 'normal' }, emit)
+  act(s, { ato: 'aproximar', alvo: 'v' + alvo.id, marcha: 'normal' }, emit)
   assert.equal(s.plan.kind, 'observação')
   assert.equal(events.includes('percurso_planejado'), false)
   for (let i = 0; i < 81 && s.plan; i++) advance(s, 0.1, emit)
@@ -75,9 +75,9 @@ test('Um obstáculo em cada lado deixa uma única passagem para o reflexo', () =
     events = []
   const emit = (type, data) => events.push({ type, data })
   s.items = []
-  object(s, 'arvore', 171, 171)
-  object(s, 'arvore', 149, 171)
-  object(s, 'pedra', 160, 160)
+  object(s, 'carcaca', 172, 171)
+  object(s, 'carcaca', 148, 171)
+  object(s, 'carcaca', 160, 159)
   s.pause = false
   act(s, { ato: 'andar', direcao: 'L', marcha: 'normal', metros: 'media', forma: 'reta' }, emit)
   for (let i = 0; i < 150 && s.plan; i++) {
@@ -95,16 +95,15 @@ test('Um obstáculo em cada lado deixa uma única passagem para o reflexo', () =
   assert.ok(events.filter((e) => e.type === 'posicao').length >= 6)
 })
 
-test('A resistência permite sair de uma área inundada ou de uma árvore que cresceu no lugar', () => {
+test('A resistência permite sair de uma sobreposição, subir detritos e respeita os limites de exploração', () => {
   const s = create(52)
   const p = { x: 160, y: 171 }
   s.items = []
-  object(s, 'arvore', 164, 171)
+  object(s, 'carcaca', 164, 171)
   assert.equal(resistance(s, p, { x: 159.5, y: 171 }), null)
   assert.ok(resistance(s, p, { x: 160.5, y: 171 }))
   s.items = []
-  const water = { x: 160, y: stream(160, s.seed) + s.level - 1 }
-  assert.equal(resistance(s, water, { ...water, y: water.y + 0.5 }), null)
-  assert.equal(resistance(s, water, { ...water, y: water.y - 0.5 }), 'água profunda')
-  assert.equal(resistance(s, { ...water, y: water.y + 1.1 }, water), 'água profunda')
+  const topo = object(s, 'monte', 165, 171)
+  assert.equal(resistance(s, p, topo), null)
+  assert.equal(resistance(s, p, { x: 16000, y: 171 }), 'limite')
 })

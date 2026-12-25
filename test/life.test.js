@@ -7,9 +7,10 @@ import { Archive } from '../src/archive.js'
 import { digest, audit } from '../src/audit.js'
 import { Life } from '../src/life.js'
 import { act, advance } from '../src/body.js'
-import { create, object, sense, expand } from '../src/world.js'
+import { create, object, sense, expand, restoreEnvironment } from '../src/world.js'
 import { openRouter, openRouterKey, requestDecision } from '../src/mind.js'
 import { groups } from '../public/pixels.js'
+import { readouts } from '../public/diary.js'
 
 const key = 'chave-sintetica-para-teste'
 const usage = { cost: 0.00011, input_tokens: 3900, output_tokens: 0 }
@@ -80,7 +81,7 @@ function read(db, id) {
   return { resumo, eventos }
 }
 
-test('A primeira vida tem contexto auditável, rota interrompida, morte e arquivo recuperável', async (t) => {
+test('A primeira missão tem contexto auditável, rota interrompida, falha do robô e arquivo recuperável', async (t) => {
   const run = await setup(t)
   const { life, db, requests } = run
   assert.equal(life.start(), 1)
@@ -90,13 +91,13 @@ test('A primeira vida tem contexto auditável, rota interrompida, morte e arquiv
   for (let n = 0; n < 30; n++) life.tick(0.1)
   assert.equal(requests.length, 1)
   assert.ok(life.s.body.x > start)
-  life.s.body.reserve = 0
-  life.s.body.health = 0.001
+  life.s.body.integridade = 0.001
+  life.s.body.oxidacao = 95
   life.tick(0.1)
   assert.equal(life.s, null)
   assert.equal(db.current(), undefined)
   const { resumo, eventos } = read(db, 1)
-  assert.equal(resumo.encerramento, 'inanição')
+  assert.equal(resumo.encerramento, 'falha irreversível do robô')
   assert.equal((await audit(db.path(1))).hashFinal, resumo.hashFinal)
   assert.ok(resumo.fimUTC)
   assert.equal(resumo.decisoes, 1)
@@ -112,7 +113,7 @@ test('A primeira vida tem contexto auditável, rota interrompida, morte e arquiv
   assert.equal(find('decisao').escolha.tema, undefined)
   assert.equal(find('percurso_planejado').pontos.at(-1).x, start + 48)
   assert.ok(eventos.filter((e) => e.tipo === 'posicao').length > 2)
-  assert.equal(find('fim_percurso').motivo, 'inanição')
+  assert.equal(find('fim_percurso').motivo, 'falha irreversível do robô')
   assert.equal(eventos.at(-1).tipo, 'fim')
   assert.throws(() => life.action(1, 'voice', { text: 'Acorde' }))
   unlinkSync(db.path(1))
@@ -122,7 +123,7 @@ test('A primeira vida tem contexto auditável, rota interrompida, morte e arquiv
   assert.equal(other.s.turn, 0)
 })
 
-test('Explorar, colher e esperar até concluir a interação custa só uma leitura para cada intenção', async (t) => {
+test('Explorar e coletar sucata à distância custa só uma leitura para cada intenção', async (t) => {
   let next = 'explorar'
   const { life, requests, db } = await setup(t, (r) =>
     response(r, { ato: next, rumo: 'L', trecho: 'curta', acordar: 'nada', distante: 'ir' }),
@@ -137,7 +138,7 @@ test('Explorar, colher e esperar até concluir a interação custa só uma leitu
   assert.equal(s.wake, 'Destino alcançado')
   assert.equal(requests.length, 1)
   assert.ok(Math.abs(s.distance - 4) < 0.01)
-  const item = object(s, 'fruto', s.body.x + 38, s.body.y)
+  const item = object(s, 'sucata', s.body.x + 38, s.body.y)
   next = 'guardar'
   await step(life)
   assert.equal(s.lastAction.alvo, 'v' + item.id)
@@ -153,12 +154,12 @@ test('Explorar, colher e esperar até concluir a interação custa só uma leitu
 })
 
 test('O ritmo de gasto compartilha hipóteses sem remover ações ou expor o orçamento ao Jev', async (t) => {
-  const { life, requests } = await setup(t, (r) => response(r, { ato: 'descansar', pausa: 'breve' }))
+  const { life, requests } = await setup(t, (r) => response(r, { ato: 'esperar', pausa: 'breve' }))
   life.start()
   const s = life.s
   s.items = []
-  object(s, 'fruto', 172, 169).species = 0
-  object(s, 'fruto', 170, 174).species = 0
+  object(s, 'sucata', 172, 169)
+  object(s, 'sucata', 170, 178)
   for (let i = 0; i < 7; i++) {
     await step(life)
     if (i < 6) for (let j = 0; j <= 305 && s.plan; j++) life.tick(0.1)
@@ -169,7 +170,7 @@ test('O ritmo de gasto compartilha hipóteses sem remover ações ou expor o or�
   const before = requests[0].body.questions,
     after = requests[6].body.questions
   assert.deepEqual(after.ato.criteria, before.ato.criteria)
-  assert.deepEqual(after.alvo_comer.criteria, before.alvo_comer.criteria)
+  assert.deepEqual(after.alvo_guardar.criteria, before.alvo_guardar.criteria)
   assert.doesNotMatch(
     requests[6].body.state[0] + JSON.stringify(after),
     /orçamento|usageRevision|USD|OPENROUTER_API_KEY/i,
@@ -202,12 +203,12 @@ test('Retomar preserva a vida e o orçamento. Zerar preserva o JSON anterior e c
   )
 })
 
-test('O olhar para um fruto visível sobrevive à retomada e cessa com a suspensão', async (t) => {
+test('O foco em um broto visível sobrevive à retomada e cessa com a suspensão', async (t) => {
   const run = await setup(t)
   const life = run.life
   const id = life.start()
   life.s.items = []
-  life.action(id, 'place', { item: 'fruto', x: 180, y: 171 })
+  life.action(id, 'place', { item: 'broto', x: 180, y: 171 })
   const signal = 'v' + life.s.items[0].id
   assert.equal(life.view().attention.signal, signal)
   const restored = await run.open()
@@ -217,8 +218,178 @@ test('O olhar para um fruto visível sobrevive à retomada e cessa com a suspens
   assert.equal(restored.view().attention, null)
   restored.action(id, 'drop', { x: 144, y: 171 })
   assert.equal(sense(restored.s).visao.foco, undefined)
-  assert.equal(restored.s.body.effort, 0)
+  assert.equal(restored.s.body.esforco, 0)
   assert.equal(run.requests.length, 0)
+})
+
+test('As percepções acompanham as esteiras e o prazo das raízes entre duas atualizações do solo', async (t) => {
+  const { life, requests } = await setup(t)
+  const id = life.start()
+  const s = life.s
+  s.items = []
+  s.body.items.push({ id: ++s.serial, type: 'capsula' })
+  const broto = object(s, 'broto', 148, 171, true)
+  object(s, 'pilha', 191, 171)
+  act(s, { ato: 'extrair', alvo: 'v' + broto.id }, life.emit)
+  act(s, { ato: 'andar', direcao: 'L', metros: 'media', marcha: 'rapida' }, life.emit)
+  assert.equal(life.view().percepcoes, undefined)
+  assert.equal(life.scene().id, id)
+  const inicio = life.view(true)
+  for (let i = 0; i < 12; i++) life.tick(0.1)
+  const agora = life.view(true)
+  assert.equal(agora.ambienteEm, inicio.ambienteEm)
+  assert.ok(agora.percepcoes.objetos[0].distanciaM < inicio.percepcoes.objetos[0].distanciaM)
+  assert.equal(agora.percepcoes.corpo.motorRPM, agora.telemetria.motorRPM)
+  assert.ok(agora.telemetria.motorRPM > 0)
+  assert.equal(agora.percepcoes.corpo.carga[0].protecaoRestanteS, 178.8)
+  const linhas = Object.fromEntries(readouts(agora.percepcoes))
+  assert.match(linhas['Transporte v' + broto.id], /Proteção: 179 s/)
+  assert.match(linhas.Motor, new RegExp('^' + agora.telemetria.motorRPM + ' rpm'))
+  assert.equal(requests.length, 0)
+})
+
+test('A primeira conexão de uma vida antiga arquiva a superfície anterior uma só vez e preserva a memória', async (t) => {
+  const run = await setup(t)
+  const anterior = {
+    seed: 201, serial: 42, t: 125, clock: 28925, turn: 16, distance: 20, noteNumber: 31,
+    body: { x: 72, y: 95, health: 73, energy: 18, items: [{ id: 42, type: 'fruto' }] },
+    items: [{ id: 24, type: 'arvore', x: 124, y: 165 }], tiles: { '1,1': true },
+    memory: [{ segundos: 11, texto: 'Uma voz me chamou.' }], messages: [{ at: 124, text: 'Olá' }],
+    anchors: [{ segundos: 15, texto: 'Consegui voltar.' }], joy: 0.86, plan: { kind: 'descanso' },
+  }
+  run.db.start(anterior)
+  run.db.save(anterior, [
+    ...Array.from({ length: anterior.turn }, (_, i) => ({
+      type: 'decisao', at: i * 7, data: { turno: i + 1, escolha: { ato: 'andar', direcao: 'L' } },
+    })),
+    { type: 'voz', data: { texto: 'Olá' } },
+  ])
+  const life = await run.open()
+  assert.equal(life.s.versaoMundo, 2)
+  for (const k of ['seed', 't', 'turn', 'distance', 'id', 'noteNumber', 'memory', 'anchors', 'messages', 'joy'])
+    assert.deepEqual(life.s[k], anterior[k])
+  assert.equal(life.s.pause, true)
+  assert.equal(life.s.plan, null)
+  assert.equal(life.s.body.bateria, 100)
+  assert.equal(life.s.body.integridade, 100)
+  assert.deepEqual(life.s.body.items, [])
+  assert.ok(life.s.items.every((o) => o.id > anterior.serial))
+  const segunda = await run.open()
+  assert.equal(segunda.s.serial, life.s.serial)
+  assert.equal(run.requests.length, 0)
+  segunda.end('reinício solicitado')
+  const { eventos, resumo } = read(run.db, anterior.id)
+  const migracoes = eventos.filter((e) => e.tipo === 'transicao_mundo')
+  assert.equal(migracoes.length, 1)
+  assert.deepEqual(migracoes[0].dados.estadoAnterior, anterior)
+  assert.equal(eventos.filter((e) => e.tipo === 'voz').length, 1)
+  assert.equal((await audit(run.db.path(anterior.id))).hashFinal, resumo.hashFinal)
+  assert.throws(() => restoreEnvironment({ versaoMundo: 999 }), /incompatível/)
+})
+
+test('Uma transmissão relata só as percepções do Orbe. A resposta de Aurora dispensa chamadas adicionais', async (t) => {
+  const relato = 'Encontrei capim-de-sal. Vou preparar um canteiro.'
+  const run = await setup(t, (r) => {
+    if (r.endpoint === 'decisions') return response(r, { ato: 'transmitir', tema: 'vida' })
+    return { usage, output: [{ type: 'message', content: [{ type: 'output_text', text: relato }] }] }
+  })
+  const { life, requests, db } = run
+  const id = life.start()
+  life.s.items = []
+  const oculto = object(life.s, 'planta', 360, 171, true)
+  life.action(id, 'place', { item: 'grama', x: 180, y: 171 })
+  await step(life)
+  assert.equal(life.s.pending.decision.ato, 'transmitir')
+  assert.equal(life.s.radio.pendente, true)
+  assert.ok(life.s.pending.context.orbita.mensagem.includes('Aurora'))
+  assert.deepEqual(life.s.pending.context.voz, [])
+  await step(life)
+  assert.deepEqual(requests.map((r) => r.endpoint), ['decisions', 'responses'])
+  assert.match(requests[1].body.instructions, /Aurora/)
+  assert.doesNotMatch(requests[1].body.input, /suculenta|orçamento|seed|tiles|vazamento/i)
+  const percepcoes = JSON.parse(requests[1].body.input).percepcoes
+  assert.deepEqual(percepcoes.missao.especiesEncontradas, ['capim-de-sal'])
+  assert.ok(!percepcoes.objetos.some((o) => o.sinal === 'v' + oculto.id))
+  assert.equal(life.s.radio.ultimoRelato, relato)
+  assert.equal(life.s.radio.relatorios, 1)
+  assert.equal(life.s.radio.pendente, false)
+  assert.equal(requestDecision(life.s).body.questions.ato.criteria.transmitir, undefined)
+  const conversa = life.journal(id, undefined, 'conversa').rows
+  assert.deepEqual(conversa.map((e) => e.tipo), ['orbita', 'descoberta', 'transmitir', 'orbita'])
+  assert.match(conversa.at(-1).texto, /canteiro/)
+  assert.equal(db.budget().used, 2 * usage.cost)
+  const retomada = await run.open()
+  assert.deepEqual(retomada.s.radio, life.s.radio)
+  assert.deepEqual(retomada.s.missao, life.s.missao)
+})
+
+test('Aurora interrompe a espera, pede descobertas e planos e sugere uma ação adequada ao risco', () => {
+  for (const [configurar, padrao] of [
+    [(s) => { s.body.bateria = 23 }, /pilhas/],
+    [(s) => { s.weather = 'Tempestade de areia' }, /contêiner/],
+    [(s) => { s.body.oxidacao = 30 }, /vedação/],
+    [(s) => { s.missao.plantios = 1 }, /segundo canteiro/],
+  ]) {
+    const s = create(921)
+    configurar(s)
+    Object.assign(s.radio, { proximo: 5, pendente: false })
+    const eventos = []
+    const emitir = (tipo, dados) => eventos.push({ tipo, dados })
+    act(s, { ato: 'esperar', pausa: 'longa' }, emitir)
+    advance(s, 4, emitir)
+    assert.equal(s.radio.pendente, false)
+    advance(s, 1, emitir)
+    assert.equal(s.plan, null)
+    assert.equal(s.radio.pendente, true)
+    assert.match(s.radio.mensagem, /descobriu.*plano/)
+    assert.match(s.radio.mensagem, padrao)
+    assert.ok(requestDecision(s).body.questions.ato.criteria.transmitir)
+    assert.equal(eventos.filter((e) => e.tipo === 'orbita').length, 1)
+    assert.equal(s.radio.proximo, s.t + 360)
+  }
+})
+
+test('Sem bateria o relógio continua e nenhuma consulta é feita. A pilha da pessoa reinicia o robô', async (t) => {
+  const { life, requests } = await setup(t)
+  const id = life.start()
+  life.s.items = []
+  life.s.body.bateria = 0
+  life.tick(0.1)
+  assert.equal(life.view().status, 'Sem bateria')
+  life.action(id, 'voice', { text: 'Está me ouvindo?' })
+  life.action(id, 'place', { item: 'grama', x: 180, y: 171 })
+  life.tick(10)
+  assert.equal(requests.length, 0)
+  assert.equal(life.s.t, 10.1)
+  assert.deepEqual(life.s.missao.descobertas, [])
+  life.action(id, 'care', { kind: 'pilha' })
+  assert.equal(life.s.body.bateria, 35)
+  assert.equal(life.s.body.desligado, false)
+  assert.deepEqual(life.s.missao.descobertas, ['grama'])
+  await step(life)
+  assert.deepEqual(JSON.parse(requests[0].body.state[0]).agora.voz, ['Está me ouvindo?'])
+})
+
+test('Carinho, cócegas e uma pilha próxima chegam ao diário. Só a recarga aumenta a bateria', async (t) => {
+  const { life } = await setup(t)
+  const id = life.start()
+  life.s.items = []
+  life.s.body.bateria = 48
+  for (const kind of ['carinho', 'cocegas', 'pilha']) {
+    const alegria = life.s.joy
+    life.action(id, 'care', { kind })
+    assert.ok(life.s.joy > alegria)
+    assert.equal(life.view().care.kind, kind)
+    assert.equal(life.s.body.bateria, 48)
+  }
+  const pilha = sense(life.s).objetos[0]
+  assert.equal(pilha.tipo, 'pilha')
+  assert.ok(pilha.alcance && pilha.presente)
+  assert.equal(life.view().attention.signal, pilha.sinal)
+  assert.deepEqual(life.journal(id, undefined, 'conversa').rows.map((e) => e.tipo),
+    ['orbita', 'carinho', 'cocegas', 'pilha'])
+  assert.throws(() => life.action(id, 'care', { kind: 'alimentar' }), /inválida/)
+  assert.throws(() => life.action(id, 'place', { item: 'fruto', x: 190, y: 171 }), /livre/)
 })
 
 test('Só o Jev pode iniciar fala. A próxima voz fica na fila durante a consulta', async (t) => {
@@ -288,7 +459,7 @@ test('O percurso usa uma imagem e a consulta voluntária recupera a original sem
   assert.equal(db.sensory(1, true).agora.hora, '08:00:00')
   const s = create(93)
   s.items = []
-  // Toda a volta dentro da mesma célula de grama, sem uma transição de terreno.
+  // Toda a volta dentro da mesma célula, sem uma transição de terreno.
   Object.assign(s.body, { x: 164, y: 209 })
   act(s, { ato: 'andar', direcao: 'L', metros: 'curta', marcha: 'rapida', forma: 'volta' }, () => {})
   for (let i = 0; i < 150 && s.plan; i++) advance(s, 0.1, () => {})
@@ -300,7 +471,7 @@ test('O percurso usa uma imagem e a consulta voluntária recupera a original sem
   assert.ok(s.distance > 0.9)
 })
 
-test('A passagem por grama e trilha inclui os contatos intermediários ordenados mesmo na mesma hora', () => {
+test('A passagem por areia e trilha inclui os contatos intermediários ordenados mesmo na mesma hora', () => {
   const s = create(93)
   s.items = []
   s.body.x = 163
@@ -312,7 +483,7 @@ test('A passagem por grama e trilha inclui os contatos intermediários ordenados
   assert.equal(leg.locais.length, 2)
   assert.deepEqual(
     records.map((row) => row[2]),
-    ['Início do movimento', 'Contato com grama', 'Contato com trilha', 'Destino alcançado'],
+    ['Início do movimento', 'Contato com areia', 'Contato com trilha', 'Destino alcançado'],
   )
   assert.deepEqual(
     records.map((row) => row[1]),
@@ -321,29 +492,30 @@ test('A passagem por grama e trilha inclui os contatos intermediários ordenados
   assert.notEqual(records[0][0], records[1][0])
 })
 
-test('O mundo fora de vista não aparece nas percepções. O desmaio dura quatro horas e usa reservas', () => {
+test('O mundo oculto não aparece nas percepções. Sem fonte de energia, aguardar não recarrega a bateria', () => {
   const s = create(77)
   s.items = []
-  object(s, 'pedra', 175, 171)
-  const hidden = object(s, 'fruto', 195, 171)
-  const far = object(s, 'loja', 260, 186)
+  object(s, 'carcaca', 175, 171)
+  const hidden = object(s, 'peca', 195, 171)
+  const far = object(s, 'ruina', 260, 186)
   assert.equal(sense(s).objetos.length, 1)
   const before = requestDecision(s).body.state
-  hidden.type = 'erva'
-  far.type = 'farmacia'
+  hidden.type = 'sucata'
+  far.type = 'conteiner'
   assert.deepEqual(requestDecision(s).body.state, before)
   assert.equal(before[0].includes('"seed"'), false)
-  const reserve = s.body.reserve
-  s.body.energy = 0
+  s.body.bateria = 0
   advance(s, 0.1, () => {})
-  const wake = s.body.sleepUntil
-  assert.equal(wake - s.t, 14400)
-  advance(s, 14399, () => {})
-  assert.equal(s.body.sleepUntil, wake)
+  assert.equal(s.body.desligado, true)
+  advance(s, 60, () => {})
+  assert.equal(s.body.bateria, 0)
+  assert.equal(s.body.desligado, true)
+  const pilha = object(s, 'pilha', 146, 171)
+  const carga = pilha.carga
   advance(s, 1, () => {})
-  assert.equal(s.body.sleepUntil, 0)
-  assert.equal(s.body.energy, 100)
-  assert.ok(s.body.reserve < reserve)
+  assert.equal(s.body.desligado, false)
+  assert.equal(s.body.bateria, carga)
+  assert.ok(!s.items.includes(pilha))
 })
 
 test('Pausar durante uma consulta liquida o gasto uma só vez e permite reiniciar', async (t) => {
@@ -374,47 +546,46 @@ test('O verificador sinaliza edições do arquivo em disco inclusive no resumo',
   life.action(1, 'reset')
   const path = db.path(1),
     original = readFileSync(path, 'utf8')
-  writeFileSync(path, original.replace('reinício solicitado', 'inanição'))
+  writeFileSync(path, original.replace('reinício solicitado', 'falha de vedação'))
   await assert.rejects(audit(path), /Resumo alterado/)
-  writeFileSync(path, original.replace('Primeiro despertar', 'Segundo despertar'))
+  writeFileSync(path, original.replace('Primeira conexão', 'Segunda conexão'))
   await assert.rejects(audit(path), /Divergência/)
   writeFileSync(path, original.slice(0, -4))
   await assert.rejects(audit(path), /incompleto/)
 })
 
-test('Aprendizagem por experiência permite o hábito de comer em movimento sem uma nova chamada', () => {
+test('A bateria esgotada em movimento ativa uma única pilha de emergência sem uma nova chamada', () => {
   const s = create(23),
     events = []
   const emit = (type, data) => events.push({ type, data })
   s.items = []
-  for (let n = 0; n < 3; n++) {
-    const fruit = object(s, 'fruto', 168, 171)
-    act(s, { ato: 'comer', alvo: 'v' + fruit.id }, emit)
-  }
-  assert.ok(s.learned.sweet > 0.7)
-  s.body.reserve = 15
-  const near = object(s, 'fruto', 170, 171)
+  const pilha = object(s, 'pilha', 170, 171)
+  act(s, { ato: 'guardar', alvo: 'v' + pilha.id }, emit)
+  const outra = object(s, 'pilha', 160, 158)
+  s.body.bateria = 0.001
   act(s, { ato: 'andar', direcao: 'L', metros: 'media', marcha: 'rapida', forma: 'reta' }, emit)
   advance(s, 0.1, emit)
-  assert.equal(events.find((e) => e.type === 'habito').data.objeto, near.id)
+  assert.equal(events.find((e) => e.type === 'recarga').data.fonte, pilha.id)
   assert.equal(s.plan, null)
-  assert.ok(s.body.reserve > 40)
-  assert.equal(s.turn, 4)
+  assert.equal(s.body.bateria, pilha.carga)
+  assert.equal(s.items[0], outra)
+  assert.equal(s.body.items.length, 0)
+  assert.equal(s.turn, 2)
 })
 
 test('Uma colisão aciona um desvio local sem repetir a consulta nem pausar a vida', async (t) => {
   const { life, requests } = await setup(t)
   life.start()
   life.s.items = []
-  object(life.s, 'pedra', 171, 171)
+  object(life.s, 'carcaca', 172, 171)
   await step(life)
-  const energy = life.s.body.energy
+  const bateria = life.s.body.bateria
   life.tick(0.1)
   assert.equal(life.s.plan.reflex.cause, 'contato com superfície firme')
   for (let i = 0; i < 150 && life.s.plan; i++) life.tick(0.1)
   assert.equal(life.s.plan, null)
   assert.equal(life.s.wake, 'Fim do desvio por reflexo')
-  assert.ok(life.s.body.energy < energy)
+  assert.ok(life.s.body.bateria < bateria)
   assert.equal(life.s.pause, false)
   assert.ok(Math.abs(life.s.distance - 1) < 0.001)
   assert.equal(requests.length, 1)
@@ -429,12 +600,12 @@ test('Mesmo após três bloqueios totais o relógio avança e a frequência de c
   life.start()
   life.s.items = []
   for (const [dx, dy] of [
-    [0, 11],
-    [0, -11],
-    [11, 0],
-    [-11, 0],
+    [0, 12],
+    [0, -12],
+    [12, 0],
+    [-12, 0],
   ])
-    object(life.s, 'pedra', 160 + dx, 171 + dy)
+    object(life.s, 'carcaca', 160 + dx, 171 + dy)
   for (let attempt = 1; attempt <= 3; attempt++) {
     await step(life)
     const start = life.s.t
@@ -478,14 +649,14 @@ test('Ao retomar um percurso salvo com destino coincidente, o corpo desperta sem
   assert.equal(run.requests.length, 2)
 })
 
-test('A retomada de uma vida já parada junto a uma árvore resolve o contato sem nova decisão', async (t) => {
+test('A retomada de uma vida já parada junto a uma carcaça resolve o contato sem nova decisão', async (t) => {
   const run = await setup(t)
   const { life } = run
   life.start()
   const s = life.s
   s.items = []
-  object(s, 'arvore', 152, 179)
-  Object.assign(s.body, { x: 160, y: 171.44 })
+  object(s, 'carcaca', 151, 179)
+  Object.assign(s.body, { x: 160, y: 171 })
   s.turn = 23
   s.lastAction = { ato: 'andar', direcao: 'S' }
   s.legs = [{ id: s.turn }]
@@ -519,7 +690,7 @@ function newArea(life) {
   assert.deepEqual(expand(life.s, false, life.emit), [])
   assert.equal(life.s.frontiers.length, 1)
   life.s.wake = ''
-  life.s.plan = { kind: 'descanso', until: 90 }
+  life.s.plan = { kind: 'espera', until: 90 }
   return life.s.frontiers[0].ids
 }
 
@@ -527,7 +698,7 @@ test('Cada expansão tem uma única consulta isolada e auditável sem despertar 
   const run = await setup(t, (req) => {
     const profiles = {}
     for (const type of Object.keys(JSON.parse(req.body.input).tipos)) {
-      profiles[type] = ['folha seca', 'fibra', 280, 50, true, type === 'material' ? 'abrigo' : 'nenhuma']
+      profiles[type] = ['fragmento de máquina', 'aço']
     }
     return {
       usage,
@@ -545,15 +716,16 @@ test('Cada expansão tem uma única consulta isolada e auditável sem despertar 
   assert.equal(requests[0].endpoint, 'responses')
   assert.doesNotMatch(JSON.stringify(requests), /reservada|chave-sintetica|mensagens|memoria/)
   assert.equal(life.s.turn, 0)
-  assert.equal(life.s.plan.kind, 'descanso')
+  assert.equal(life.s.plan.kind, 'espera')
   assert.equal(db.budget().used, usage.cost)
   assert.equal(db.budget().held, 0)
   assert.equal(db.budget().groups[0].cause, 'Expansão do mundo')
   const created = life.s.items.filter((o) => ids.includes(o.id))
   assert.equal(created.length, ids.length)
-  assert.ok(created.every((o) => o.traits?.grams > 0))
-  assert.ok(created.some((o) => o.traits.build === 'abrigo'))
-  assert.ok(new Set(created.map((o) => o.traits.grams)).size > 1)
+  const tipos = JSON.parse(requests[0].body.input).tipos
+  assert.ok(created.some((o) => o.perfil?.forma === 'fragmento de máquina'))
+  assert.ok(created.every((o) => tipos[o.type] ? o.perfil?.material === 'aço' : !o.perfil))
+  assert.equal(created.find((o) => o.type === 'monte')?.perfil, undefined)
   assert.ok(db.history(1).some((e) => e.tipo === 'propriedades'))
   life.action(1, 'pause')
   const again = await run.open()
@@ -575,7 +747,7 @@ test('Áreas pendentes no mesmo clima são agrupadas e uma fila sem objetos não
   assert.ok(extra.length)
   assert.equal(s.frontiers.length, 2)
   const combined = s.frontiers.flatMap((j) => j.regions)
-  s.frontiers.push({ ids: [], weather: 'Chuva', regions: ['0,0'] })
+  s.frontiers.push({ ids: [], weather: 'Tempestade de água', regions: ['0,0'] })
   life.tick(0.1)
   await life.worldFlight.promise
   life.tick(0.1)
@@ -633,9 +805,10 @@ test('A paginação separa vozes e reflexões, decisões e percepções em hist�
   assert.equal(chat.rows.at(-1).texto, 'teste')
   assert.ok(chat.rows.every((o) => ['voz', 'refletir'].includes(o.tipo)))
   const older = life.journal(1, chat.before, 'conversa')
-  assert.equal(older.rows.length, 21)
+  assert.equal(older.rows.length, 22)
   assert.equal(older.before, 0)
-  assert.equal(older.rows[0].texto, 'registro 0')
+  assert.equal(older.rows[0].tipo, 'orbita')
+  assert.equal(older.rows[1].texto, 'registro 0')
   assert.ok(life.journal(1, undefined, 'decisoes').rows.every((o) => o.tipo === 'decisao'))
   assert.ok(life.journal(1, undefined, 'percepcoes').rows.every((o) => o.tipo === 'percepcao'))
   assert.throws(() => life.journal(1, undefined, 'contexto'), /inválida/)

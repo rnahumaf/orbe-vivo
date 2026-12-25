@@ -1,28 +1,28 @@
-import { cell, dist, ground, radius, round, SIGHT, solid, UNIT, visible } from '../public/land.js'
+import { cell, dist, radius, round, SIGHT, solid, UNIT, visible } from '../public/land.js'
 
 const angles = { N: -2, NE: -1, L: 0, SE: 1, S: 2, SO: 3, O: 4, NO: 5 }
 export const bearings = Object.keys(angles)
 export function direction(key) {
-  const a = (angles[key] * Math.PI) / 4
+  const a = ((angles[key] ?? 0) * Math.PI) / 4
   return { x: Math.cos(a), y: Math.sin(a) }
 }
 export const offset = (p, v, length) => ({ x: p.x + v.x * length, y: p.y + v.y * length })
 
 // O contorno do corpo precisa caber na passagem. Medimos somente segmentos
-// visíveis, sem consultar o terreno atrás das copas, nem prever uma expansão.
+// visíveis, sem consultar o terreno atrás das ruínas nem prever uma expansão.
 function visibleFloor(s) {
   const p = s.body
   const nearby = s.items.filter((o) => solid(o) && dist(o, p) <= SIGHT)
-  const view = { tiles: s.tiles, occluders: nearby }
+  const view = { tiles: s.tiles, occluders: nearby, weather: s.weather }
   const obstacles = nearby.filter((o) => visible(view, p, o.x, o.y))
   return (pt) =>
     visible(view, p, pt.x, pt.y) &&
-    ground(pt.x, pt.y, s.seed, s.level) !== 'rio' &&
     !obstacles.some((o) => (pt.x - o.x) ** 2 + (pt.y - o.y) ** 2 < (radius(o) + 5) ** 2)
 }
 
 // Distância livre por direção em metros. O tato ainda verifica cada passo.
 export function openings(s) {
+  if (s.body.inside) return {}
   const open = visibleFloor(s)
   const results = {}
   for (let i = 0; i < 32; i++) {
@@ -39,7 +39,7 @@ export function openings(s) {
   return results
 }
 
-// Em uma curva entre dois troncos, nenhum raio reto precisa apontar para
+// Em uma curva entre duas ruínas, nenhum raio reto precisa apontar para
 // a saída. Procure caminhos curtos no piso visto, em passos de um pixel.
 // A busca termina no limite da visão. Nunca há consulta à área escondida.
 const neighbors = bearings

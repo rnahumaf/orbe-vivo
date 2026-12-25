@@ -1,7 +1,7 @@
 import { serve } from '../server.js'
 
 // A janela mantém a entrada padrão aberta durante a vida do processo.
-// Se o Windows fechar o host, o fim do canal também pausa e salva a vida.
+// Se o Windows fechar o host, o fim do canal também pausa e salva a missão.
 try {
   const service = await serve()
   let closing = false

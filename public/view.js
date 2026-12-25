@@ -1,14 +1,14 @@
 // Orientação e órbita 3D da câmera: o mundo gira livremente em 360° (yaw) e inclina
 // suavemente no eixo vertical (pitch) sem alterar o corpo, o terreno ou os sentidos
-// do organismo. As mesmas fórmulas vivem em CAMERA_GLSL para manter tela, toque,
+// do robô. As mesmas fórmulas vivem em shaders.js para manter tela, toque,
 // profundidade 3D e silhueta perfeitamente alinhados.
 
 export const TAU = Math.PI * 2
 export const ROTATION_STEP = Math.PI / 4
 
 export const DEFAULT_PITCH = 0.92 // ~53°: visão 3D imersiva equilibrada
-export const MIN_PITCH = 0.42 // ~24°: ângulo baixo imersivo rente às ruas e fachadas
-export const MAX_PITCH = 1.44 // ~82.5°: visão quase zenital para planta baixa
+export const MIN_PITCH = 0.42 // ~24°: ângulo baixo, rente aos escombros
+export const MAX_PITCH = 1.44 // ~82,5°: visão quase zenital da superfície
 
 export function normalizeAngle(radians) {
   let value = (radians + Math.PI) % TAU

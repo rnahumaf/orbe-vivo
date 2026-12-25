@@ -3,28 +3,39 @@ const labels = {
   voz: 'Você',
   carinho: 'Carinho',
   cocegas: 'Cócegas',
-  alimento: 'Alimento',
+  pilha: 'Pilha',
+  recarga: 'Recarga',
+  reparo: 'Reparo',
+  descoberta: 'Espécie descoberta',
+  achado: 'Escavação',
+  canteiro: 'Canteiro',
+  extracao: 'Transporte',
+  plantio: 'Plantio',
+  rega: 'Rega',
+  maturacao_observada: 'Maturação',
+  perda_observada: 'Perda vegetal',
+  descendente: 'Proliferação',
+  orbita: 'Estação Aurora',
+  transmitir: 'Orbe → Aurora',
   brincadeira: 'Brincadeira',
   percepcao: 'Percepção',
   refletir: 'Reflexão',
   planejar: 'Plano',
   decisao: 'Jev',
-  vida: 'Run',
+  vida: 'Missão',
   pausa: 'Pausa',
   fim: 'Encerramento',
   evocacao: 'Lembrança',
   habito: 'Hábito',
   entrada: 'Entrada',
   saida: 'Saída',
-  escada: 'Escada',
-  entrou_movel: 'Móvel',
-  saiu_movel: 'Móvel',
+  estoque: 'Depósito',
   desconstrucao: 'Desmontagem',
-  culinaria: 'Culinária',
+  construcao: 'Montagem',
   receita_aprendida: 'Descoberta',
 }
 const empty = {
-  conversa: 'Suas mensagens, as falas e as reflexões do Orbe aparecerão aqui.',
+  conversa: 'Aqui você acompanha as falas do Orbe e as transmissões da estação.',
   decisoes: 'As escolhas do Jev aparecerão aqui.',
   percepcoes: 'Nenhuma percepção registrada.',
 }
@@ -43,28 +54,40 @@ function line(title, text, type = '') {
 const distance = (o) => o.distanciaM.toLocaleString('pt-BR') + '\u00a0m'
 export function readouts(o) {
   return [
-    ['Audição', o.som],
-    ['Olfato', o.odor],
+    ['Som', o.som],
+    ['Atmosfera', `O₂ ${o.oxigenioPercentual.toLocaleString('pt-BR')}% · Vento ${o.ventoKmH} km/h`],
     ['Tato', o.tato.join(' · ')],
-    ['Corpo', o.corpo.temperaturaC.toFixed(1).replace('.', ',') + ' °C · ' + o.luz],
+    ['Chassi', o.corpo.temperaturaC.toFixed(1).replace('.', ',') + ' °C · ' + o.luz],
+    ['Motor', `${o.corpo.motorRPM} rpm · Ventoinha ${o.corpo.ventoinhaRPM} rpm`],
+    ...(o.canteirosLembrados ?? []).map((c, i) => [
+      `Canteiro ${i + 1}`,
+      `${distance(c)} · Umidade: ${c.umidade.toLocaleString('pt-BR')}% · Observado há ${Math.floor(c.observadoHaS)} s`,
+    ]),
+    ...o.corpo.carga.filter((it) => it.tipo === 'broto').map((it) => [
+      'Transporte ' + it.sinal,
+      `${it.aspecto} · Vigor ${Math.round(it.vigor)}% · Proteção: ${Math.ceil(it.protecaoRestanteS)} s`,
+    ]),
     ...o.objetos.map((item) => [
       item.sinal,
       [
         distance(item),
         item.aspecto,
-        item.forma,
-        item.hipotese,
-        item.detalhe,
+        item.hipotese && `Hipótese: ${item.hipotese}`,
         item.alcance ? 'ao alcance' : 'distante',
         item.portatil ? 'portátil' : null,
         item.material,
-        item.massaG ? item.massaG + ' g' : null,
-        item.construir,
+        item.pesoKg && item.pesoKg.toLocaleString('pt-BR') + ' kg',
+        item.carga != null && `Carga: ${Math.round(item.carga)}%`,
+        item.geracaoPorSegundo != null && `Geração: ${item.geracaoPorSegundo.toLocaleString('pt-BR')}%/s`,
+        item.vigor != null && `Vigor: ${Math.round(item.vigor)}% · Umidade: ${item.umidade.toLocaleString('pt-BR')}%`,
+        item.fase,
+        item.sobEstufa && 'Sob estufa',
+        item.deposito && `Depósito: ${item.deposito.length} itens`,
+        item.ampolas != null && `Água: ${item.ampolas} de 3`,
       ]
         .filter(Boolean)
         .join(' · '),
     ]),
-    ...(o.fauna ?? []).map((item) => [item.sinal, item.aspecto + ' · ' + distance(item)]),
   ]
 }
 
@@ -186,10 +209,13 @@ export function diary(load, changed) {
       el.scrollTop = oldTop + el.scrollHeight - height
     } else {
       lines.append(fragment)
-      bottom(item)
+      // A missão e os avisos acima da lista também mudam nesta atualização.
+      // Meça a altura depois de preenchê-los, antes do primeiro evento de rolagem.
+      queueMicrotask(() => bottom(item))
     }
   }
   reset(0)
+  new ResizeObserver(() => bottom(active)).observe(root)
   return {
     select,
     reset,

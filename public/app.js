@@ -1,9 +1,9 @@
 import { groups, sensory } from './pixels.js'
 import { diary, reconcile } from './diary.js'
-import { fruit } from './nature.js'
+import { especies, protecaoRestante } from './nature.js'
+import { guiaCultivo, receitas } from './receitas.js'
 import { camera } from './camera.js'
-import { bagLoad, BAG_MAX_KG, HAND_MAX_ITEMS, stamp, label, clamp, dist, UNIT, enterableBuilding } from './land.js'
-import { buildingFloors, buildingSpec } from './city.js'
+import { bagLoad, HAND_MAX_ITEMS, ofertas, stamp, label, LIMITE_DEPOSITO, clamp, dist, UNIT } from './land.js'
 import { createSoundscape } from './audio.js'
 import {
   DEFAULT_PITCH,
@@ -13,7 +13,6 @@ import {
   normalizeAngle,
   pitchLabel,
   rotateToWorld,
-  unprojectGround,
 } from './view.js'
 
 const $ = (id) => document.getElementById(id)
@@ -46,11 +45,12 @@ let lastScene = '',
   lastDiary = '',
   lastUsage = '',
   lastSpokenN = 0,
+  ultimoRadio = null,
   next = 1,
   locked = false
 let syncing = false,
   epoch = 0,
-  pointerWorld = null,
+  ultimoPonto,
   lastHudTick = 0
 
 function node(tag, content, cls) {
@@ -58,6 +58,39 @@ function node(tag, content, cls) {
   if (content !== undefined) el.textContent = content
   if (cls) el.className = cls
   return el
+}
+for (const tipo of ofertas) $('place').add(new Option(label[tipo], tipo))
+function estadoBroto(o) {
+  const segundos = Math.ceil(protecaoRestante(o, state.t))
+  return `${Math.round(o.vigor)}% de vigor · ${segundos ? 'cápsula por ' + segundos + ' s' : 'raízes expostas'}`
+}
+function listaCarga(itens) {
+  const quantidades = new Map()
+  for (const o of itens) {
+    const nome = o.type === 'broto' ? `Broto de ${especies[o.especie]} (${estadoBroto(o)})`
+      : o.type === 'pilha' ? `Pilha (${Math.round(o.carga)}%)` : label[o.type]
+    quantidades.set(nome, (quantidades.get(nome) ?? 0) + 1)
+  }
+  return Array.from(quantidades, ([nome, n]) => n > 1 ? `${n}× ${nome}` : nome).join(', ')
+}
+$('guia-cultivo').textContent = guiaCultivo
+for (const [tipo, receita] of Object.entries(receitas)) {
+  const linha = $('montagens').insertRow()
+  linha.id = 'montagem-' + tipo
+  linha.insertCell().append(node('b', label[tipo]), node('small', receita.uso))
+  linha.insertCell().textContent = listaCarga(receita.insumos.map((type) => ({ type })))
+}
+function atualizarCarga() {
+  const p = state.body, carga = bagLoad(p.items, p.bagWorn)
+  $('massa').textContent = `${p.bagWorn ? 'Mala' : 'Pinças'} · ${num(carga.weightKg)} de ${num(carga.maxKg)} kg · ` +
+    `${num(carga.volumeL)} de ${carga.maxVol} L · Consumo de energia: ${num(carga.energyMult)}×`
+  $('inventario').textContent = listaCarga(p.items) || 'Sem carga.'
+  for (const tipo of Object.keys(receitas))
+    $('montagem-' + tipo).classList.toggle('aprendida', state.recipes.includes(tipo))
+}
+$('bag').onclick = () => {
+  atualizarCarga()
+  modal('carga')
 }
 async function api(path, body) {
   const response = await fetch('/' + path, {
@@ -233,19 +266,19 @@ $('runs').onclick = () =>
     const rows = await api('runs')
     const history = $('history')
     history.replaceChildren()
-    if (!rows.length) history.append(node('p', 'Nenhuma vida iniciada.'))
+    if (!rows.length) history.append(node('p', 'Nenhuma missão iniciada.'))
     for (const r of rows) {
       const line = node('div', undefined, 'life-row'),
         info = node('div')
       info.append(
-        node('b', 'Run ' + r.id + ' · ' + (r.reason || 'Em andamento')),
+        node('b', 'Missão ' + r.id + ' · ' + (r.reason || 'Em andamento')),
         node(
           'small',
           new Date(r.start).toLocaleString('pt-BR') +
             ' · ' +
             r.decisions +
             ' decisões · ' +
-            r.distance.toFixed(1) +
+            r.distance.toFixed(1).replace('.', ',') +
             ' m · ' +
             cash(r.usd, 5),
         ),
@@ -288,14 +321,14 @@ $('reset').onclick = () =>
     await ensureKey()
     resetId = state.id
     $('warning').textContent =
-      'O Run ' +
+      'A missão ' +
       state.id +
-      ' será encerrado de forma definitiva. O histórico e o resumo ficarão preservados. O orçamento mensal continuará o mesmo.'
+      ' será encerrada de forma definitiva. O histórico e o resumo ficarão preservados. O orçamento mensal continuará o mesmo.'
     modal('confirm')
   })
 $('restart').onclick = () =>
   lock(async () => {
-    if (state.id !== resetId) throw new Error('A vida atual mudou.')
+    if (state.id !== resetId) throw new Error('A missão atual mudou.')
     await command('reset')
     $('confirm').close()
     selectTab('global')
@@ -333,7 +366,7 @@ function selectTab(mode) {
   $('scale-hud').hidden = !showRealHud
   if (!showRealHud) {
     $('inspect-hud').hidden = true
-    $('floor-hud').hidden = true
+    $('abrigo').hidden = true
     peek = null
     peekMode = false
   }
@@ -344,10 +377,16 @@ function selectTab(mode) {
   lastScene = ''
   refresh()
 }
-$('mode').onchange = () => selectTab($('mode').value)
+$('mode').onchange = () => {
+  selectTab($('mode').value)
+  sync(true)
+}
 function side() {
   if (!scene) return
-  if (tab !== 'path') return log.observe(scene.obs)
+  if (tab !== 'path') {
+    if (state.percepcoes) log.observe(state.percepcoes)
+    return
+  }
   const key = JSON.stringify(state.notes)
   if (key === lastPanel) return
   lastPanel = key
@@ -358,13 +397,13 @@ function side() {
   reconcile($('details'), rows.length ? rows : [['Sem percurso', 'As observações aparecerão aqui.']])
 }
 
-// Atualiza o HUD flutuante ambiental, barra de escala e som espacial a cada quadro
+// Clima e escala da superfície.
 viewport.setOverlay({
-  onFrame(info, camFocus) {
+  onFrame(info, ponto) {
     if (!info || !scene || !state) return
-    sound.update(scene, state, camFocus, info)
     const now = performance.now()
-    if (now - lastHudTick < 140) return
+    if (now - lastHudTick < 140 && ponto?.x === ultimoPonto?.x && ponto?.y === ultimoPonto?.y) return
+    ultimoPonto = ponto
     lastHudTick = now
 
     const showHud = tab === 'global' || tab === 'known'
@@ -375,34 +414,20 @@ viewport.setOverlay({
       return
     }
 
-    const icon =
-      state.weather === 'Chuva'
-        ? '🌧'
-        : info.atmo.nightAmt > 0.55
-          ? '🌙'
-          : state.weather === 'Nublado'
-            ? '⛅'
-            : info.atmo.golden > 0.35
-              ? '🌅'
-              : '☀'
-    $('atmo-icon').textContent = icon
-    $('atmo-text').textContent =
-      (tab === 'known' ? 'Memória · ' : '') +
-      info.atmo.period +
-      ' · ' +
-      state.weather +
-      ' · ' +
-      state.exposure
+    $('atmo-icon').textContent = info.atmo.chuva ? '☂' : info.atmo.dia < 0.1 ? '☾' : state.vento >= 50 ? '≋' : '☀'
+    $('atmo-text').textContent = (tab === 'known' ? 'Memória' : info.atmo.periodo) +
+      ` · ${state.vento} km/h · O₂ ${num(state.oxigenio)}%`
 
     // Barra de escala física calibrada (16 px = 1 metro)
     const pxPerWorld = canvas.clientWidth / Math.max(1, viewport.width)
     const pxPerMeter = pxPerWorld * UNIT
-    const meters = pxPerMeter > 85 ? 1 : pxPerMeter > 36 ? 2 : pxPerMeter > 16 ? 5 : 10
+    const limite = Math.min(100, canvas.clientWidth * 0.22)
+    const meters = [10, 5, 2, 1, 0.5, 0.25, 0.1].find((m) => m * pxPerMeter <= limite) ?? 0.1
     $('scale-bar').style.width = Math.round(meters * pxPerMeter) + 'px'
-    $('scale-label').textContent = meters + ' m'
+    $('scale-label').textContent = meters < 1 ? meters * 100 + ' cm' : meters + ' m'
 
-    // Inspetor naturalista sob o ponteiro
-    const picked = pointerWorld ? viewport.pick(pointerWorld.x, pointerWorld.y) : null
+    // Inspeção sob o ponteiro, separada dos sensores do Orbe.
+    const picked = ponto ? viewport.pick(ponto.x, ponto.y) : null
     if (picked) {
       $('inspect-title').textContent = picked.title
       $('inspect-detail').textContent = picked.detail
@@ -414,18 +439,26 @@ viewport.setOverlay({
 })
 
 const hint = {
-  terreno: 'Grama em verde, terra em marrom, barro escuro, água em azul e caminhos em ocre.',
-  objetos: 'Amarelo ao alcance · verde-água distante · rosa para animais · centro escuro para sólidos.',
+  terreno: 'Areia em ocre, crosta em bege, cascalho em cinza, detritos em ferrugem e vegetais em verde.',
+  objetos: 'Amarelo ao alcance · turquesa distante · centro verde para vegetais e escuro para obstáculos.',
   termica:
     'Superfície em °C · azul <20 · celeste 20–24 · verde 24–28 · amarelo 28–32 · laranja 32–36 · vermelho ≥36.',
+}
+function indicador(id, titulo, valor, alerta) {
+  const n = clamp(Math.round(valor), 0, 100)
+  const el = $(id)
+  el.textContent = `${titulo} ${n}%`
+  el.style.setProperty('--pct', n + '%')
+  el.classList.toggle('alerta', alerta)
 }
 function refresh() {
   if (!state || !scene) return
   const alive = Boolean(state.id),
     p = state.body
   const local = tab === 'global'
+  document.body.classList.toggle('previa', !alive)
   $('time').textContent =
-    (state.sceneId ? 'Run ' + state.sceneId : 'Prévia') +
+    (state.sceneId ? 'Missão ' + state.sceneId : 'Prévia') +
     ' · Dia ' +
     state.day +
     ' ' +
@@ -434,112 +467,100 @@ function refresh() {
     state.weather
   $('status').textContent = state.status
   $('pause').disabled = !alive
-  $('pause').textContent = state.paused ? 'Retomar' : 'Pausar'
+  $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
-  $('welcome').textContent = state.ended
-    ? 'Run ' + state.sceneId + ' encerrado'
-    : next === 1
-      ? 'O primeiro despertar'
-      : 'Um novo despertar'
-  $('help').textContent = state.ended
-    ? 'A vida terminou por ' + state.ended + '. O histórico está em Runs.'
-    : 'O mundo começa quando você iniciar. A vida usa o OpenRouter e salva localmente as percepções, mensagens e decisões.'
-  $('start').textContent = 'Iniciar Run ' + next
-
-  const energyPct = clamp(Math.round(p.energy), 0, 100)
-  const reservePct = clamp(Math.round(p.reserve), 0, 100)
-  const healthPct = clamp(Math.round(p.health), 0, 100)
-  const joyPct = clamp(Math.round((state.joy ?? 0.28) * 100), 0, 100)
-  $('energy').textContent = 'Energia ' + energyPct + '%'
-  $('energy').style.setProperty('--pct', energyPct + '%')
-  $('reserve').textContent = 'Reserva ' + reservePct + '%'
-  $('reserve').style.setProperty('--pct', reservePct + '%')
-  $('health').textContent = 'Saúde ' + healthPct + '%' + (p.ill ? ' · indisposição' : '')
-  $('health').style.setProperty('--pct', healthPct + '%')
-  $('health').classList.toggle('ill', Boolean(p.ill))
-  $('joy').textContent = 'Alegria ' + joyPct + '%'
-  $('joy').style.setProperty('--pct', joyPct + '%')
-
-  const tempEl = $('temperature')
-  tempEl.textContent = 'Corpo ' + p.temperature.toFixed(1).replace('.', ',') + ' °C · ' + state.exposure
-  tempEl.style.setProperty('--pct', clamp(((p.temperature - 33) / 6) * 100, 10, 100) + '%')
-  tempEl.classList.toggle('warm', p.temperature >= 37.3)
-  tempEl.classList.toggle('cool', p.temperature <= 35.3)
-
-  const bagLimit = state.bagLimit ?? 100
-  const wearingBag = p.bagWorn !== false
-  const load = bagLoad(p.items, wearingBag)
-  const itemCounts = new Map()
-  for (const o of p.items) {
-    const nm = o.type === 'fruto' ? fruit[o.species].name : o.traits?.form || label[o.type] || o.type
-    itemCounts.set(nm, (itemCounts.get(nm) ?? 0) + 1)
+  $('progresso').hidden = !state.sceneId
+  const radio = state.radio
+  const chaveRadio = `${radio.proximo}:${radio.relatorios}`
+  if (chaveRadio !== ultimoRadio) {
+    if (ultimoRadio !== null && alive) sound.radio()
+    ultimoRadio = chaveRadio
+    $('sinal').textContent = radio.mensagem
+    $('estado-radio').textContent = !state.sceneId ? '' : radio.pendente ? 'No aguardo'
+      : `${radio.relatorios} ${radio.relatorios === 1 ? 'relato' : 'relatos'}`
   }
-  const grouped = [...itemCounts.entries()].map(([nm, qty]) => (qty > 1 ? qty + '× ' + nm : nm))
-  const shortList = grouped.length > 5 ? grouped.slice(0, 5).join(', ') + ' (+' + (grouped.length - 5) + ')' : grouped.join(', ')
-  const recipesCount = (state.recipes || []).length
-  const kgTxt = load.weightKg.toFixed(1).replace('.', ',')
-  const bagStatus = wearingBag
-    ? `Mala ${kgTxt}/${BAG_MAX_KG} kg (${p.items.length}/${bagLimit})`
-    : `Sem mala (${p.droppedBag ? p.droppedBag.weightKg.toFixed(1).replace('.', ',') + ' kg no chão' : 'solta'}) · Mãos ${p.items.length}/${HAND_MAX_ITEMS}`
-  $('bag').textContent =
-    bagStatus +
-    ' · ' +
-    p.coins +
-    ' moedas' +
-    (recipesCount ? ' · ' + recipesCount + (recipesCount === 1 ? ' receita' : ' receitas') : '') +
-    (shortList ? ' · ' + shortList : '')
-  $('bag').title =
-    (wearingBag
-      ? `Mala (${kgTxt}/${BAG_MAX_KG} kg · ${load.volumeL.toFixed(1).replace('.', ',')} L · esforço ${Math.round(load.energyMult * 100)}%)`
-      : 'Caminhando sem mala para economizar energia') +
-    (grouped.length ? ': ' + grouped.join(', ') : '')
+  $('especies').textContent = state.missao.descobertas.length
+  $('especies').title = state.missao.descobertas.map((k) => especies[k]).join(', ')
+  $('plantios').textContent = state.missao.plantios
+  $('descendentes').textContent = state.missao.descendentes.length
+  const brotos = p.items.filter((o) => o.type === 'broto')
+  $('transporte').hidden = !brotos.length
+  if (brotos.length) {
+    const urgente = brotos.sort((a, b) =>
+      protecaoRestante(a, state.t) - protecaoRestante(b, state.t) || a.vigor - b.vigor)[0]
+    $('transporte').textContent = `Broto de ${especies[urgente.especie]} · ${estadoBroto(urgente)}`
+    $('transporte').classList.toggle('urgente', protecaoRestante(urgente, state.t) < 20)
+  }
+  $('welcome').textContent = state.ended
+    ? 'Missão ' + state.sceneId + ' encerrada'
+    : 'Vida entre as ruínas'
+  $('help').textContent = state.ended
+    ? 'A missão terminou por ' + state.ended + '. Consulte o histórico para rever o diário.'
+    : 'Quase toda a água desapareceu. O Orbe pilota um robô em busca de brotos. Acompanhe suas decisões e ajude a recuperar o solo.'
+  $('start').textContent = 'Iniciar missão ' + next
+
+  indicador('bateria', 'Bateria', p.bateria, p.bateria < 25)
+  indicador('integridade', 'Integridade', p.integridade, p.integridade < 60)
+  indicador('oxidacao', 'Oxidação', p.oxidacao, p.oxidacao > 15)
+  indicador('alegria', 'Alegria', state.joy * 100, false)
+  $('oxidacao').title = `Umidade do chassi: ${Math.round(p.umidade)}%`
+  const tempEl = $('temperatura')
+  tempEl.textContent = 'Chassi ' + p.temperatura.toFixed(1).replace('.', ',') + ' °C'
+  tempEl.title = `Exposição: ${state.exposure} · Ventoinha: ${num(state.telemetria.ventoinhaRPM)} rpm`
+  tempEl.style.setProperty('--pct', clamp(p.temperatura / 65 * 100, 0, 100) + '%')
+  tempEl.classList.toggle('warm', p.temperatura >= 55)
+  tempEl.classList.toggle('cool', p.temperatura < 30)
+  const carga = bagLoad(p.items, p.bagWorn)
+  $('bag').textContent = p.bagWorn
+    ? `Mala · ${num(carga.weightKg)}/${carga.maxKg} kg`
+    : `Pinças · ${p.items.length}/${HAND_MAX_ITEMS} itens`
+  $('bag').title = listaCarga(p.items) || 'Ver carga e guia de montagem'
+  if ($('carga').open) atualizarCarga()
   if (budget) $('spend').textContent = 'OpenRouter · ' + cash(budget.used, 4) + ' de ' + cash(budget.limit)
   for (const el of all('#chat input,#chat button')) el.disabled = !alive
-  $('move').disabled = $('place').disabled = $('feed-orbe').disabled = !local || !alive || state.inFlight
+  $('place').disabled = !local || !alive || state.inFlight
+  if (p.inside) {
+    move = peekMode = false
+    peek = null
+  }
+  $('move').disabled = $('place').disabled || Boolean(p.inside)
+  $('pilha').disabled = !alive || state.inFlight || Boolean(p.inside && !p.desligado)
+  $('pilha').textContent = p.desligado ? 'Reiniciar com pilha' : 'Enviar pilha'
   $('pet-orbe').disabled = $('tickle-orbe').disabled = !alive
   $('move').setAttribute('aria-pressed', String(move))
   $('peek-toggle').setAttribute('aria-pressed', String(peekMode || Boolean(peek)))
-  $('peek-toggle').disabled = !local
-  const activeInside = state.inside
-  if (activeInside) {
-    const fl = activeInside.floor === 0 ? 'Térreo' : activeInside.floor + 1 + 'º andar'
-    const furn = state.inFurniture ? ' · em ' + (label[state.inFurniture.type] ?? state.inFurniture.type) : ''
-    $('floor-label').textContent = 'Interior: ' + activeInside.name + ' · ' + fl + furn
-    $('floor-down').hidden = $('floor-up').hidden = $('floor-close').hidden = true
-    $('floor-hud').hidden = tab !== 'global' && tab !== 'known'
-  } else if (peek && local) {
-    const fl = peek.floor === 0 ? 'Térreo' : peek.floor + 1 + 'º andar'
-    $('floor-label').textContent = 'Corte 3D: ' + peek.name + ' · ' + fl + '/' + peek.totalFloors
-    $('floor-down').hidden = $('floor-up').hidden = peek.totalFloors <= 1
-    $('floor-down').disabled = peek.floor <= 0
-    $('floor-up').disabled = peek.floor >= peek.totalFloors - 1
-    $('floor-close').hidden = false
-    $('floor-hud').hidden = false
-  } else {
-    $('floor-hud').hidden = true
+  $('peek-toggle').disabled = !local || Boolean(p.inside)
+  const alvo = state.inside ?? peek
+  $('abrigo').hidden = !alvo || !(local || (tab === 'known' && state.inside))
+  if (alvo) {
+    const conteiner = scene.items.find((o) => o.id === alvo.id)
+    const estoque = conteiner?.estoque ?? []
+    $('deposito').textContent = (state.inside ? 'Abrigado' : 'Contêiner') +
+      ` · v${alvo.id} · ${estoque.length}/${LIMITE_DEPOSITO} · ${listaCarga(estoque) || 'Depósito vazio'}`
+    $('fechar-deposito').hidden = Boolean(state.inside)
+    if (!conteiner && peek) peek = null
   }
   $('world').classList.toggle('action', move || peekMode || !!$('place').value)
   $('scale').textContent = Math.round(scale * 100) + '%'
   updateRotationUi()
   $('hint').hidden = alive && local && !move && !peekMode && !$('place').value
-  $('hint').textContent = !alive
-    ? 'Cenário de prévia · sem consumo'
-    : sensory(tab)
+  $('hint').textContent = sensory(tab)
       ? hint[tab]
       : tab === 'path'
         ? 'Traçado percorrido e observações por local'
         : tab === 'known'
           ? 'Último registro de cada lugar · áreas escuras sem registro'
           : move
-            ? 'Clique no destino ou arraste o bichinho.'
+            ? 'Clique no destino ou arraste o robô.'
             : peekMode
-              ? 'Clique em qualquer casa, loja, cabana ou prédio para abrir o interior em corte 3D.'
+              ? 'Clique em um contêiner para ver os itens guardados.'
               : $('place').value
                 ? 'Clique no local para colocar o objeto.'
-                : 'Arraste para explorar · role para ampliar · botão direito segurado gira 360° e inclina em 3D'
+                : 'Arraste para explorar · Role para ampliar · Gire e incline com o botão direito'
   canvas.title = $('hint').hidden ? $('hint').textContent : ''
   viewport.setOverlay({ place: $('place').value, move, peek: local ? peek : null })
   if (!lastError) notify()
+  sound.update(state, focus())
   side()
   paint()
 }
@@ -600,34 +621,15 @@ $('peek-toggle').onclick = () => {
     peekMode = true
     const p = focus()
     const near = (scene?.items || [])
-      .filter((o) => enterableBuilding(o.type))
+      .filter((o) => o.type === 'conteiner')
       .sort((a, b) => dist(a, p) - dist(b, p))[0]
-    if (near && dist(near, p) < 160) {
-      const spec = buildingSpec(near)
-      const floors = scene?.interiors?.[near.id]?.totalFloors ?? buildingFloors(near)
-      peek = {
-        buildingId: near.id,
-        name: spec?.name || label[near.type] || near.type,
-        floor: 0,
-        totalFloors: floors,
-      }
-    }
+    if (near && dist(near, p) < 160) peek = { id: near.id }
   }
   move = false
   $('place').value = ''
   refresh()
 }
-$('floor-down').onclick = () => {
-  if (!peek || peek.floor <= 0) return
-  peek = { ...peek, floor: peek.floor - 1 }
-  refresh()
-}
-$('floor-up').onclick = () => {
-  if (!peek || peek.floor >= peek.totalFloors - 1) return
-  peek = { ...peek, floor: peek.floor + 1 }
-  refresh()
-}
-$('floor-close').onclick = () => {
+$('fechar-deposito').onclick = () => {
   peek = null
   peekMode = false
   refresh()
@@ -641,7 +643,7 @@ function triggerCare(btn, kind) {
     await command('care', { kind })
   })
 }
-$('feed-orbe').onclick = () => triggerCare($('feed-orbe'), 'alimentar')
+$('pilha').onclick = () => triggerCare($('pilha'), 'pilha')
 $('pet-orbe').onclick = () => triggerCare($('pet-orbe'), 'carinho')
 $('tickle-orbe').onclick = () => triggerCare($('tickle-orbe'), 'cocegas')
 $('center').onclick = () => {
@@ -664,21 +666,12 @@ canvas.onwheel = (e) => {
   zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1)
 }
 canvas.oncontextmenu = (e) => e.preventDefault()
-function coords(e) {
-  const rect = canvas.getBoundingClientRect(),
-    p = focus()
-  const vx = ((e.clientX - rect.left - rect.width / 2) * viewport.width) / rect.width
-  const vy = ((e.clientY - rect.top - rect.height / 2) * viewport.height) / rect.height
-  const world = unprojectGround(vx, vy, p, rotation, pitch)
-  return { x: Math.round(world.x), y: Math.round(world.y) }
-}
 canvas.onpointerleave = () => {
-  pointerWorld = null
-  viewport.setOverlay({ pointerWorld: null })
+  viewport.setOverlay({ ponteiro: null })
   $('inspect-hud').hidden = true
 }
 canvas.onpointerdown = (e) => {
-  if (sensory(tab) || gesture) return
+  if (!state || !scene || sensory(tab) || gesture) return
   const rotating = e.button === 2 || (e.button === 0 && e.shiftKey)
   if (rotating) {
     canvas.setPointerCapture(e.pointerId)
@@ -687,10 +680,12 @@ canvas.onpointerdown = (e) => {
     return
   }
   if (e.button !== 0) return
-  const point = coords(e)
+  const point = viewport.pontoNoMapa(e)
   const carry =
     state.id &&
     tab === 'global' &&
+    !state.inside &&
+    !peekMode &&
     !state.inFlight &&
     !$('place').value &&
     (move || dist(point, state.body) < 10)
@@ -719,24 +714,22 @@ canvas.onpointerdown = (e) => {
   }
 }
 canvas.onpointermove = (e) => {
+  if (state && scene && !sensory(tab))
+    viewport.setOverlay({ ponteiro: { clientX: e.clientX, clientY: e.clientY } })
   if (gesture?.kind === 'rotate') {
     const turnYaw = ((e.clientX - gesture.x) / Math.max(1, canvas.clientWidth)) * Math.PI * 2.2
     const turnPitch = ((e.clientY - gesture.y) / Math.max(1, canvas.clientHeight)) * 1.65
     setOrbit(gesture.rotation - turnYaw, gesture.pitch + turnPitch)
     return
   }
-  if (state && scene && !sensory(tab)) {
-    pointerWorld = coords(e)
-    viewport.setOverlay({ pointerWorld })
-  }
-  if (!gesture || gesture.kind === 'rotate' || gesture.place) return
+  if (!gesture || gesture.place) return
   if (gesture.carry) {
-    gesture.point = coords(e)
+    gesture.point = viewport.pontoNoMapa(e)
     state = { ...state, body: { ...state.body, held: true, ...gesture.point } }
     paint()
   } else {
     const dx = ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth
-    const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / Math.max(0.25, Math.sin(gesture.pitch))
+    const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / (tab === 'path' ? 1 : Math.sin(gesture.pitch))
     const shift = rotateToWorld(-dx, -dy, gesture.rotation)
     center = {
       x: clamp(gesture.center.x + shift.x, -1340, 1440),
@@ -754,7 +747,7 @@ async function finishDrag(e, cancel) {
     return
   }
   const action = gesture
-  const point = coords(e)
+  const point = viewport.pontoNoMapa(e)
   gesture = null
   try {
     if (action.carry) {
@@ -772,11 +765,7 @@ async function finishDrag(e, cancel) {
     } else if (!cancel && tab === 'global' && Math.hypot(e.clientX - action.x, e.clientY - action.y) < 6) {
       const hit = viewport.pick(point.x, point.y)
       if (hit?.enterable && (peekMode || peek)) {
-        if (peek?.buildingId === hit.id) {
-          peek = null
-        } else {
-          peek = { buildingId: hit.id, name: hit.title, floor: 0, totalFloors: hit.floors || 1 }
-        }
+        peek = peek?.id === hit.id ? null : { id: hit.id }
       } else if (peekMode && !hit?.enterable) {
         peek = null
       }
@@ -798,7 +787,8 @@ async function sync(force = false) {
   if (force) epoch++
   const run = epoch
   try {
-    const now = await api('state')
+    const lerSensores = tab !== 'path' && log.key === 'percepcoes'
+    const now = await api(lerSensores ? 'state?percepcoes' : 'state')
     if (run !== epoch) return
     if (gesture?.carry) return
     state = now
@@ -806,20 +796,26 @@ async function sync(force = false) {
     if (changed) {
       previousId = state.sceneId
       lastSpokenN = 0
+      ultimoRadio = null
+      $('radio').open = !state.sceneId
+      peek = null
+      peekMode = false
       log.reset(state.sceneId)
       viewport.setOverlay({ whisper: null })
       center = null
       lastScene = ''
     }
-    const needPath = tab === 'path' || sensory(tab)
     const key = [
       state.sceneId,
-      log.key,
       state.generating,
-      Math.floor(state.t / 10),
+      state.ambienteEm,
+      state.inside?.id,
+      state.body.desligado,
+      state.plan?.kind,
+      state.weather,
       state.turn,
       state.changed,
-      needPath ? state.routeSize : 0,
+      tab !== 'global' ? state.posicaoEm : 0,
       state.paused,
       state.ended,
     ].join(':')
@@ -839,7 +835,7 @@ async function sync(force = false) {
       scene = map
       if (rows) next = (rows[0]?.id ?? 0) + 1
       if (page) {
-        const hadHistory = lastSpokenN > 0
+        const hadHistory = Boolean(log.newest)
         const latestSpeech = [...page.rows].reverse().find((r) => r.tipo === 'falar')
         if (latestSpeech && latestSpeech.n > lastSpokenN) {
           lastSpokenN = latestSpeech.n

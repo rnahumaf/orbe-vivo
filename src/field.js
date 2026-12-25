@@ -1,109 +1,107 @@
-import { cell, dist, ground, noise, visible, blocked, position } from '../public/land.js'
-import { fruit } from '../public/nature.js'
+import { aoAlcance, blocked, cell, clamp, dist, label, noise, position, radius, visible, vivo } from '../public/land.js'
+import { centro, moisture } from '../public/soil.js'
+import { UMIDADE_PLANTIO } from '../public/nature.js'
 import { bearings, direction, offset } from './navigation.js'
+import { molhar } from './hydrology.js'
+import { locaisParaSoltar, object } from './ruinas.js'
 
-export function workSite(s, directionKey, reach) {
-  const point = position(offset(s.body, direction(directionKey), reach))
-  if (
-    !visible(s, s.body, point.x, point.y) ||
-    blocked(s, point) ||
-    ground(point.x, point.y, s.seed, s.level) === 'ponte'
-  )
-    return null
-  return point
+export function workSite(s, rumo, alcance = 10) {
+  if (s.body.inside || !bearings.includes(rumo)) return null
+  const p = offset(s.body, direction(rumo), alcance)
+  const ponto = centro(cell(p.x, p.y))
+  return visible(s, s.body, ponto.x, ponto.y) && !blocked(s, ponto) ? ponto : null
 }
 
-// O depósito ocupa uma célula fixa. Cobrir a escavação com um
-// caminho não recompõe seu conteúdo.
-function deposit(s, p) {
-  const key = cell(p.x, p.y)
-  if (s.dug[key] || s.soil[key] === 'terra') return null
-  const [x, y] = key.split(',').map(Number)
-  const n = noise(x, y, s.seed + 610)
-  if (n >= 0.11) return null
-  return n < 0.055
-    ? {
-        form: 'lâmina de ardósia',
-        material: 'ardósia',
-        grams: 520,
-        strength: 76,
-        portable: true,
-        build: 'mureta',
-      }
-    : {
-        form: 'feixe de raízes flexíveis',
-        material: 'fibra',
-        grams: 270,
-        strength: 44,
-        portable: true,
-        build: 'abrigo',
-      }
+// Cada depósito é finito e independe do instante da escavação.
+function deposito(s, p) {
+  const chave = cell(p.x, p.y)
+  if (s.dug[chave]) return null
+  const n = noise(p.x, p.y, s.seed + 610)
+  if (n < 0.008) return 'agua'
+  if (n < 0.045) return 'substrato'
+  if (n < 0.08) return 'peca'
+  if (n < 0.18) return 'sucata'
+  return null
 }
-export function hollowGround(s) {
-  return bearings.filter((key) => {
-    const site = workSite(s, key, 9)
-    return site && deposit(s, site)
-  })
-}
-export function uncover(s, point) {
-  const traits = deposit(s, point)
-  s.dug[cell(point.x, point.y)] = true
-  return traits
-}
-export function fertile(s, site) {
-  return site && s.soil[cell(site.x, site.y)] === 'terra' && s.items.every((o) => dist(o, site) >= 10)
-}
-export function irrigated(s, point, flooded) {
-  if (!flooded?.size) return false
-  const [cx, cy] = cell(point.x, point.y).split(',').map(Number)
-  for (let dy = -2; dy <= 2; dy++)
-    for (let dx = -2; dx <= 2; dx++) if (flooded.has(cx + dx + ',' + (cy + dy))) return true
-  return false
-}
-export function plantingSites(s) {
-  return bearings.filter((key) => fertile(s, workSite(s, key, 9)))
-}
-export const viableSeed = (o) => o?.type === 'fruto' && !o.rot
-// A encomenda muda uma vez por dia. O valor só é anunciado no próprio balcão.
-export function order(shop, clock) {
-  return (shop.id + Math.floor(clock / 86400)) % fruit.length
-}
-export function price(o, shop, clock) {
-  if (shop?.type !== 'loja') return 0
-  if (viableSeed(o)) return o.species === order(shop, clock) ? 5 : 2
-  return o.type === 'material' ? 3 : 0
-}
-
-// Mesmo estímulo no relato e no gatilho. A faixa entre entrada e saída
-// impede que um passo curto na borda da percepção gere um novo despertar.
-function nearestScent(s) {
-  let best = Infinity,
-    smell = 'vegetação',
-    source
-  for (const o of s.items) {
-    if (o.type !== 'fruto') continue
-    const label = o.rot ? 'Cheiro azedo' : 'Cheiro ' + fruit[o.species].scent
-    const d = dist(s.body, o) - (label === s.plan?.scent ? 5 : 0)
-    if (d >= 20 || d >= best || !visible(s, s.body, o.x, o.y)) continue
-    best = d
-    smell = label
-    source = o
+export const monteEm = (s, p) => s.items.find((o) => o.type === 'monte' && dist(o, p) <= radius(o))
+const livre = (s, p) => s.items.every((o) => dist(o, p) > radius(o) + 1)
+export function locaisDeTrabalho(s) {
+  const locais = { escavar: [], preparar: [], plantar: [], regar: [], oco: [] }
+  if (s.body.inside) return locais
+  for (const rumo of bearings) {
+    const p = workSite(s, rumo)
+    if (!p || !livre(s, p)) continue
+    const tipo = s.soil[cell(p.x, p.y)]
+    if (tipo === 'canteiro') {
+      if (moisture(s, p.x, p.y) >= UMIDADE_PLANTIO) locais.plantar.push(rumo)
+      if (moisture(s, p.x, p.y) < 0.45) locais.regar.push(rumo)
+    } else if (tipo === 'terra') locais.preparar.push(rumo)
+    else {
+      locais.escavar.push(rumo)
+      if (deposito(s, p)) locais.oco.push(rumo)
+    }
   }
-  return { smell, source }
+  return locais
+}
+export function escavar(s, plano, emit) {
+  const p = workSite(s, plano.direcao)
+  const monte = plano.alvo ? s.items.find((o) => 'v' + o.id === plano.alvo) : p && monteEm(s, p)
+  let tipo
+  if (monte) {
+    if (monte.type !== 'monte' || !aoAlcance(s.body, monte) || !visible(s, s.body, monte.x, monte.y))
+      return 'O morro saiu do alcance.'
+    const n = noise(monte.x + monte.camadas * 37, monte.y, s.seed + 842)
+    tipo = n < 0.012 ? 'broto' : n < 0.05 ? 'agua' : n < 0.15 ? 'substrato' :
+      n < 0.27 ? 'pilha' : n < 0.41 ? 'peca' : n < 0.59 ? 'circuito' : 'sucata'
+  } else {
+    if (plano.alvo || !p || !locaisDeTrabalho(s).escavar.includes(plano.direcao))
+      return 'Solo ocupado ou já escavado.'
+    tipo = deposito(s, p)
+  }
+  const local = tipo && locaisParaSoltar(s, monte ?? p, [tipo])?.[0]
+  if (tipo && !local) return 'Preciso liberar espaço para os achados antes de cavar.'
+  if (monte) {
+    monte.camadas--
+    if (!monte.camadas) s.items.splice(s.items.indexOf(monte), 1)
+    emit('escavacao', { monte: monte.id, camadas: monte.camadas })
+  } else {
+    const chave = cell(p.x, p.y)
+    s.dug[chave] = true
+    s.soil[chave] = 'terra'
+    delete s.wear[chave]
+    emit('solo', { celula: chave, tipo: 'terra', posicao: p })
+  }
+  if (!tipo) return 'Terra exposta. Preciso de água e substrato para preparar o canteiro.'
+  const achado = object(s, tipo, local.x, local.y, true)
+  const texto = `Encontrei ${label[tipo].toLowerCase()} ao cavar.`
+  emit('achado', { objeto: achado, texto })
+  return texto
 }
 
-export const scent = (s) => nearestScent(s).smell
-
-export function smellChange(s, note) {
-  const { smell: odor, source } = nearestScent(s)
-  const old = s.plan.scent
-  s.plan.scent = odor
-  if (old === odor || typeof old !== 'string') return false
-  note(odor)
-  s.aromas[old] = s.t
-  const last = s.aromas[odor]
-  s.aromas[odor] = s.t
-  // O cheiro anunciado pelo próprio alvo já foi apresentado ao Jev.
-  if (source && s.lastAction?.alvo === 'v' + source.id && !source.rot) return false
-  return odor !== 'vegetação' && (last === undefined || s.t - last >= 60)
+export function preparar(s, rumo, emit) {
+  if (!locaisDeTrabalho(s).preparar.includes(rumo)) return 'Preciso de terra livre e escavada.'
+  const itens = s.body.items
+  const agua = itens.find((o) => o.type === 'agua'), substrato = itens.find((o) => o.type === 'substrato')
+  if (!agua || !substrato) return 'Faltam água ou substrato para o canteiro.'
+  const p = workSite(s, rumo)
+  s.soil[cell(p.x, p.y)] = 'canteiro'
+  molhar(s, p, 0.46)
+  s.body.items = itens.filter((o) => o !== agua && o !== substrato)
+  const texto = 'Canteiro preparado. Posso transplantar enquanto houver umidade.'
+  emit('canteiro', { posicao: p, agua: agua.id, substrato: substrato.id, texto })
+  return texto
+}
+export function regar(s, alvo, rumo, emit) {
+  const solo = !alvo && locaisDeTrabalho(s).regar.includes(rumo) && workSite(s, rumo)
+  if (!solo && (!vivo(alvo) || !aoAlcance(s.body, alvo))) return 'Não há cultivo ao alcance.'
+  const ponto = alvo || solo
+  const i = s.body.items.findIndex((o) => o.type === 'agua')
+  if (i < 0) return 'Não tenho água para regar.'
+  if (moisture(s, ponto.x, ponto.y) >= 0.75) return 'Já há água suficiente.'
+  const [agua] = s.body.items.splice(i, 1)
+  molhar(s, ponto, 0.48)
+  if (alvo) alvo.vigor = clamp(alvo.vigor + 14, 0, 100)
+  const texto = 'Usei uma ampola de água para regar.'
+  emit('rega', { agua: agua.id, posicao: position(ponto), texto })
+  return texto
 }
