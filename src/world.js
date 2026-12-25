@@ -18,15 +18,23 @@ import { exposure, initialTemperature, sky, surfaceHeat, terrain } from '../publ
 import { canalFlow, coverAt, moisture, muddy, soilName } from '../public/soil.js'
 import {
   AVENUE_ORIGIN,
-  BUILDING_ARCH,
-  HOUSE_ARCH,
-  SHOP_ARCH,
+  MAX_RIVER_LEVEL,
+  NORTH_ROAD_Y,
+  WALK_HALF,
+  blockCoords,
   buildingSpec,
   cityZone,
+  planBlockLots,
+  validateBuildingPlacement,
+  validateObjectPlacement,
 } from '../public/city.js'
 import { prepareGround, updateGround } from './hydrology.js'
 import {
+  activeItems,
+  BAG_LIMIT,
   builds,
+  enterableBuilding,
+  enterableFurniture,
   portable,
   radius,
   TILE,
@@ -47,10 +55,23 @@ import {
   round,
   clamp,
 } from '../public/land.js'
+import {
+  availableMeals,
+  bagSummary,
+  canDisassemble,
+  craftableRecipes,
+  RECIPES,
+} from './crafting.js'
+import { currentFloor, currentInterior } from './interior.js'
 
 export function restoreEnvironment(s) {
   s.body.temperature ??= initialTemperature
   s.body.effort ??= 0
+  s.body.z ??= 0
+  s.body.inside ??= null
+  s.body.inFurniture ??= null
+  s.interiors ??= {}
+  s.recipes ??= []
   s.soil ??= {}
   s.roofs ??= []
   s.frontiers ??= []
@@ -146,105 +167,85 @@ export function expand(s, initial = false, emit) {
     cx = Math.floor(s.body.x / TILE),
     cy = Math.floor(s.body.y / TILE)
 
-  function chooseBuilding(type, x, y, forcedVariant = null) {
-    const count =
-      type === 'casa'
-        ? HOUSE_ARCH.length - 1
-        : type === 'predio'
-          ? BUILDING_ARCH.length
-          : SHOP_ARCH[type]?.length ?? 1
-    const variant =
-      forcedVariant ?? Math.floor(noise(x * 3 + 11, y * 5 + 17, s.seed + 733) * count)
-    const scale =
-      Math.round((0.9 + noise(x * 7 + 3, y * 11 + 5, s.seed + 739) * 0.24) * 100) / 100
-    const spec = buildingSpec({ type, variant })
-    const r = Math.max(14, Math.round((spec?.r ?? 17) * scale))
-    return { variant, scale, radius: r }
+  const placeValidatedBuilding = (lot) => {
+    if (!validateBuildingPlacement(lot, s.seed, s.items, { body: s.body })) return null
+    const b = object(s, lot.type, lot.x, lot.y, !initial)
+    b.variant = lot.variant
+    b.scale = lot.scale ?? 1
+    b.radius = lot.radius ?? Math.round((buildingSpec(b)?.r ?? 17) * b.scale)
+    return b
   }
 
-  function buildingBox(type, x, y, variant, scale = 1) {
-    const spec = buildingSpec({ type, variant })
-    const w = ((spec?.w ?? 196) / 4.2) * scale
-    const h = ((spec?.h ?? 186) / 4.2) * scale
-    return { x0: x - w * 0.5, x1: x + w * 0.5, yTop: y - h, yBot: y, w, h }
-  }
-
-  function canPlaceBuilding(x, y, type, meta) {
-    if (ground(x, y, s.seed, 20) !== 'grama') return false
-    if (dist({ x, y }, s.body) < 34) return false
-    const box = buildingBox(type, x, y, meta.variant, meta.scale)
-    // Garante que a base inteira fique no quarteirão e o topo nunca avance sobre a rua ao norte
-    if (
-      cityZone(box.x0 + 2, y, s.seed, s.level) !== 'quarteirao' ||
-      cityZone(box.x1 - 2, y, s.seed, s.level) !== 'quarteirao' ||
-      cityZone(box.x0 + 2, y - 16, s.seed, s.level) !== 'quarteirao' ||
-      cityZone(box.x1 - 2, y - 16, s.seed, s.level) !== 'quarteirao' ||
-      cityZone(x, y - Math.min(box.h * 0.62, 54), s.seed, s.level) === 'rua'
-    )
-      return false
-    for (const o of s.items) {
-      if (['casa', 'predio', 'loja', 'farmacia'].includes(o.type)) {
-        const ob = buildingBox(o.type, o.x, o.y, o.variant, o.scale ?? 1)
-        const hOverlap = box.x0 - 4 < ob.x1 && box.x1 + 4 > ob.x0
-        if (!hOverlap) continue
-        // Sem sobreposição visual 2.5D: o prédio mais ao sul nunca encobre a porta do prédio ao norte
-        const north = box.yBot <= ob.yBot ? box : ob
-        const south = box.yBot <= ob.yBot ? ob : box
-        if (south.yTop < north.yBot - 6) return false
-      } else if (dist(o, { x, y }) <= meta.radius + radius(o) + 4) {
-        return false
-      }
-    }
-    return true
-  }
-
-  function canPlace(x, y, type, pad = 6, customRadius = null) {
-    if (ground(x, y, s.seed, 20) !== 'grama') return false
-    if (dist({ x, y }, s.body) < 34) return false
-    if (Math.abs(x - AVENUE_ORIGIN) < 16 && Math.abs(y - stream(x, s.seed)) < 32) return false
-    const r = customRadius ?? radius({ type })
-    return s.items.every((o) => dist(o, { x, y }) > r + radius(o) + pad)
+  const placeValidatedObject = (type, x, y, allowedZones, opts = {}) => {
+    const probe = { type, x, y, stage: opts.stage ?? 2, size: opts.size ?? 6 }
+    if (!validateObjectPlacement(probe, s.seed, allowedZones, s.items, { body: s.body, ...opts })) return null
+    const created = object(s, type, x, y, Boolean(opts.wild))
+    if (opts.species != null) created.species = opts.species
+    if (opts.stage != null) created.stage = opts.stage
+    if (opts.size != null) created.size = opts.size
+    return created
   }
 
   if (initial) {
-    // Praça Central Beira-Rio ao redor do despertar (160, 171) + rua comercial variada na Orla Norte
-    const pit = object(s, 'arvore', 124, 154)
-    pit.species = 0 // Pitangueira autêntica logo ao lado do Orbe
-    pit.stage = 2
-    for (const [type, x, y, variant, scale] of [
-      ['fruto', 136, 163],
-      ['fruto', 183, 182],
-      ['erva', 202, 157],
-      ['pedra', 102, 204],
-      ['fonte', 142, 194],
-      ['banco', 112, 182],
-      ['banco', 186, 160],
-      ['poste', 207, 156],
-      ['poste', 245, 156],
-      ['poste', 207, 214],
-      ['poste', 245, 214],
-      ['poste', 207, 44],
-      ['poste', 245, 44],
-      ['farmacia', 144, 58, 0, 1.0],
-      ['loja', 301, 58, 0, 1.0],
-      ['casa', 76, 58, 1, 1.0],
-      ['casa', 362, 58, 4, 0.96],
-      ['predio', 462, 58, 0, 1.0],
-      ['banco', 274, 82],
-      ['placa', 199, 82],
-      ['tronco', 284, 172],
+    // 1) Fachada comercial e residencial validada nos quarteirões ao norte da Marginal Norte (y = 2)
+    const northRowY = NORTH_ROAD_Y - WALK_HALF - 4 // y = 2 (recuo limpo atrás da calçada norte!)
+    for (const [type, x, variant, scale] of [
+      ['casa', 82, 1, 1.0],
+      ['farmacia', 142, 0, 1.0],
+      ['casa', 186, 4, 0.96],
+      ['loja', 272, 0, 1.0],
+      ['predio', 326, 0, 1.0],
+      ['predio', 376, 5, 0.96],
     ]) {
-      const created = object(s, type, x, y)
-      if (variant != null) {
-        created.variant = variant
-        created.scale = scale ?? 1
-        const spec = buildingSpec(created)
-        if (spec) created.radius = Math.round(spec.r * created.scale)
-      }
+      const spec = buildingSpec({ type, variant })
+      placeValidatedBuilding({
+        type,
+        x,
+        y: northRowY,
+        variant,
+        scale,
+        radius: Math.round((spec?.r ?? 17) * scale),
+      })
     }
-    // Canteiro urbano ajardinado no parque leste
-    for (let x = 294; x < 336; x += 12)
-      for (let y = 148; y < 166; y += 10) object(s, x % 3 ? 'broto' : 'erva', x, y)
+
+    // 2) Praça Central Beira-Rio, Pitangueira autêntica, chafariz, bancos e postes sobre as calçadas
+    placeValidatedObject('arvore', 120, 160, ['parque'], { species: 0, stage: 2, pad: 6 })
+    placeValidatedObject('fonte', 142, 194, ['praca'], { pad: 4 })
+    placeValidatedObject('banco', 112, 194, ['parque', 'praca'], { pad: 4 })
+    placeValidatedObject('banco', 188, 166, ['parque'], { pad: 4 })
+    placeValidatedObject('banco', 274, 66, ['parque'], { pad: 4 })
+    placeValidatedObject('placa', 202, 70, ['parque'], { pad: 4 })
+    placeValidatedObject('tronco', 286, 174, ['parque'], { pad: 4 })
+    placeValidatedObject('pedra', 96, 204, ['parque'], { pad: 4, size: 6 })
+    placeValidatedObject('fruto', 134, 168, ['parque'], { species: 0, pad: 3 })
+    placeValidatedObject('fruto', 184, 184, ['parque'], { pad: 3 })
+    placeValidatedObject('erva', 198, 158, ['parque'], { pad: 3 })
+    // Arbustos floridos ornamentais em canteiros do Parque Beira-Rio (hibisco, azaleia, manacá, alamanda, jasmim, hortênsia!)
+    for (const [ax, ay, asp] of [
+      [172, 160, 0],
+      [200, 174, 1],
+      [160, 206, 2],
+      [126, 208, 3],
+      [178, 208, 4],
+      [256, 172, 5],
+      [258, 76, 1],
+    ]) {
+      placeValidatedObject('arbusto', ax, ay, ['parque'], { species: asp, pad: 3 })
+    }
+    for (const [px, py] of [
+      [211, 160],
+      [241, 160],
+      [211, 210],
+      [241, 210],
+      [211, 52],
+      [241, 52],
+    ]) {
+      placeValidatedObject('poste', px, py, ['calcada'], { pad: 6 })
+    }
+    // Canteiro urbano ajardinado no parque leste (validado contra rio e colisões)
+    for (let x = 296; x < 336; x += 14)
+      for (let y = 158; y < 176; y += 12)
+        placeValidatedObject(x % 3 ? 'broto' : 'erva', x, y, ['parque'], { pad: 3 })
   }
 
   const minTy = initial ? cy - 2 : cy - 1
@@ -259,95 +260,65 @@ export function expand(s, initial = false, emit) {
       const x0 = tx * TILE,
         y0 = ty * TILE
 
-      // 1. Quarteirões urbanos com lotes orgânicos, dimensões variadas e zero sobreposição de fachadas
-      // Percorre faixas de sul para norte para abrigar desde casas térreas até edifícios de 4 andares dentro do quarteirão
-      for (const baseGy of [70, 44, 18, 86]) {
-        let cursorX = 8 + Math.floor(noise(tx * 13 + baseGy, ty * 29, s.seed + 41) * 10)
-        while (cursorX < TILE - 2) {
-          const gy = baseGy + Math.floor((noise(tx * 19 + cursorX, ty * 23 + baseGy, s.seed + 37) - 0.5) * 8)
-          const x = x0 + cursorX
-          const y = y0 + gy
-          const z = cityZone(x, y, s.seed, s.level)
-          if (z !== 'quarteirao') {
-            cursorX += 16
-            continue
+      // 1. Quarteirões urbanos subdivididos por lotes arquitetônicos determinísticos (sem invasão de vias ou água!)
+      const b0 = blockCoords(x0 + 1, y0 + 1)
+      const b1 = blockCoords(x0 + TILE - 1, y0 + TILE - 1)
+      for (let by = b0.by; by <= b1.by; by++) {
+        for (let bx = b0.bx; bx <= b1.bx; bx++) {
+          const lots = planBlockLots(bx, by, s.seed)
+          for (const lot of lots) {
+            if (Math.floor(lot.x / TILE) !== tx || Math.floor(lot.y / TILE) !== ty) continue
+            placeValidatedBuilding(lot)
           }
-          const r = noise(x, y, s.seed + 521)
-          const nearAnyStreet =
-            cityZone(x, y + 24, s.seed, s.level) === 'calcada' ||
-            cityZone(x, y - 24, s.seed, s.level) === 'calcada' ||
-            cityZone(x - 24, y, s.seed, s.level) === 'calcada' ||
-            cityZone(x + 24, y, s.seed, s.level) === 'calcada'
-          if (r < 0.88) {
-            let bType = 'casa'
-            if (nearAnyStreet && r < 0.13) bType = 'loja'
-            else if (nearAnyStreet && r < 0.19) bType = 'farmacia'
-            else if (r < 0.54) bType = 'predio'
-            let meta = chooseBuilding(bType, x, y)
-            let placed = canPlaceBuilding(x, y, bType, meta)
-            if (!placed && bType === 'predio') {
-              for (const alt of [
-                (meta.variant + 2) % BUILDING_ARCH.length,
-                (meta.variant + 5) % BUILDING_ARCH.length,
-                6,
-                0,
-              ]) {
-                meta = chooseBuilding('predio', x, y, alt)
-                placed = canPlaceBuilding(x, y, bType, meta)
-                if (placed) break
-              }
-            }
-            if (!placed && bType === 'predio') {
-              bType = 'casa'
-              meta = chooseBuilding('casa', x, y)
-              placed = canPlaceBuilding(x, y, bType, meta)
-            }
-            if (placed) {
-              const b = object(s, bType, x, y, true)
-              Object.assign(b, meta)
-              cursorX += Math.round(meta.radius * 2 + 6 + noise(x + 3, y, s.seed + 53) * 12)
-              continue
-            }
-          } else if (r < 0.96 && canPlace(x, y, 'arvore', 6)) {
-            object(s, 'arvore', x, y, true)
-          }
-          cursorX += 16
         }
       }
 
-      // 2. Mobiliário urbano nas calçadas (postes de iluminação, bancos, árvores de calçada)
-      for (let gy = 10; gy < TILE; gy += 32) {
-        for (let gx = 10; gx < TILE; gx += 32) {
+      // 2. Mobiliário urbano rigorosamente alinhado às calçadas e praças (nunca na pista nem dentro de prédios)
+      for (let gy = 12; gy < TILE; gy += 32) {
+        for (let gx = 12; gx < TILE; gx += 32) {
           const x = x0 + gx
           const y = y0 + gy
-          const z = cityZone(x, y, s.seed, s.level)
+          const z = cityZone(x, y, s.seed, MAX_RIVER_LEVEL)
           if (z === 'calcada') {
             const r = noise(x, y, s.seed + 613)
-            if (r < 0.14 && canPlace(x, y, 'poste', 14)) object(s, 'poste', x, y, true)
-            else if (r < 0.22 && canPlace(x, y, 'banco', 12)) object(s, 'banco', x, y, true)
-            else if (r < 0.30 && canPlace(x, y, 'arvore', 10)) object(s, 'arvore', x, y, true)
+            if (r < 0.14) placeValidatedObject('poste', x, y, ['calcada'], { pad: 14, wild: true })
+            else if (r < 0.22) placeValidatedObject('banco', x, y, ['calcada'], { pad: 12, wild: true })
           } else if (z === 'praca') {
             const r = noise(x, y, s.seed + 619)
-            if (r < 0.12 && canPlace(x, y, 'fonte', 18)) object(s, 'fonte', x, y, true)
-            else if (r < 0.30 && canPlace(x, y, 'banco', 10)) object(s, 'banco', x, y, true)
+            if (r < 0.10) placeValidatedObject('fonte', x, y, ['praca'], { pad: 16, wild: true })
+            else if (r < 0.26) placeValidatedObject('banco', x, y, ['praca'], { pad: 10, wild: true })
           }
         }
       }
 
-      // 3. Vegetação e elementos naturais em parques, praças e quintais urbanos
-      for (let n = 0; n < 38; n++) {
+      // 3. Vegetação e elementos naturais em parques, praças e jardins internos dos quarteirões
+      for (let n = 0; n < 36; n++) {
         const x = x0 + Math.floor(noise(tx * 67 + n, ty, s.seed) * TILE)
         const y = y0 + Math.floor(noise(tx, ty * 67 + n, s.seed + 3) * TILE)
-        const z = cityZone(x, y, s.seed, s.level)
-        if (z === 'rua' || z === 'calcada' || z === 'ponte' || z === 'rio') continue
-        const inPark = z === 'parque' || z === 'praca'
+        const z = cityZone(x, y, s.seed, MAX_RIVER_LEVEL)
+        if (z !== 'parque' && z !== 'quarteirao') continue
+        const inPark = z === 'parque'
         const r = noise(x, y, s.seed)
         if (!inPark && r > 0.42) continue
         const type =
-          r < 0.38 ? 'arvore' : r < 0.56 ? 'pedra' : r < 0.70 ? 'fruto' : r < 0.88 ? 'erva' : 'broto'
-        const minPad = inPark ? 10 : 8
-        if (!canPlace(x, y, type, minPad)) continue
-        object(s, type, x, y, true)
+          r < 0.30
+            ? 'arvore'
+            : r < 0.46
+              ? 'pedra'
+              : r < 0.58
+                ? 'fruto'
+                : r < 0.78
+                  ? 'arbusto'
+                  : r < 0.90
+                    ? 'erva'
+                    : 'broto'
+        const spOpt = type === 'arbusto' ? { species: Math.floor(noise(x + 17, y + 31, s.seed + 91) * 6) } : {}
+        placeValidatedObject(type, x, y, inPark ? ['parque'] : ['quarteirao'], {
+          pad: inPark ? 8 : 6,
+          wild: true,
+          riverMargin: MAX_RIVER_LEVEL + 6,
+          ...spOpt,
+        })
       }
     }
   if (list.length) prepareGround(s, list)
@@ -408,7 +379,7 @@ export function look(s, leg = null) {
   s.lastLook = { ...position(p), at: s.t }
 }
 export function nearObjects(s) {
-  return s.items
+  return activeItems(s)
     .filter((o) => dist(o, s.body) <= SIGHT && visible(s, s.body, o.x, o.y))
     .sort((a, b) => dist(a, s.body) - dist(b, s.body))
     .slice(0, 14)
@@ -443,6 +414,9 @@ export function sense(s) {
   const p = s.body
   const air = sky(s)
   const rhythm = rhythms(s)
+  const inside = s.body.inside
+  const interior = currentInterior(s)
+  const floor = currentFloor(s)
   const nearby = nearObjects(s)
   const shop = nearby.find((o) => o.type === 'loja')
   const objetos = nearby.map((o) => ({
@@ -455,6 +429,8 @@ export function sense(s) {
     alcance: dist(p, o) <= radius(o) + 17,
     portatil: portable(o),
     balcao: o.type === 'loja' || o.type === 'farmacia' || undefined,
+    entravel: (!inside && enterableBuilding(o)) || enterableFurniture(o) || undefined,
+    desmontavel: canDisassemble(o) || undefined,
     ...properties(o),
     detalhe:
       o.type === 'farmacia'
@@ -465,18 +441,28 @@ export function sense(s) {
             ' por 5 moedas. Outros frutos frescos por 2 ou peças soltas por 3.'
           : o.type === 'placa'
             ? 'Seta para o leste. Balcão de trocas adiante. Uma marca indica a ponte ao sul.'
-            : o.type === 'fruto'
-              ? (o.rot ? 'Manchas escuras, cheiro azedo' : 'Cheiro ' + fruit[o.species].scent) +
-                (o.gifted ? ' · presente da pessoa' : '')
-              : o.gifted
-                ? 'Presente da pessoa'
-                : undefined,
+            : o.type === 'escada_interior'
+              ? [o.up ? 'sobe ao andar superior' : null, o.down ? 'desce ao andar inferior' : null]
+                  .filter(Boolean)
+                  .join(' · ')
+              : o.type === 'porta_saida'
+                ? 'Saída para o exterior'
+                : o.type === 'refeicao'
+                  ? o.rot
+                    ? 'Refeição estragada'
+                    : (o.mealName ?? 'Refeição preparada') + ' · nutre ' + (o.food ?? 50) + ' pts'
+                  : o.type === 'fruto'
+                    ? (o.rot ? 'Manchas escuras, cheiro azedo' : 'Cheiro ' + fruit[o.species].scent) +
+                      (o.gifted ? ' · presente da pessoa' : '')
+                    : o.gifted
+                      ? 'Presente da pessoa'
+                      : undefined,
   }))
-  const fauna = perceivedAnimals(s)
+  const fauna = inside ? [] : perceivedAnimals(s)
   const focus = sightLine(s)?.signal
-  const groundHere = terrain(s, p.x, p.y)
-  const grass = groundHere === 'grama' ? grassAt(p.x, p.y, s.seed, s.t) : null
-  const hollow = hollowGround(s)
+  const groundHere = floor ? 'piso_' + floor.material : terrain(s, p.x, p.y)
+  const grass = !inside && groundHere === 'grama' ? grassAt(p.x, p.y, s.seed, s.t) : null
+  const hollow = inside ? [] : hollowGround(s)
   const samples = []
   for (const dy of [-1, 0, 1])
     for (const dx of [-1, 0, 1]) {
@@ -502,15 +488,30 @@ export function sense(s) {
         : activeCare?.kind === 'alimentar'
           ? 'Alimento oferecido pela pessoa'
           : null
+  const craftable = craftableRecipes(p.items, Boolean(inside))
+  const meals = availableMeals(p.items)
+  const bagSlice = p.items.length <= 24 ? p.items : p.items.slice(0, 24)
   return {
     dia: 1 + Math.floor(s.clock / 86400),
     hora: stamp(s.clock),
     estado: s.wake,
     clima: s.weather,
-    luz: exposure(air, p),
+    luz: inside ? 'interior' : exposure(air, p),
+    ambiente:
+      inside || p.inFurniture
+        ? {
+            local: inside ? 'interior' : 'exterior',
+            edificio: interior?.name,
+            andar: inside ? inside.floor + 1 : 0,
+            totalAndares: interior?.totalFloors ?? 0,
+            escadaSobe: Boolean(floor?.stairs?.up),
+            escadaDesce: Boolean(floor?.stairs?.down),
+            dentroDeMovel: p.inFurniture?.name,
+          }
+        : undefined,
     passagensM: openings(s),
     marcosLembrados: bearingsFromMemory(s, nearby),
-    terraParaPlantar: p.items.some(viableSeed) ? plantingSites(s) : undefined,
+    terraParaPlantar: !inside && p.items.some(viableSeed) ? plantingSites(s) : undefined,
     visao: {
       camada: s.vision,
       foco: focus && (objetos.some((o) => o.sinal === focus) || fauna.some((a) => a.sinal === focus))
@@ -529,19 +530,22 @@ export function sense(s) {
     tato: [
       s.lastTouch,
       groundHere,
+      ...(p.inFurniture ? ['Acomodado dentro de ' + p.inFurniture.name.toLowerCase()] : []),
       ...(careTouch ? [careTouch] : []),
-      ...(!p.held && !p.height && !['rio', 'ponte'].includes(groundHere)
+      ...(!inside && !p.held && !p.height && !['rio', 'ponte'].includes(groundHere)
         ? ['Solo ' + soilName(s, p.x, p.y) + ' · umidade ' + Math.round(moisture(s, p.x, p.y) * 100) + '%']
         : []),
       ...(grass ? [grasses[grass.species] + ' ' + ['nova', 'crescida', 'madura'][grass.stage]] : []),
       ...(hollow.length ? ['Solo com som oco · ' + hollow.join(', ')] : []),
       p.held ? 'pressão e suspensão' : 'contato com o chão',
     ],
-    som: noiseWater
-      ? 'ruído de água corrente'
-      : s.weather === 'Chuva'
-        ? 'gotas batendo no chão'
-        : 'folhas ao vento',
+    som: inside
+      ? 'ambiente interno abrigado'
+      : noiseWater
+        ? 'ruído de água corrente'
+        : s.weather === 'Chuva'
+          ? 'gotas batendo no chão'
+          : 'folhas ao vento',
     odor: scent(s),
     corpo: {
       energia: round(p.energy),
@@ -554,7 +558,10 @@ export function sense(s) {
       afetoRecente: activeCare ? activeCare.kind : undefined,
       umidade: round(p.wet),
       desconforto: p.ill,
-      bolsa: p.items.map((o) => ({
+      bolsaCapacidade: BAG_LIMIT,
+      bolsaTotal: p.items.length,
+      bolsaResumo: p.items.length ? bagSummary(p.items) : undefined,
+      bolsa: bagSlice.map((o) => ({
         sinal: 'v' + o.id,
         aspecto: appearance(o, description[o.type]),
         semente: viableSeed(o) || undefined,
@@ -562,10 +569,15 @@ export function sense(s) {
         ...properties(o),
         detalhe: o.rot
           ? 'Cheiro azedo'
-          : o.type === 'remedio'
-            ? 'Bula do frasco. Dose única em caso de indisposição.'
-            : undefined,
+          : o.type === 'refeicao'
+            ? (o.mealName ?? 'Refeição preparada') + ' · nutre ' + (o.food ?? 50) + ' pts'
+            : o.type === 'remedio'
+              ? 'Bula do frasco. Dose única em caso de indisposição.'
+              : undefined,
       })),
+      receitasDisponiveis: craftable.length ? craftable.map((k) => k + ': ' + RECIPES[k].name) : undefined,
+      receitasAprendidas: s.recipes?.length ? s.recipes : undefined,
+      refeicoesDisponiveis: meals.length ? meals.map((m) => m.id + ': ' + m.name) : undefined,
       moedas: p.coins,
       ultimoImpulso: s.lastAction,
       sinais: [
@@ -620,8 +632,13 @@ export function ecology(s, emit) {
         y = o.y + 6
       if (
         s.tiles[tile(x, y)] &&
-        ground(x, y, s.seed, s.level) !== 'rio' &&
-        !s.items.some((f) => dist(f, { x, y }) < (solid(f) ? radius(f) + 5 : 5))
+        validateObjectPlacement(
+          { type: 'fruto', x, y },
+          s.seed,
+          ['parque', 'praca', 'quarteirao'],
+          s.items,
+          { pad: 3, riverMargin: MAX_RIVER_LEVEL + 3 },
+        )
       ) {
         const drop = object(s, 'fruto', x, y)
         drop.species = o.species
@@ -643,6 +660,14 @@ export function ecology(s, emit) {
       !o.rot &&
       s.t - o.born > fruit[o.species].life &&
       noise(o.id, Math.floor(s.t), s.seed) < 0.06
+    ) {
+      o.rot = true
+      changes.push({ ...o, bolsa: true })
+    } else if (
+      o.type === 'refeicao' &&
+      !o.rot &&
+      s.t - o.born > (o.life ?? 2400) &&
+      noise(o.id, Math.floor(s.t), s.seed) < 0.05
     ) {
       o.rot = true
       changes.push({ ...o, bolsa: true })

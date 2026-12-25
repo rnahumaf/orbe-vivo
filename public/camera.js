@@ -2,6 +2,7 @@ import { clamp, dist } from './land.js'
 import { render, renderBody, foreground, sensory } from './pixels.js'
 import { landscape } from './landscape.js'
 import { createRealisticRenderer } from './realistic.js'
+import { DEFAULT_PITCH, project3D, viewBounds } from './view.js'
 
 export function visibleSize(width, height, zoom) {
   const unit = Math.max(2.25 * zoom, width / 980, height / 660)
@@ -180,6 +181,7 @@ export function camera(canvas) {
     move: false,
     whisper: null,
     carePulse: null,
+    peek: null,
     onFrame: null,
   }
 
@@ -194,22 +196,42 @@ export function camera(canvas) {
       Object.assign(overlay, patch)
     },
     pick(wx, wy) {
-      return realistic && scene && state ? realistic.pick(wx, wy, scene, state, mode) : null
+      return realistic && scene && state
+        ? realistic.pick(wx, wy, scene, state, mode, overlay.peek, tilt, orientation)
+        : null
     },
   }
 
-  let scene, state, mode, manual, cache, scale, frameId
+  let scene,
+    state,
+    mode,
+    manual,
+    cache,
+    scale,
+    frameId,
+    orientation = 0,
+    tilt = DEFAULT_PITCH,
+    perfFrames = 0,
+    perfRebuilds = 0,
+    perfSumMs = 0,
+    perfStamp = performance.now()
   function locate() {
     track.center = track.sample(performance.now())
   }
-  function update(map, s, tab, zoom, pan) {
+  function update(map, s, tab, zoom, pan, rotation = 0, pitch = DEFAULT_PITCH) {
     if (s !== state) track.receive(s, performance.now())
     if (sensory(tab) && mode !== tab) locate()
+    const modeChanged = tab !== mode
     scene = map
     state = s
     mode = tab
     scale = zoom
     manual = pan
+    orientation = rotation
+    tilt = pitch
+    const useReal = Boolean(realistic) && (mode === 'global' || mode === 'known')
+    // Em WebGL2 ativo, sincroniza com o próximo vsync em vez de redesenhar múltiplas vezes por evento de mouse
+    if (useReal && frameId && !modeChanged) return
     if (frameId) cancelAnimationFrame(frameId)
     draw()
   }
@@ -217,30 +239,32 @@ export function camera(canvas) {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
   }
-  function drawOverlays(w, h, focus, body, dpi) {
+  function drawOverlays(w, h, focus, body, dpi, rotation = 0, pitch = DEFAULT_PITCH) {
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     const sx = canvas.width / w,
       sy = canvas.height / h
-    const toScreen = (wx, wy) => ({
-      x: canvas.width / 2 + (wx - focus.x) * sx,
-      y: canvas.height / 2 + (wy - focus.y) * sy,
-    })
+    const toScreen3D = (wx, wy, wz = 0) => {
+      const p3 = project3D(wx, wy, wz, focus, rotation, pitch)
+      return { x: canvas.width / 2 + p3.x * sx, y: canvas.height / 2 + p3.y * sy }
+    }
+    const sinP = Math.sin(pitch)
+    const bodyZ = state?.inside ? state.inside.floor * 18 + 0.95 : (state?.body?.z || 0)
 
     // Anel tátil ao colocar objeto ou mover o bichinho
     if (overlay.pointerWorld && mode === 'global') {
-      const p = toScreen(overlay.pointerWorld.x, overlay.pointerWorld.y)
+      const p = toScreen3D(overlay.pointerWorld.x, overlay.pointerWorld.y, 0)
       if (overlay.place) {
         ctx.save()
         ctx.strokeStyle = 'rgba(218, 252, 232, 0.82)'
         ctx.fillStyle = 'rgba(134, 228, 184, 0.16)'
         ctx.lineWidth = 1.5 * dpi
         ctx.beginPath()
-        ctx.ellipse(p.x, p.y, 9 * sx, 5.2 * sy, 0, 0, Math.PI * 2)
+        ctx.ellipse(p.x, p.y, 8.5 * sx, 8.5 * sinP * sy, 0, 0, Math.PI * 2)
         ctx.fill()
         ctx.stroke()
         ctx.restore()
       } else if (overlay.move || state.body.held) {
-        const bp = toScreen(body.x, body.y - (state.body.held ? 9 : 0))
+        const bp = toScreen3D(body.x, body.y, bodyZ + (state.body.held ? 10 : 1.5))
         ctx.save()
         if (overlay.move && !state.body.held) {
           ctx.setLineDash([4 * dpi, 4 * dpi])
@@ -255,7 +279,7 @@ export function camera(canvas) {
         ctx.strokeStyle = 'rgba(164, 246, 224, 0.72)'
         ctx.lineWidth = 1.5 * dpi
         ctx.beginPath()
-        ctx.ellipse(p.x, p.y, 8 * sx, 4.5 * sy, 0, 0, Math.PI * 2)
+        ctx.ellipse(p.x, p.y, 7.6 * sx, 7.6 * sinP * sy, 0, 0, Math.PI * 2)
         ctx.stroke()
         ctx.restore()
       }
@@ -266,7 +290,8 @@ export function camera(canvas) {
       const age = (performance.now() - overlay.whisper.at) / 1000
       if (age < 8.5) {
         const fade = age < 0.35 ? age / 0.35 : age > 7.0 ? (8.5 - age) / 1.5 : 1
-        const bp = toScreen(body.x, body.y - (state.body.held ? 14 : 9))
+        const bp = toScreen3D(body.x, body.y, bodyZ + (state.body.held ? 15 : 8))
+        bp.y -= 6 * sy
         ctx.save()
         ctx.scale(dpi, dpi)
         drawWhisper(ctx, bp.x / dpi, bp.y / dpi, overlay.whisper.text, fade, Math.min(250, canvas.clientWidth * 0.42))
@@ -287,9 +312,10 @@ export function camera(canvas) {
     const { width: w, height: h } = sensor
       ? { width: 160, height: 144 }
       : visibleSize(canvas.clientWidth, canvas.clientHeight, scale)
+    const bounds = viewBounds(focus, w, h, orientation)
     view.width = w
     view.height = h
-    const dpi = Math.min(2, window.devicePixelRatio || 1)
+    const dpi = Math.min(1.75, window.devicePixelRatio || 1)
     const pxW = Math.max(1, Math.round(canvas.clientWidth * dpi))
     const pxH = Math.max(1, Math.round(canvas.clientHeight * dpi))
 
@@ -316,15 +342,34 @@ export function camera(canvas) {
         phase,
         overlay.pointerWorld,
         overlay.carePulse,
+        orientation,
+        overlay.peek,
+        tilt,
       )
-      drawOverlays(w, h, focus, body, dpi)
+      drawOverlays(w, h, focus, body, dpi, orientation, tilt)
+      perfFrames++
+      perfSumMs += info.frameMs || 0
+      if (info.meshRebuilt) perfRebuilds++
+      const perfNow = performance.now()
+      if (perfNow - perfStamp >= 500) {
+        const dtSec = (perfNow - perfStamp) / 1000
+        glCanvas.dataset.fps = String(Math.round(perfFrames / Math.max(0.01, dtSec)))
+        glCanvas.dataset.frameMs = (perfSumMs / Math.max(1, perfFrames)).toFixed(2)
+        glCanvas.dataset.meshRebuilds = String(perfRebuilds)
+        glCanvas.dataset.meshVerts = String(info.meshVerts || 0)
+        glCanvas.dataset.folCount = String(info.folCount || 0)
+        perfFrames = 0
+        perfRebuilds = 0
+        perfSumMs = 0
+        perfStamp = perfNow
+      }
       if (overlay.onFrame) overlay.onFrame(info, focus)
       if (!document.hidden) frameId = requestAnimationFrame(draw)
       return
     }
 
     if (mode === 'global') {
-      globalView(scene, state, focus, w, h, body, phase)
+      globalView(scene, state, focus, w, h, body, phase, orientation)
       if (active) frameId = requestAnimationFrame(draw)
       return
     }
@@ -339,6 +384,8 @@ export function camera(canvas) {
       mode,
       w,
       h,
+      Math.ceil(bounds.width),
+      Math.ceil(bounds.height),
       factor,
       state.level,
       sensor && state.t,
@@ -352,8 +399,8 @@ export function camera(canvas) {
       const pixels = render(
         { ...scene, ...state },
         mode,
-        Math.ceil(w) + border * 2,
-        Math.ceil(h) + border * 2,
+        Math.ceil(bounds.width) + border * 2,
+        Math.ceil(bounds.height) + border * 2,
         origin,
         0,
         sensor,
@@ -374,21 +421,29 @@ export function camera(canvas) {
       ctx.fillStyle = '#132420'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
     }
-    ctx.drawImage(
-      cache.bitmap,
-      (focus.x - cache.left - w / 2) * factor,
-      (focus.y - cache.top - h / 2) * factor,
-      w * factor,
-      h * factor,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
+    const c = Math.cos(orientation),
+      sn = Math.sin(orientation)
+    const a = sx * c,
+      b = -sy * sn,
+      cc = sx * sn,
+      d = sy * c
+    ctx.save()
+    ctx.setTransform(
+      a,
+      b,
+      cc,
+      d,
+      canvas.width / 2 - (a * focus.x + cc * focus.y),
+      canvas.height / 2 - (b * focus.x + d * focus.y),
     )
+    ctx.drawImage(cache.bitmap, cache.left, cache.top, cache.width, cache.height)
+    ctx.restore()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
     if (sensor) return
     const shape = Math.sin(phase) * 0.055
-    const x = canvas.width / 2 + (body.x - focus.x) * sx,
-      y = canvas.height / 2 + (body.y - focus.y) * sy
+    const bodyView = rotateToView(body.x - focus.x, body.y - focus.y, orientation)
+    const x = canvas.width / 2 + bodyView.x * sx,
+      y = canvas.height / 2 + bodyView.y * sy
     const glyph = character(
       renderBody(
         { ...state.body, ...body, sleepUntil: state.body.sleepUntil || state.plan?.kind === 'descanso' },
@@ -400,15 +455,17 @@ export function camera(canvas) {
       dy = sy * (1 + shape)
     ctx.drawImage(glyph, x - 16 * dx, y + 7 * sy - 33 * dy, 32 * dx, 40 * dy)
     if (!state.body.held && mode !== 'path') {
-      const front = foreground(mode === 'known' ? Object.values(scene.seen) : scene.items, body)
-      if (front)
+      const front = foreground(mode === 'known' ? Object.values(scene.seen) : scene.items, body, orientation)
+      if (front) {
+        const anchor = rotateToView(Math.round(body.x) - focus.x, Math.round(body.y) - focus.y, orientation)
         ctx.drawImage(
           coverLayer(front, factor),
-          canvas.width / 2 + (Math.round(body.x) - focus.x - 16) * sx,
-          canvas.height / 2 + (Math.round(body.y) - focus.y - 26) * sy,
+          canvas.width / 2 + anchor.x * sx - 16 * sx,
+          canvas.height / 2 + anchor.y * sy - 26 * sy,
           32 * sx,
           40 * sy,
         )
+      }
     }
     if (active) frameId = requestAnimationFrame(draw)
   }

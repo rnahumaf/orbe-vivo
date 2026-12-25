@@ -3,6 +3,7 @@ import { grassAt } from './nature.js'
 import { moisture, spacing } from './soil.js'
 import { shadowMap } from './pixels.js'
 import { paint } from './sprites.js'
+import { rotateToView, viewBounds } from './view.js'
 
 function canvas(w, h) {
   const result = document.createElement('canvas')
@@ -201,10 +202,11 @@ export function landscape(ctx) {
     })
     ctx.drawImage(picture, o.x - 24, o.y - 46, 48, 50)
   }
-  return function draw(map, state, focus, w, h, position, phase) {
+  return function draw(map, state, focus, w, h, position, phase, rotation = 0) {
     const s = { ...map, ...state }
-    const x0 = focus.x - w / 2,
-      y0 = focus.y - h / 2
+    const bounds = viewBounds(focus, w, h, rotation)
+    const x0 = bounds.x,
+      y0 = bounds.y
     const body = {
       ...s.body,
       ...position,
@@ -213,16 +215,32 @@ export function landscape(ctx) {
     }
     const sx = ctx.canvas.width / w,
       sy = ctx.canvas.height / h
+    const c = Math.cos(rotation),
+      sn = Math.sin(rotation)
+    // O plano do mundo gira ao redor do foco; o vetor (x - foco) é levado
+    // pelas mesmas fórmulas de public/view.js.
+    const a = sx * c,
+      b = -sy * sn,
+      cc = sx * sn,
+      d = sy * c
     ctx.save()
-    ctx.setTransform(sx, 0, 0, sy, -sx * x0, -sy * y0)
+    ctx.setTransform(
+      a,
+      b,
+      cc,
+      d,
+      ctx.canvas.width / 2 - (a * focus.x + cc * focus.y),
+      ctx.canvas.height / 2 - (b * focus.x + d * focus.y),
+    )
     ctx.imageSmoothingEnabled = true
     ctx.fillStyle = '#dce5d9'
-    ctx.fillRect(x0 - 1, y0 - 1, w + 2, h + 2)
-    const visible = (o) => o.x > x0 - 26 && o.x < x0 + w + 26 && o.y > y0 - 14 && o.y < y0 + h + 48
+    ctx.fillRect(x0 - 1, y0 - 1, bounds.width + 2, bounds.height + 2)
+    const visible = (o) =>
+      o.x > x0 - 26 && o.x < x0 + bounds.width + 26 && o.y > y0 - 14 && o.y < y0 + bounds.height + 48
     const left = Math.floor(x0 / 32) * 32,
       top = Math.floor(y0 / 32) * 32
-    const width = Math.ceil(w) + 36,
-      height = Math.ceil(h) + 36
+    const width = Math.ceil(bounds.width) + 36,
+      height = Math.ceil(bounds.height) + 36
     const view = [left, top, width, height].join(',')
     const age = Math.floor(s.t / 60)
     const revision = [view, s.seed, s.level, age, Object.keys(s.tiles).length].join('/')
@@ -254,18 +272,37 @@ export function landscape(ctx) {
     }
     ctx.drawImage(overlay.wet, left, top, overlay.wet.width * spacing, overlay.wet.height * spacing)
     ctx.drawImage(overlay.dirt, left, top)
-    if (x0 < 240 && x0 + w > 212 && s.tiles[tile(226, stream(226, s.seed))]) crossing(ctx, s)
+    if (x0 < 240 && x0 + bounds.width > 212 && s.tiles[tile(226, stream(226, s.seed))]) crossing(ctx, s)
     const items = s.items.filter(visible)
     for (const o of items) brush.shadow(o)
     const objects = [...items, ...s.fauna.filter(visible)]
     if (!body.held) objects.push(body)
-    for (const o of objects.sort((a, b) => a.y - b.y)) {
-      if (o === body) brush.body(body, phase)
-      else if (o.family) brush.animal(o, s.t)
-      else if (o.type === 'arvore') drawTree(o)
-      else brush.plant(o)
+    // Os sprites continuam eretos: o chão gira sob eles, mas cada objeto é
+    // desenhado em coordenadas de tela e ordenado pela profundidade da câmera.
+    const turn = (o) => rotateToView(o.x - focus.x, o.y - focus.y, rotation)
+    const depth = (o) => turn(o).y
+    const placed = (o) => {
+      const v = turn(o)
+      return { ...o, x: focus.x + v.x, y: focus.y + v.y }
     }
-    if (body.held) brush.body(body, phase)
+    ctx.save()
+    ctx.setTransform(
+      sx,
+      0,
+      0,
+      sy,
+      ctx.canvas.width / 2 - sx * focus.x,
+      ctx.canvas.height / 2 - sy * focus.y,
+    )
+    for (const o of objects.sort((a, b) => depth(a) - depth(b))) {
+      const item = placed(o)
+      if (o === body) brush.body(item, phase)
+      else if (o.family) brush.animal(item, s.t)
+      else if (o.type === 'arvore') drawTree(item)
+      else brush.plant(item)
+    }
+    if (body.held) brush.body(placed(body), phase)
+    ctx.restore()
     const step = 3
     if (!clouds || clouds.view !== view || clouds.time !== s.t || clouds.map !== map) {
       const p = shadowMap(s, Math.ceil(width / step), Math.ceil(height / step), left, top, step)
@@ -275,7 +312,7 @@ export function landscape(ctx) {
     }
     ctx.drawImage(clouds.bitmap, left, top, clouds.bitmap.width * step, clouds.bitmap.height * step)
     if (s.weather === 'Chuva')
-      for (let i = 0; i < (w * h) / 265; i++) {
+      for (let i = 0; i < (bounds.width * bounds.height) / 265; i++) {
         const x = left + noise(i, 0, s.seed) * width
         const y = top + ((noise(i, 1, s.seed) * height + 73 * s.t) % height)
         brush.stroke(x + 1, y - 4, x, y, '#d6fcff8a', 0.28)

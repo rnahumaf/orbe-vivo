@@ -8,7 +8,24 @@ const month = () => new Date().toISOString().slice(0, 7)
 const date = () => new Date().toISOString()
 const money = (n) => Math.round(n * 1e9) / 1e9
 const channels = {
-  conversa: ['voz', 'falar', 'refletir', 'planejar', 'carinho', 'cocegas', 'alimento', 'brincadeira'],
+  conversa: [
+    'voz',
+    'falar',
+    'refletir',
+    'planejar',
+    'carinho',
+    'cocegas',
+    'alimento',
+    'brincadeira',
+    'entrada',
+    'saida',
+    'escada',
+    'entrou_movel',
+    'saiu_movel',
+    'desconstrucao',
+    'culinaria',
+    'receita_aprendida',
+  ],
   decisoes: ['decisao'],
   percepcoes: ['percepcao', 'evocacao', 'habito', 'vida', 'pausa', 'fim'],
 }

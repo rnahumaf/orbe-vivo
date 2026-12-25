@@ -1,4 +1,4 @@
-import { blocked, dist, ground, radius, solid, stream, UNIT } from '../public/land.js'
+import { activeItems, blocked, dist, ground, radius, solid, stream, UNIT } from '../public/land.js'
 import { passage } from './navigation.js'
 
 // Uma cheia ou o crescimento de uma árvore pode alcançar um corpo imóvel.
@@ -7,14 +7,15 @@ import { passage } from './navigation.js'
 export function resistance(s, from, to) {
   const reason = blocked(s, to)
   if (!reason || reason === 'limite') return reason
-  if (ground(to.x, to.y, s.seed, s.level) === 'rio') {
+  if (!s.body?.inside && ground(to.x, to.y, s.seed, s.level) === 'rio') {
     const margin = (p) => Math.abs(p.y - stream(p.x, s.seed))
     if (ground(from.x, from.y, s.seed, s.level) !== 'rio' || margin(to) <= margin(from)) return reason
   }
-  for (const o of s.items) {
-    if (!solid(o)) continue
+  const marginPad = s.body?.inside ? 3.5 : 5
+  for (const o of activeItems(s)) {
+    if (!solid(o) || o.id === s.body?.inFurniture?.id) continue
     const after = dist(o, to)
-    if (after < radius(o) + 5 && after <= dist(o, from)) return reason
+    if (after < radius(o) + marginPad && after <= dist(o, from)) return reason
   }
   return null
 }

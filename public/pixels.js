@@ -353,15 +353,28 @@ export function renderAnimal(a) {
   animal(b, a, 7, 5)
   return b
 }
-export function foreground(items, p) {
+export function foreground(items, p, angle = 0) {
   const x = Math.round(p.x),
     y = Math.round(p.y)
+  const c = Math.cos(angle),
+    s = Math.sin(angle)
+  const project = (ox, oy) => {
+    const dx = ox - x,
+      dy = oy - y
+    return { x: dx * c + dy * s, y: -dx * s + dy * c }
+  }
   const front = items
-    .filter((o) => solid(o) && o.y > p.y && o.y - y < 46 && Math.abs(o.x - x) < 34)
-    .sort((a, b) => a.y - b.y)
+    .filter((o) => {
+      if (!solid(o)) return false
+      const depth = -(o.x - p.x) * s + (o.y - p.y) * c
+      const view = project(o.x, o.y)
+      return depth > 0 && view.y < 46 && Math.abs(view.x) < 34
+    })
+    .map((o) => ({ o, view: project(o.x, o.y), depth: -(o.x - p.x) * s + (o.y - p.y) * c }))
+    .sort((a, b) => a.depth - b.depth)
   if (!front.length) return null
   const b = brush(32, 40)
-  for (const o of front) plant(b, o, o.x - x + 16, o.y - y + 26)
+  for (const { o, view } of front) plant(b, o, view.x + 16, view.y + 26)
   return b
 }
 

@@ -3,7 +3,8 @@ import { exposure, sky } from '../public/environment.js'
 import { generationRequest, applyProfiles } from './expansion.js'
 import { act, advance, interrupt, note, remember, resumeContact, trace } from './body.js'
 import { rhythms, sightLine } from './organism.js'
-import { tile, blocked, clamp, position, round, stamp } from '../public/land.js'
+import { BAG_LIMIT, tile, blocked, clamp, position, round, stamp } from '../public/land.js'
+import { currentInterior } from './interior.js'
 import { fruit } from '../public/nature.js'
 import { bearings, direction } from './navigation.js'
 import {
@@ -30,6 +31,11 @@ const captions = {
   cavar: 'Cavar',
   canal: 'Escavar canal',
   construir: 'Construir',
+  desmontar: 'Desmontar',
+  cozinhar: 'Cozinhar',
+  entrar: 'Entrar',
+  sair: 'Sair',
+  escada: 'Usar escada',
   brincar: 'Brincar',
   aproximar: 'Aproximar-se',
   pular: 'Saltar',
@@ -70,6 +76,8 @@ function describe(d) {
   return [
     captions[d.ato],
     d.obra,
+    d.receita,
+    d.lance,
     d.gesto?.replace('_', ' '),
     distance,
     pause,
@@ -249,7 +257,12 @@ export class Life {
           throw new Error('Escolha solo livre para soltar o bichinho.')
         const from = position(s.body)
         if (!s.body.held) interrupt(s, this.emit, 'Pressão e suspensão')
-        if (!args.cancel) Object.assign(s.body, { x, y })
+        if (!args.cancel) {
+          s.body.inside = null
+          s.body.inFurniture = null
+          s.body.z = 0
+          Object.assign(s.body, { x, y })
+        }
         s.attention = null
         s.body.held = false
         s.attempts = 0
@@ -628,9 +641,21 @@ export class Life {
                       ? 'Brincando'
                       : s.plan?.kind === 'canal'
                         ? 'Escavando canal'
-                        : (s.plan?.kind ?? 'Despertando'),
+                        : s.plan?.kind === 'desmontagem'
+                          ? 'Desmontando'
+                          : (s.plan?.kind ?? 'Despertando'),
       seed: s.seed,
       body: s.body,
+      bagLimit: BAG_LIMIT,
+      inside: s.body.inside
+        ? {
+            ...s.body.inside,
+            name: currentInterior(s)?.name ?? 'Interior',
+            totalFloors: currentInterior(s)?.totalFloors ?? 1,
+          }
+        : null,
+      inFurniture: s.body.inFurniture ?? null,
+      recipes: s.recipes ?? [],
       joy: round(s.joy ?? 0.28),
       care: s.care && s.t <= s.care.until ? s.care : null,
       rhythm: rhythms(s),
@@ -651,7 +676,8 @@ export class Life {
     }
   }
   scene() {
-    const { items, tiles, known, seen, route, soil, roofs, moisture, wear } = this.s ?? this.preview
-    return { items, tiles, known, seen, route, soil, roofs, moisture, wear }
+    const { items, tiles, known, seen, route, soil, roofs, moisture, wear, interiors } =
+      this.s ?? this.preview
+    return { items, tiles, known, seen, route, soil, roofs, moisture, wear, interiors: interiors ?? {} }
   }
 }

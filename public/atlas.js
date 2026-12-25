@@ -1623,10 +1623,10 @@ function makeRock(composition, variant) {
 }
 
 function makeFruit(species, rot) {
-  // Frutos foscamente texturizados em escala botânica fiel (proporcionais ao Orbe e às portas)
+  // Frutos foscamente texturizados em escala botânica fiel (~8 a 11 cm reais, nunca bolas de futebol!)
   const W = 44,
     H = 44
-  const pxPerWorld = 7.6
+  const pxPerWorld = 15.5
   const buf = new PBRCanvas(W, H)
   const cx = W * 0.5,
     cy = H * 0.62
@@ -1819,7 +1819,7 @@ function makeProp(kind) {
 function makeAnimal(family, frame) {
   const W = 68,
     H = 56
-  const pxPerWorld = 7.0
+  const pxPerWorld = 15.5
   const buf = new PBRCanvas(W, H)
   const cx = W * 0.5,
     cy = H * 0.62

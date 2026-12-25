@@ -2,8 +2,19 @@ import { groups, sensory } from './pixels.js'
 import { diary, reconcile } from './diary.js'
 import { fruit } from './nature.js'
 import { camera } from './camera.js'
-import { stamp, label, clamp, dist, UNIT } from './land.js'
+import { stamp, label, clamp, dist, UNIT, enterableBuilding } from './land.js'
+import { buildingFloors, buildingSpec } from './city.js'
 import { createSoundscape } from './audio.js'
+import {
+  DEFAULT_PITCH,
+  ROTATION_STEP,
+  angleLabel,
+  clampPitch,
+  normalizeAngle,
+  pitchLabel,
+  rotateToWorld,
+  unprojectGround,
+} from './view.js'
 
 const $ = (id) => document.getElementById(id)
 const all = (selector) => [...document.querySelectorAll(selector)]
@@ -20,9 +31,13 @@ let state,
   budget,
   tab = 'global',
   scale = 1,
+  rotation = 0,
+  pitch = DEFAULT_PITCH,
   center,
   gesture,
   move = false,
+  peekMode = false,
+  peek = null,
   showDay = false,
   cinema = false
 let lastScene = '',
@@ -316,7 +331,12 @@ function selectTab(mode) {
   const showRealHud = mode === 'global' || mode === 'known'
   $('atmo-hud').hidden = !showRealHud
   $('scale-hud').hidden = !showRealHud
-  if (!showRealHud) $('inspect-hud').hidden = true
+  if (!showRealHud) {
+    $('inspect-hud').hidden = true
+    $('floor-hud').hidden = true
+    peek = null
+    peekMode = false
+  }
   move = false
   $('place').value = ''
   center = null
@@ -446,26 +466,55 @@ function refresh() {
   tempEl.classList.toggle('warm', p.temperature >= 37.3)
   tempEl.classList.toggle('cool', p.temperature <= 35.3)
 
+  const bagLimit = state.bagLimit ?? 100
+  const itemCounts = new Map()
+  for (const o of p.items) {
+    const nm = o.type === 'fruto' ? fruit[o.species].name : o.traits?.form || label[o.type] || o.type
+    itemCounts.set(nm, (itemCounts.get(nm) ?? 0) + 1)
+  }
+  const grouped = [...itemCounts.entries()].map(([nm, qty]) => (qty > 1 ? qty + '× ' + nm : nm))
+  const shortList = grouped.length > 5 ? grouped.slice(0, 5).join(', ') + ' (+' + (grouped.length - 5) + ')' : grouped.join(', ')
+  const recipesCount = (state.recipes || []).length
   $('bag').textContent =
     'Bolsa ' +
     p.items.length +
-    '/8 · ' +
+    '/' +
+    bagLimit +
+    ' · ' +
     p.coins +
     ' moedas' +
-    (p.items.length
-      ? ' · ' +
-        p.items
-          .map((o) => (o.type === 'fruto' ? fruit[o.species].name : o.traits?.form || label[o.type]))
-          .join(', ')
-      : '')
+    (recipesCount ? ' · ' + recipesCount + (recipesCount === 1 ? ' receita' : ' receitas') : '') +
+    (shortList ? ' · ' + shortList : '')
+  $('bag').title = grouped.length ? 'Na bolsa (' + p.items.length + '/' + bagLimit + '): ' + grouped.join(', ') : ''
   if (budget) $('spend').textContent = 'OpenRouter · ' + cash(budget.used, 4) + ' de ' + cash(budget.limit)
   for (const el of all('#chat input,#chat button')) el.disabled = !alive
   $('move').disabled = $('place').disabled = $('feed-orbe').disabled = !local || !alive || state.inFlight
   $('pet-orbe').disabled = $('tickle-orbe').disabled = !alive
   $('move').setAttribute('aria-pressed', String(move))
-  $('world').classList.toggle('action', move || !!$('place').value)
+  $('peek-toggle').setAttribute('aria-pressed', String(peekMode || Boolean(peek)))
+  $('peek-toggle').disabled = !local
+  const activeInside = state.inside
+  if (activeInside) {
+    const fl = activeInside.floor === 0 ? 'Térreo' : activeInside.floor + 1 + 'º andar'
+    const furn = state.inFurniture ? ' · em ' + (label[state.inFurniture.type] ?? state.inFurniture.type) : ''
+    $('floor-label').textContent = 'Interior: ' + activeInside.name + ' · ' + fl + furn
+    $('floor-down').hidden = $('floor-up').hidden = $('floor-close').hidden = true
+    $('floor-hud').hidden = tab !== 'global' && tab !== 'known'
+  } else if (peek && local) {
+    const fl = peek.floor === 0 ? 'Térreo' : peek.floor + 1 + 'º andar'
+    $('floor-label').textContent = 'Corte 3D: ' + peek.name + ' · ' + fl + '/' + peek.totalFloors
+    $('floor-down').hidden = $('floor-up').hidden = peek.totalFloors <= 1
+    $('floor-down').disabled = peek.floor <= 0
+    $('floor-up').disabled = peek.floor >= peek.totalFloors - 1
+    $('floor-close').hidden = false
+    $('floor-hud').hidden = false
+  } else {
+    $('floor-hud').hidden = true
+  }
+  $('world').classList.toggle('action', move || peekMode || !!$('place').value)
   $('scale').textContent = Math.round(scale * 100) + '%'
-  $('hint').hidden = alive && local && !move && !$('place').value
+  updateRotationUi()
+  $('hint').hidden = alive && local && !move && !peekMode && !$('place').value
   $('hint').textContent = !alive
     ? 'Cenário de prévia · sem consumo'
     : sensory(tab)
@@ -476,11 +525,13 @@ function refresh() {
           ? 'Último registro de cada lugar · áreas escuras sem registro'
           : move
             ? 'Clique no destino ou arraste o bichinho.'
-            : $('place').value
-              ? 'Clique no local para colocar o objeto.'
-              : 'Arraste para explorar · role para ampliar'
+            : peekMode
+              ? 'Clique em qualquer casa, loja, cabana ou prédio para abrir o interior em corte 3D.'
+              : $('place').value
+                ? 'Clique no local para colocar o objeto.'
+                : 'Arraste para explorar · role para ampliar · botão direito segurado gira 360° e inclina em 3D'
   canvas.title = $('hint').hidden ? $('hint').textContent : ''
-  viewport.setOverlay({ place: $('place').value, move })
+  viewport.setOverlay({ place: $('place').value, move, peek: local ? peek : null })
   if (!lastError) notify()
   side()
   paint()
@@ -490,16 +541,88 @@ function focus() {
 }
 function paint() {
   if (!scene || !state) return
-  viewport.update(scene, state, tab, scale, center)
+  viewport.update(scene, state, tab, scale, center, rotation, pitch)
 }
+function updateRotationUi() {
+  const yawLbl = angleLabel(rotation)
+  const pLbl = pitchLabel(pitch)
+  $('rotate-reset').textContent = Math.abs(pitch - DEFAULT_PITCH) > 0.03 ? yawLbl + ' · ' + pLbl : yawLbl
+  $('rotate-reset').setAttribute(
+    'aria-label',
+    'Orientação ' + yawLbl + ', inclinação ' + pLbl + '. Restaurar câmera 3D padrão',
+  )
+}
+function setOrbit(nextYaw, nextPitch = pitch) {
+  rotation = normalizeAngle(nextYaw)
+  pitch = clampPitch(nextPitch)
+  updateRotationUi()
+  paint()
+}
+function setRotation(value) {
+  setOrbit(value, pitch)
+}
+function rotateBy(delta) {
+  setOrbit(rotation + delta, pitch)
+}
+window.addEventListener('keydown', (e) => {
+  if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA' || document.querySelector('dialog[open]'))
+    return
+  if (sensory(tab)) return
+  if (e.key === 'q' || e.key === 'Q') rotateBy(0.12)
+  else if (e.key === 'e' || e.key === 'E') rotateBy(-0.12)
+  else if (e.key === 'r' || e.key === 'R') setOrbit(rotation, pitch - 0.08)
+  else if (e.key === 'f' || e.key === 'F') setOrbit(rotation, pitch + 0.08)
+})
 new ResizeObserver(paint).observe(canvas)
 $('move').onclick = () => {
   move = !move
+  peekMode = false
   $('place').value = ''
   refresh()
 }
 $('place').onchange = () => {
   move = false
+  peekMode = false
+  refresh()
+}
+$('peek-toggle').onclick = () => {
+  if (peekMode || peek) {
+    peek = null
+    peekMode = false
+  } else {
+    peekMode = true
+    const p = focus()
+    const near = (scene?.items || [])
+      .filter((o) => enterableBuilding(o.type))
+      .sort((a, b) => dist(a, p) - dist(b, p))[0]
+    if (near && dist(near, p) < 160) {
+      const spec = buildingSpec(near)
+      const floors = scene?.interiors?.[near.id]?.totalFloors ?? buildingFloors(near)
+      peek = {
+        buildingId: near.id,
+        name: spec?.name || label[near.type] || near.type,
+        floor: 0,
+        totalFloors: floors,
+      }
+    }
+  }
+  move = false
+  $('place').value = ''
+  refresh()
+}
+$('floor-down').onclick = () => {
+  if (!peek || peek.floor <= 0) return
+  peek = { ...peek, floor: peek.floor - 1 }
+  refresh()
+}
+$('floor-up').onclick = () => {
+  if (!peek || peek.floor >= peek.totalFloors - 1) return
+  peek = { ...peek, floor: peek.floor + 1 }
+  refresh()
+}
+$('floor-close').onclick = () => {
+  peek = null
+  peekMode = false
   refresh()
 }
 function triggerCare(btn, kind) {
@@ -526,17 +649,21 @@ function zoom(factor) {
 }
 $('less').onclick = () => zoom(0.8)
 $('more').onclick = () => zoom(1.25)
+$('rotate-left').onclick = () => rotateBy(ROTATION_STEP)
+$('rotate-right').onclick = () => rotateBy(-ROTATION_STEP)
+$('rotate-reset').onclick = () => setOrbit(0, DEFAULT_PITCH)
 canvas.onwheel = (e) => {
   e.preventDefault()
   zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1)
 }
+canvas.oncontextmenu = (e) => e.preventDefault()
 function coords(e) {
   const rect = canvas.getBoundingClientRect(),
     p = focus()
-  return {
-    x: Math.round(p.x + ((e.clientX - rect.left - rect.width / 2) * viewport.width) / rect.width),
-    y: Math.round(p.y + ((e.clientY - rect.top - rect.height / 2) * viewport.height) / rect.height),
-  }
+  const vx = ((e.clientX - rect.left - rect.width / 2) * viewport.width) / rect.width
+  const vy = ((e.clientY - rect.top - rect.height / 2) * viewport.height) / rect.height
+  const world = unprojectGround(vx, vy, p, rotation, pitch)
+  return { x: Math.round(world.x), y: Math.round(world.y) }
 }
 canvas.onpointerleave = () => {
   pointerWorld = null
@@ -544,7 +671,15 @@ canvas.onpointerleave = () => {
   $('inspect-hud').hidden = true
 }
 canvas.onpointerdown = (e) => {
-  if (sensory(tab) || gesture || e.button !== 0) return
+  if (sensory(tab) || gesture) return
+  const rotating = e.button === 2 || (e.button === 0 && e.shiftKey)
+  if (rotating) {
+    canvas.setPointerCapture(e.pointerId)
+    canvas.style.cursor = 'grabbing'
+    gesture = { kind: 'rotate', x: e.clientX, y: e.clientY, rotation, pitch }
+    return
+  }
+  if (e.button !== 0) return
   const point = coords(e)
   const carry =
     state.id &&
@@ -555,9 +690,12 @@ canvas.onpointerdown = (e) => {
   const place = $('place').value
   canvas.setPointerCapture(e.pointerId)
   gesture = {
+    kind: 'map',
     x: e.clientX,
     y: e.clientY,
     center: { ...focus() },
+    rotation,
+    pitch,
     wasFollowing: !center,
     origin: { x: state.body.x, y: state.body.y, cancel: true },
     carry,
@@ -574,33 +712,40 @@ canvas.onpointerdown = (e) => {
   }
 }
 canvas.onpointermove = (e) => {
+  if (gesture?.kind === 'rotate') {
+    const turnYaw = ((e.clientX - gesture.x) / Math.max(1, canvas.clientWidth)) * Math.PI * 2.2
+    const turnPitch = ((e.clientY - gesture.y) / Math.max(1, canvas.clientHeight)) * 1.65
+    setOrbit(gesture.rotation - turnYaw, gesture.pitch + turnPitch)
+    return
+  }
   if (state && scene && !sensory(tab)) {
     pointerWorld = coords(e)
     viewport.setOverlay({ pointerWorld })
   }
-  if (!gesture || gesture.place) return
+  if (!gesture || gesture.kind === 'rotate' || gesture.place) return
   if (gesture.carry) {
     gesture.point = coords(e)
     state = { ...state, body: { ...state.body, held: true, ...gesture.point } }
     paint()
   } else {
+    const dx = ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth
+    const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / Math.max(0.25, Math.sin(gesture.pitch))
+    const shift = rotateToWorld(-dx, -dy, gesture.rotation)
     center = {
-      x: clamp(
-        gesture.center.x - ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth,
-        -1340,
-        1440,
-      ),
-      y: clamp(
-        gesture.center.y - ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight,
-        -1340,
-        1440,
-      ),
+      x: clamp(gesture.center.x + shift.x, -1340, 1440),
+      y: clamp(gesture.center.y + shift.y, -1340, 1440),
     }
     paint()
   }
 }
 async function finishDrag(e, cancel) {
   if (!gesture) return
+  if (gesture.kind === 'rotate') {
+    canvas.style.cursor = ''
+    gesture = null
+    refresh()
+    return
+  }
   const action = gesture
   const point = coords(e)
   gesture = null
@@ -617,6 +762,17 @@ async function finishDrag(e, cancel) {
     } else if (action.place && !cancel) {
       await command('place', { ...point, item: action.place })
       sound.playPlace(action.place)
+    } else if (!cancel && tab === 'global' && Math.hypot(e.clientX - action.x, e.clientY - action.y) < 6) {
+      const hit = viewport.pick(point.x, point.y)
+      if (hit?.enterable && (peekMode || peek)) {
+        if (peek?.buildingId === hit.id) {
+          peek = null
+        } else {
+          peek = { buildingId: hit.id, name: hit.title, floor: 0, totalFloors: hit.floors || 1 }
+        }
+      } else if (peekMode && !hit?.enterable) {
+        peek = null
+      }
     }
   } catch (err) {
     failure(err)

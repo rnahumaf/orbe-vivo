@@ -1,8 +1,14 @@
 import {
+  activeItems,
+  BAG_LIMIT,
   blocked,
   builds,
   cell,
+  enterableBuilding,
+  enterableFurniture,
+  label,
   portable,
+  solid,
   dist,
   tile,
   ground,
@@ -15,6 +21,22 @@ import {
   noise,
   description,
 } from '../public/land.js'
+import {
+  canDisassemble,
+  cookMeal,
+  disassembleYield,
+  discoverRecipes,
+  makeElementTraits,
+  pickRecipeIngredients,
+  RECIPES,
+} from './crafting.js'
+import {
+  enterBuilding,
+  enterFurniture,
+  exitBuilding,
+  exitFurniture,
+  useStairs,
+} from './interior.js'
 import { exposure, regulate, sky, terrain } from '../public/environment.js'
 import { appearance, fruit } from '../public/nature.js'
 import { syncCanalMoisture, tread } from './hydrology.js'
@@ -23,7 +45,7 @@ import { moveAnimals } from './fauna.js'
 import { exert, watchMovement } from './organism.js'
 import { ecology, expand, landmark, look, nearObjects, object } from './world.js'
 import { MANUAL } from './mind.js'
-import { CRAFTED_HOUSE_VARIANT } from '../public/city.js'
+import { CRAFTED_HOUSE_VARIANT, boxesOverlap, cityZone, objectFootprint } from '../public/city.js'
 import { resistance, turnAside } from './contact.js'
 import { fertile, price, scent, smellChange, uncover, viableSeed, workSite } from './field.js'
 import { bearings, direction, nextPassage, passage } from './navigation.js'
@@ -274,18 +296,133 @@ function finishCanal(s, emit) {
   interrupt(s, emit, result)
 }
 
+function finishDisassemble(s, emit) {
+  const list = activeItems(s)
+  const item = list.find((o) => 'v' + o.id === s.plan.alvo)
+  let result = 'O alvo não pôde ser desmontado.'
+  if (item && canDisassemble(item) && dist(item, s.body) <= radius(item) + 19) {
+    const yields = disassembleYield(item)
+    const idx = list.indexOf(item)
+    if (idx >= 0) list.splice(idx, 1)
+    if (!s.body.inside && ['abrigo', 'teto', 'casa', 'cabana', 'comodo'].includes(item.type)) {
+      const ri = s.roofs.findIndex((r) => dist(r, item) < 4)
+      if (ri >= 0) s.roofs.splice(ri, 1)
+    }
+    const produced = []
+    for (let i = 0; i < yields.length; i++) {
+      const type = yields[i]
+      const piece = {
+        id: ++s.serial,
+        type,
+        born: s.t,
+        traits: makeElementTraits(type),
+      }
+      if (s.body.items.length < BAG_LIMIT) {
+        s.body.items.push(piece)
+      } else {
+        const ang = (i / Math.max(1, yields.length)) * Math.PI * 2
+        piece.x = Math.round(item.x + Math.cos(ang) * 6)
+        piece.y = Math.round(item.y + Math.sin(ang) * 6)
+        list.push(piece)
+      }
+      produced.push(piece)
+    }
+    s.body.energy = Math.max(0, s.body.energy - 0.8)
+    s.body.skill = clamp(s.body.skill + 0.012, 0, 1)
+    s.joy = clamp((s.joy ?? 0.28) + 0.08, 0, 1)
+    discoverRecipes(s, emit)
+    const names = yields.map((t) => (label[t] ?? t).toLowerCase()).join(', ')
+    result = 'Desmontei ' + (label[item.type] ?? item.type).toLowerCase() + ' e obtive ' + names + '.'
+    emit('desconstrucao', {
+      turno: s.turn,
+      alvo: item.id,
+      tipo: item.type,
+      elementos: produced.map((p) => ({ id: p.id, type: p.type })),
+      texto: result,
+    })
+  }
+  refresh(s)
+  remember(s, result)
+  note(s, emit, result)
+  interrupt(s, emit, result)
+}
+
 function handleObject(s, d, emit) {
   const p = s.body,
+    list = activeItems(s),
     item = target(s, d)
   const index = d.peca
     ? p.items.findIndex((item) => 'v' + item.id === d.peca)
     : d.bolsa === 'ultimo'
       ? p.items.length - 1
       : 0
-  const take = () => s.items.splice(s.items.indexOf(item), 1)
+  const take = () => {
+    const i = list.indexOf(item)
+    if (i >= 0) list.splice(i, 1)
+  }
   const close = item && dist(item, p) <= radius(item) + 17
   const bag = p.items[index]
+  if (d.ato === 'entrar') {
+    if (!close) return 'Alvo fora do alcance para entrar.'
+    if (!p.inside && enterableBuilding(item)) {
+      const interior = enterBuilding(s, item, emit)
+      return interior ? 'Entrei em ' + interior.name + ' (1º andar).' : 'Não consegui entrar.'
+    }
+    if (enterableFurniture(item)) {
+      return enterFurniture(s, item, emit)
+        ? 'Entrei em ' + (label[item.type] ?? item.type).toLowerCase() + '.'
+        : 'Não consegui entrar nesse móvel.'
+    }
+    return 'Não há entrada nesse objeto.'
+  }
+  if (d.ato === 'sair') {
+    if (p.inFurniture) {
+      const name = p.inFurniture.name
+      exitFurniture(s, emit)
+      return 'Saí de ' + name.toLowerCase() + '.'
+    }
+    if (p.inside) {
+      exitBuilding(s, emit)
+      return 'Saí para o exterior.'
+    }
+    return 'Já estou no exterior.'
+  }
+  if (d.ato === 'escada') {
+    if (!p.inside) return 'Não estou dentro de uma edificação com escadas.'
+    const nextFloor = useStairs(s, d.lance || 'subir', emit)
+    if (!nextFloor) return 'Não há pavimento nessa direção pela escada.'
+    return (
+      (d.lance === 'descer' ? 'Desci' : 'Subi') +
+      ' para o ' +
+      (p.inside.floor + 1) +
+      'º andar.'
+    )
+  }
+  if (d.ato === 'cozinhar') {
+    const nearStove = list.some((o) => o.type === 'fogao' && dist(o, p) <= 26)
+    const cooked = cookMeal(s, d.receita, nearStove)
+    if (!cooked) return 'Preciso combinar frutas ou ingredientes frescos na bolsa para cozinhar.'
+    p.energy = Math.max(0, p.energy - 0.5)
+    s.joy = clamp((s.joy ?? 0.28) + cooked.recipe.joy, 0, 1)
+    s.learned.affect = clamp(s.learned.affect + 0.3, -1, 1)
+    const text =
+      'Preparei ' +
+      cooked.meal.mealName +
+      (nearStove ? ' no fogão' : '') +
+      ' usando ' +
+      cooked.meal.ingredients.join(' e ') +
+      '.'
+    emit('culinaria', { turno: s.turn, refeicao: cooked.meal, texto: text })
+    return text
+  }
+  if (d.ato === 'desmontar') {
+    if (!close || !canDisassemble(item)) return 'Não há objeto desmontável ao alcance.'
+    s.plan = { kind: 'desmontagem', alvo: 'v' + item.id, until: s.t + 4, weather: s.weather }
+    note(s, emit, 'Início da desconstrução de ' + (label[item.type] ?? item.type).toLowerCase())
+    return null
+  }
   if (d.ato === 'plantar') {
+    if (p.inside) return 'Preciso de solo externo escavado para plantar.'
     const site = workSite(s, d.direcao, 9)
     if (!viableSeed(bag) || !fertile(s, site)) return 'Preciso de terra livre escavada e de um fruto fresco.'
     const sprout = object(s, 'broto', site.x, site.y)
@@ -299,84 +436,113 @@ function handleObject(s, d, emit) {
     const requested = d.obra
     const kind = requested || (bag && builds(bag))
     if (!kind) return 'Sem material de construção nessa posição da bolsa'
+    const recipe = RECIPES[kind]
+    if (!recipe) return 'Receita de construção desconhecida'
+    if (p.inside && recipe.outdoorOnly) return 'Essa construção precisa ser erguida no exterior.'
+    const indices = pickRecipeIngredients(p.items, kind, index)
+    if (!indices)
+      return (
+        'Preciso de mais insumos na bolsa para construir ' + recipe.name.toLowerCase() + '.'
+      )
+    const reach = p.inside ? Math.min(recipe.reach, 11) : recipe.reach
+    const point = workSite(s, d.direcao || 'L', reach)
+    const isCraftedBldg = ['casa', 'cabana', 'comodo'].includes(kind)
+    const anchorY = point ? Math.round(point.y + (isCraftedBldg ? 15 : 0)) : 0
+    const probeBuilt = point
+      ? { type: kind, x: Math.round(point.x), y: anchorY, variant: kind === 'casa' ? CRAFTED_HOUSE_VARIANT : 0, scale: 1 }
+      : null
+    const fpBuilt = probeBuilt && !p.inside ? objectFootprint(probeBuilt) : null
+    const badOutdoor =
+      fpBuilt &&
+      ([[fpBuilt.x0, fpBuilt.y0], [fpBuilt.x1, fpBuilt.y0], [fpBuilt.x0, fpBuilt.y1], [fpBuilt.x1, fpBuilt.y1]].some(
+        ([px, py]) => ['rio', 'ponte'].includes(cityZone(px, py, s.seed, s.level)),
+      ) ||
+        list.some((o) => solid(o) && boxesOverlap(fpBuilt, objectFootprint(o), 1)))
+    if (
+      !point ||
+      badOutdoor ||
+      list.some((o) => solid(o) && dist(o, point) < radius(o) + recipe.pad)
+    )
+      return 'Sem espaço livre para construir ' + recipe.name.toLowerCase()
+    const primary = p.items[indices[0]]
+    const built = {
+      id: ++s.serial,
+      type: kind,
+      x: Math.round(point.x),
+      y: anchorY,
+      born: s.t,
+      crafted: true,
+      source: primary.id,
+      traits: {
+        form: recipe.name.toLowerCase(),
+        material: primary.traits?.material || 'madeira e pedra',
+        strength: Math.max(...indices.map((i) => p.items[i].traits?.strength ?? 62)),
+        portable: false,
+      },
+    }
     if (kind === 'casa') {
-      const buildable = p.items
-        .map((item, idx) => ({ item, idx }))
-        .filter(({ item }) => Boolean(builds(item)))
-      if (buildable.length < 2)
-        return 'Preciso de dois materiais de construção na bolsa para erguer uma casa.'
-      const firstEntry = buildable.find((e) => e.idx === index) ?? buildable[0]
-      const secondEntry = buildable.find((e) => e.idx !== firstEntry.idx)
-      const point = workSite(s, d.direcao, 24)
-      if (!point || s.items.some((o) => dist(o, point) < radius(o) + 17))
-        return 'Sem espaço livre para construir uma casa'
-      const built = object(s, 'casa', point.x, point.y)
-      built.crafted = true
       built.variant = CRAFTED_HOUSE_VARIANT
       built.scale = 1
       built.radius = 16
-      built.source = firstEntry.item.id
-      built.traits = {
-        form: 'casa artesanal',
-        material: firstEntry.item.traits?.material || 'madeira e pedra',
-        strength: Math.max(firstEntry.item.traits?.strength ?? 65, secondEntry.item.traits?.strength ?? 65),
-        portable: false,
-      }
-      s.roofs.push(position(built))
-      for (const removeIdx of [firstEntry.idx, secondEntry.idx].sort((a, b) => b - a))
-        p.items.splice(removeIdx, 1)
-      p.energy = Math.max(0, p.energy - 1.1)
-      s.joy = clamp((s.joy ?? 0.28) + 0.22, 0, 1)
-      s.learned.affect = clamp(s.learned.affect + 0.35, -1, 1)
-      emit('construcao', {
-        turno: s.turn,
-        insumo: firstEntry.item.id,
-        extra: secondEntry.item.id,
-        objeto: built,
-      })
-      return 'Casa artesanal construída'
     }
-    const buildEntry =
-      bag && builds(bag)
-        ? { item: bag, idx: index }
-        : (() => {
-            const idx = p.items.findIndex((item) => builds(item) === kind || (requested && builds(item)))
-            return idx >= 0 ? { item: p.items[idx], idx } : null
-          })()
-    if (!buildEntry) return 'Sem material de construção nessa posição da bolsa'
-    const point = workSite(s, d.direcao, 15)
-    if (!point || s.items.some((o) => dist(o, point) < radius(o) + 6)) return 'Sem espaço para construir'
-    const built = object(s, kind, point.x, point.y)
-    built.crafted = true
-    built.source = buildEntry.item.id
-    built.traits = {
-      material: buildEntry.item.traits?.material,
-      strength: buildEntry.item.traits?.strength,
-      portable: false,
-    }
-    if (kind === 'abrigo') s.roofs.push(position(built))
-    p.items.splice(buildEntry.idx, 1)
-    p.energy = Math.max(0, p.energy - 0.65)
-    s.joy = clamp((s.joy ?? 0.28) + 0.08, 0, 1)
-    emit('construcao', { turno: s.turn, insumo: buildEntry.item.id, objeto: built })
-    return kind === 'abrigo' ? 'Abrigo construído' : 'Mureta construída'
+    list.push(built)
+    if (recipe.roof && !p.inside) s.roofs.push(position(built))
+    for (const removeIdx of [...indices].sort((a, b) => b - a)) p.items.splice(removeIdx, 1)
+    p.energy = Math.max(0, p.energy - recipe.energy)
+    s.joy = clamp((s.joy ?? 0.28) + recipe.joy, 0, 1)
+    s.learned.affect = clamp(s.learned.affect + Math.min(0.4, recipe.joy * 1.5), -1, 1)
+    emit('construcao', {
+      turno: s.turn,
+      insumo: primary.id,
+      insumos: indices.length,
+      objeto: built,
+      interior: p.inside?.buildingId ?? null,
+    })
+    return kind === 'abrigo'
+      ? 'Abrigo construído'
+      : kind === 'mureta'
+        ? 'Mureta construída'
+        : kind === 'casa'
+          ? 'Casa artesanal construída'
+          : recipe.name + ' construído(a)'
   }
   if (d.ato === 'soltar') {
     if (!bag) return 'Bolsa vazia'
     const v = d.direcao ? direction(d.direcao) : { x: 1, y: 0 }
-    const loc = position({ x: p.x + v.x * 14, y: p.y + v.y * 14 })
+    const stepLen = p.inside ? 8 : 14
+    const loc = position({ x: p.x + v.x * stepLen, y: p.y + v.y * stepLen })
     if (blocked(s, loc)) return 'Sem espaço para soltar'
-    s.items.push({ ...p.items.splice(index, 1)[0], ...loc, placed: true })
+    list.push({ ...p.items.splice(index, 1)[0], ...loc, placed: true })
     s.joy = clamp((s.joy ?? 0.28) + 0.04, 0, 1)
     return d.direcao ? 'Objeto posicionado em ' + d.direcao : 'Objeto retirado da bolsa'
   }
   if (d.ato === 'comer' || d.ato === 'tratar') {
-    const usable = (o) => (d.ato === 'comer' ? o?.type === 'fruto' : ['erva', 'remedio'].includes(o?.type))
+    const usable = (o) =>
+      d.ato === 'comer'
+        ? o?.type === 'fruto' || o?.type === 'refeicao'
+        : ['erva', 'remedio'].includes(o?.type) || (o?.type === 'refeicao' && o.cures)
     const fromBag = usable(bag) && (d.alimento || !close || !usable(item))
     const o = fromBag ? bag : close ? item : null
     if (!usable(o)) return 'Tentativa sem efeito. Não consegui ingerir.'
     if (fromBag) p.items.splice(index, 1)
     else take()
+    if (o.type === 'refeicao') {
+      const before = p.reserve
+      p.reserve = clamp(p.reserve + (o.rot ? 5 : o.food ?? 55), 0, 100)
+      if (o.rot) {
+        p.health = Math.max(0, p.health - 8)
+        p.ill = true
+      } else {
+        p.health = Math.min(100, p.health + (o.health ?? 10))
+        if (o.cures) p.ill = false
+      }
+      s.learned.sweet = clamp(s.learned.sweet + (o.rot ? -0.5 : 0.35), -1, 1)
+      s.learned.affect = o.rot ? -0.75 : 0.85
+      if (!o.rot) s.joy = clamp((s.joy ?? 0.28) + 0.2, 0, 1)
+      return o.rot
+        ? 'Refeição estragada e desconforto'
+        : 'Saboreei ' + (o.mealName ?? 'a refeição') + '. Ganho de reserva de ' + round(p.reserve - before) + ' pontos.'
+    }
     if (o.type === 'fruto') {
       const before = p.reserve
       p.reserve = clamp(p.reserve + (o.rot ? 4 : fruit[o.species].food), 0, 100)
@@ -410,7 +576,7 @@ function handleObject(s, d, emit) {
       emit('venda', { turno: s.turn, item: sold.id, moedas: value })
       return (sold.type === 'fruto' ? 'Fruto' : 'Material') + ' trocado por ' + value + ' moedas'
     }
-    if (item.type === 'farmacia' && p.coins > 0 && p.items.length < 8) {
+    if (item.type === 'farmacia' && p.coins > 0 && p.items.length < BAG_LIMIT) {
       p.coins--
       p.items.push({ type: 'remedio', id: ++s.serial, born: s.t })
       return 'Recebi um frasco de dose única.'
@@ -419,10 +585,11 @@ function handleObject(s, d, emit) {
   }
   if (!portable(item)) return 'O objeto resistiu ao esforço.'
   if (d.ato === 'guardar') {
-    if (p.items.length >= 8) return 'A bolsa está cheia.'
+    if (p.items.length >= BAG_LIMIT) return 'A bolsa está cheia (100/100).'
     take()
     const { x, y, ...stored } = item
     p.items.push(stored)
+    discoverRecipes(s, emit)
     return 'Objeto guardado na bolsa'
   }
   const v = direction(d.direcao)
@@ -473,8 +640,9 @@ export function act(s, d, emit, recall, consulta) {
     o &&
     d.foraDeAlcance === 'ir' &&
     dist(p, o) > radius(o) + 17 &&
-    !(d.alimento && preferred?.type === 'fruto')
+    !(d.alimento && (preferred?.type === 'fruto' || preferred?.type === 'refeicao'))
   if (approach || ['andar', 'explorar', 'aproximar', 'pular', 'caminho'].includes(d.ato)) {
+    if (p.inFurniture) exitFurniture(s, emit)
     const points = pathFor(s, approach ? { ...d, ato: 'aproximar' } : d)
     if (points.length > 1) {
       s.legs = [
@@ -528,6 +696,7 @@ function observe(s, d, emit, recall) {
   } else if (d.ato === 'aproximar') result = 'Alvo próximo demais ou fora de vista.'
   else if (d.ato === 'explorar') result = 'Não percebi uma passagem livre.'
   else result = handleObject(s, d, emit)
+  if (result === null) return
   s.lastTouch = result
   s.attempts = 0
   remember(s, result)
@@ -585,7 +754,11 @@ export function advance(s, dt, emit) {
   const p = s.body
   if (!p.held && !p.sleepUntil) checkArrival(s, emit)
   const before = s.distance
-  const working = s.plan?.kind === 'escavação' || s.plan?.kind === 'canal' || s.plan?.paving
+  const working =
+    s.plan?.kind === 'escavação' ||
+    s.plan?.kind === 'canal' ||
+    s.plan?.kind === 'desmontagem' ||
+    s.plan?.paving
   step(s, dt, emit, working)
   exert(s, dt, s.distance - before, working)
   watchMovement(s)
@@ -605,11 +778,11 @@ function step(s, dt, emit, working) {
   moveAnimals(s, dt)
   if (weather !== s.weather) note(s, emit, s.weather)
   const water =
-    p.held || p.height || ground(p.x, p.y, s.seed, s.level) === 'ponte' ? 0 : moisture(s, p.x, p.y)
+    p.held || p.height || p.inside || ground(p.x, p.y, s.seed, s.level) === 'ponte' ? 0 : moisture(s, p.x, p.y)
   const transfer = Math.max(0, water - 0.55) * 0.42
-  p.wet = clamp(p.wet + dt * ((s.weather === 'Chuva' ? 0.22 : -0.08) + transfer), 0, 100)
+  p.wet = clamp(p.wet + dt * ((s.weather === 'Chuva' && !p.inside ? 0.22 : -0.08) + transfer), 0, 100)
   regulate(s, dt)
-  const light = exposure(sky(s), p)
+  const light = p.inside ? 'interior' : exposure(sky(s), p)
   if (s.lastLight && light !== s.lastLight)
     note(s, emit, 'Luz · ' + light + ' · ' + p.temperature.toFixed(1).replace('.', ',') + ' °C')
   s.lastLight = light
@@ -617,6 +790,7 @@ function step(s, dt, emit, working) {
   s.learned.alarm *= Math.exp(-dt / 32)
   if (s.joy != null) s.joy = clamp(0.28 + (s.joy - 0.28) * Math.exp(-dt / 420), 0, 1)
   if (s.care && s.t > s.care.until) s.care = null
+  const nearBed = resting && activeItems(s).some((o) => o.type === 'cama' && dist(o, p) <= 18)
   p.reserve = clamp(p.reserve - dt * (0.0015 + speed * 0.0002 + (p.ill ? 0.001 : 0)), 0, 100)
   p.energy = clamp(
     p.energy +
@@ -624,7 +798,7 @@ function step(s, dt, emit, working) {
         (p.sleepUntil
           ? 100 / 14400
           : resting
-            ? recovery
+            ? recovery * (nearBed ? 1.6 : 1)
             : working
               ? -0.09
               : moving
@@ -686,6 +860,7 @@ function step(s, dt, emit, working) {
   if (!moving) {
     if (plan.kind === 'escavação' && s.t >= plan.until) return finishDigging(s, emit)
     if (plan.kind === 'canal' && s.t >= plan.until) return finishCanal(s, emit)
+    if (plan.kind === 'desmontagem' && s.t >= plan.until) return finishDisassemble(s, emit)
     if (plan.kind === 'brincadeira') {
       p.height = round(Math.max(0, Math.sin((s.t - plan.start) * 5.2) * (plan.gesture === 'salto_alegre' ? 5.2 : 3.2)))
     }
@@ -720,11 +895,11 @@ function step(s, dt, emit, working) {
     return
   }
   const traveled = dist(next, p) / UNIT
-  if (plan.paving && !plan.reflex && traveled > 0) {
+  if (plan.paving && !plan.reflex && !p.inside && traveled > 0) {
     changeSoil(s, p, 'caminho', emit)
     if (cell(p.x, p.y) !== cell(next.x, next.y)) changeSoil(s, next, 'caminho', emit)
   }
-  if (!plan.jump && traveled > 0) tread(s, p, next)
+  if (!plan.jump && !p.inside && traveled > 0) tread(s, p, next)
   s.distance += traveled
   p.skill = clamp(p.skill + traveled * 0.001, 0, 1)
   const before = tile(p.x, p.y)

@@ -14,6 +14,14 @@ const labels = {
   fim: 'Encerramento',
   evocacao: 'Lembrança',
   habito: 'Hábito',
+  entrada: 'Entrada',
+  saida: 'Saída',
+  escada: 'Escada',
+  entrou_movel: 'Móvel',
+  saiu_movel: 'Móvel',
+  desconstrucao: 'Desmontagem',
+  culinaria: 'Culinária',
+  receita_aprendida: 'Descoberta',
 }
 const empty = {
   conversa: 'Suas mensagens, as falas e as reflexões do Orbe aparecerão aqui.',

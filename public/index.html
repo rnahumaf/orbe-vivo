@@ -61,6 +61,34 @@
             <button id="tickle-orbe" title="Fazer cócegas divertidas no Orbe" disabled>Cócegas</button>
           </div>
           <div role="group" aria-label="Câmera" id="zoom">
+            <button
+              id="rotate-left"
+              aria-label="Girar visão no sentido anti-horário"
+              title="Girar a visão para a esquerda (Shift + arrastar ou botão direito)"
+            >
+              ↺
+            </button>
+            <button
+              id="rotate-reset"
+              aria-label="Orientação 0 graus, inclinação 53 graus. Restaurar câmera 3D"
+              title="Restaurar câmera 3D padrão (segure botão direito para girar 360° e inclinar em 3D)"
+            >
+              0°
+            </button>
+            <button
+              id="rotate-right"
+              aria-label="Girar visão no sentido horário"
+              title="Girar a visão para a direita (Shift + arrastar ou botão direito)"
+            >
+              ↻
+            </button>
+            <button
+              id="peek-toggle"
+              aria-pressed="false"
+              title="Ativar Corte 3D: clique em casas ou prédios para abrir o interior dos andares"
+            >
+              Corte 3D
+            </button>
             <button id="center">Localizar</button>
             <button id="less" aria-label="Afastar">−</button>
             <span id="scale">100%</span>
@@ -80,6 +108,12 @@
           <div id="atmo-hud" class="hud-pill hud-top-left" hidden aria-hidden="true">
             <span id="atmo-icon"></span>
             <span id="atmo-text"></span>
+          </div>
+          <div id="floor-hud" class="hud-pill hud-top-right" hidden>
+            <span id="floor-label"></span>
+            <button id="floor-down" type="button" aria-label="Descer andar" title="Descer andar">▼</button>
+            <button id="floor-up" type="button" aria-label="Subir andar" title="Subir andar">▲</button>
+            <button id="floor-close" type="button" aria-label="Fechar corte 3D" title="Fechar corte 3D">×</button>
           </div>
           <div id="inspect-hud" class="hud-pill hud-bottom-left" hidden aria-hidden="true">
             <strong id="inspect-title"></strong>
