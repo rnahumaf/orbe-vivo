@@ -26,7 +26,7 @@ const words = ['falar', 'planejar', 'refletir']
 const captions = {
   explorar: 'Explorar',
   plantar: 'Plantar',
-  andar: 'Rolar',
+  andar: 'Caminhar',
   caminho: 'Abrir caminho',
   cavar: 'Cavar',
   canal: 'Escavar canal',
@@ -43,6 +43,8 @@ const captions = {
   guardar: 'Guardar',
   mover: 'Mover',
   soltar: 'Soltar',
+  deixar_mala: 'Deixar mala',
+  pegar_mala: 'Pegar mala',
   tratar: 'Tratar',
   trocar: 'Fazer uma troca',
   descansar: 'Descansar',

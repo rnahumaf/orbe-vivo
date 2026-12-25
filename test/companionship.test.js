@@ -93,7 +93,7 @@ test('O organismo constrói muretas para labirintos e uma casa artesanal com doi
   const s = empty()
   const p1 = object(s, 'pedra', 166, 171)
   p1.size = 5
-  const p2 = object(s, 'tronco', 154, 171)
+  const p2 = object(s, 'tabua_madeira', 154, 171)
   const p3 = object(s, 'pedra', 160, 180)
   p3.size = 5
   for (const o of [p1, p2, p3]) act(s, { ato: 'guardar', alvo: 'v' + o.id }, noop)

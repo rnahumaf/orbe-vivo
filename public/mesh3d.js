@@ -1,8 +1,9 @@
-import { clamp, noise } from './land.js'
+import { bagLoad, clamp, noise } from './land.js'
 import { buildingFloors, buildingFootprint, buildingProfile, buildingSpec, buildingVariant } from './city.js'
 import { WALL_THICKNESS, generateFloorPlan } from './floorplan.js'
 import { emitCrystalPrism, emitRock3D, MAT_BASALT, MAT_GRANITE, MAT_QUARTZ, MAT_SANDSTONE } from './rocks3d.js'
 import { MAT_BARK_FISSURED } from './trees3d.js'
+import { emitBackpack3D } from './creature3d.js'
 
 // Motor de geometria 3D procedural esculpida em tempo real para o Orbe Vivo.
 // Constrói malhas 3D completas (arquitetura 360°, mobília torneada/esculpida, rochas geológicas,
@@ -86,6 +87,7 @@ export const MESH_TYPES = new Set([
   'livro',
   'vela',
   'fruto',
+  'mala',
 ])
 
 export class MeshBatch {
@@ -1868,6 +1870,13 @@ export function emitFurniture3D(batch, o, zBase = 0, bodyInsideFurnId = null) {
         batch.cylinder([x, y, zBase + 0.74], [x + 0.08, y, zBase + 0.98], 0.05, 0.04, 5, stemCol, MAT.WOOD)
         batch.dome(x + 0.28, y - 0.05, zBase + 0.84, 0.28, 0.14, 0.06, 5, 2, leafCol, MAT.PLASTER, { yaw: fYaw })
       }
+      break
+    }
+    case 'mala': {
+      const mYaw = ((o.id ?? 1) * 1.1) % (Math.PI * 2)
+      const items = o.items || []
+      const fill = o.fillRatio ?? bagLoad(items, true).fillRatio
+      emitBackpack3D(batch, x, y, zBase, mYaw, 0.14, 0, fill, items, false)
       break
     }
   }

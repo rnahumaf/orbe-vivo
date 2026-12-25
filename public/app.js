@@ -2,7 +2,7 @@ import { groups, sensory } from './pixels.js'
 import { diary, reconcile } from './diary.js'
 import { fruit } from './nature.js'
 import { camera } from './camera.js'
-import { stamp, label, clamp, dist, UNIT, enterableBuilding } from './land.js'
+import { bagLoad, BAG_MAX_KG, HAND_MAX_ITEMS, stamp, label, clamp, dist, UNIT, enterableBuilding } from './land.js'
 import { buildingFloors, buildingSpec } from './city.js'
 import { createSoundscape } from './audio.js'
 import {
@@ -467,6 +467,8 @@ function refresh() {
   tempEl.classList.toggle('cool', p.temperature <= 35.3)
 
   const bagLimit = state.bagLimit ?? 100
+  const wearingBag = p.bagWorn !== false
+  const load = bagLoad(p.items, wearingBag)
   const itemCounts = new Map()
   for (const o of p.items) {
     const nm = o.type === 'fruto' ? fruit[o.species].name : o.traits?.form || label[o.type] || o.type
@@ -475,17 +477,22 @@ function refresh() {
   const grouped = [...itemCounts.entries()].map(([nm, qty]) => (qty > 1 ? qty + '× ' + nm : nm))
   const shortList = grouped.length > 5 ? grouped.slice(0, 5).join(', ') + ' (+' + (grouped.length - 5) + ')' : grouped.join(', ')
   const recipesCount = (state.recipes || []).length
+  const kgTxt = load.weightKg.toFixed(1).replace('.', ',')
+  const bagStatus = wearingBag
+    ? `Mala ${kgTxt}/${BAG_MAX_KG} kg (${p.items.length}/${bagLimit})`
+    : `Sem mala (${p.droppedBag ? p.droppedBag.weightKg.toFixed(1).replace('.', ',') + ' kg no chão' : 'solta'}) · Mãos ${p.items.length}/${HAND_MAX_ITEMS}`
   $('bag').textContent =
-    'Bolsa ' +
-    p.items.length +
-    '/' +
-    bagLimit +
+    bagStatus +
     ' · ' +
     p.coins +
     ' moedas' +
     (recipesCount ? ' · ' + recipesCount + (recipesCount === 1 ? ' receita' : ' receitas') : '') +
     (shortList ? ' · ' + shortList : '')
-  $('bag').title = grouped.length ? 'Na bolsa (' + p.items.length + '/' + bagLimit + '): ' + grouped.join(', ') : ''
+  $('bag').title =
+    (wearingBag
+      ? `Mala (${kgTxt}/${BAG_MAX_KG} kg · ${load.volumeL.toFixed(1).replace('.', ',')} L · esforço ${Math.round(load.energyMult * 100)}%)`
+      : 'Caminhando sem mala para economizar energia') +
+    (grouped.length ? ': ' + grouped.join(', ') : '')
   if (budget) $('spend').textContent = 'OpenRouter · ' + cash(budget.used, 4) + ' de ' + cash(budget.limit)
   for (const el of all('#chat input,#chat button')) el.disabled = !alive
   $('move').disabled = $('place').disabled = $('feed-orbe').disabled = !local || !alive || state.inFlight
@@ -804,14 +811,15 @@ async function sync(force = false) {
       center = null
       lastScene = ''
     }
+    const needPath = tab === 'path' || sensory(tab)
     const key = [
       state.sceneId,
       log.key,
       state.generating,
-      state.t >> 1,
+      Math.floor(state.t / 10),
       state.turn,
       state.changed,
-      state.routeSize,
+      needPath ? state.routeSize : 0,
       state.paused,
       state.ended,
     ].join(':')
@@ -859,6 +867,6 @@ async function sync(force = false) {
 }
 async function poll() {
   await sync()
-  setTimeout(poll, state?.paused ? 1500 : 330)
+  setTimeout(poll, state?.paused ? 1200 : 85)
 }
 poll()

@@ -32,9 +32,14 @@ import { prepareGround, updateGround } from './hydrology.js'
 import {
   activeItems,
   BAG_LIMIT,
+  BAG_MAX_KG,
+  BAG_MAX_VOLUME,
+  bagLoad,
   builds,
   enterableBuilding,
   enterableFurniture,
+  fitsInBag,
+  itemWeightKg,
   portable,
   radius,
   TILE,
@@ -428,12 +433,17 @@ export function sense(s) {
     distanciaM: round(dist(p, o) / UNIT),
     alcance: dist(p, o) <= radius(o) + 17,
     portatil: portable(o),
+    cabeNaMala: fitsInBag(o),
+    pesoKg: portable(o) || o.type === 'mala' ? round(itemWeightKg(o)) : undefined,
+    mala: o.type === 'mala' || undefined,
     balcao: o.type === 'loja' || o.type === 'farmacia' || undefined,
     entravel: (!inside && enterableBuilding(o)) || enterableFurniture(o) || undefined,
     desmontavel: canDisassemble(o) || undefined,
     ...properties(o),
     detalhe:
-      o.type === 'farmacia'
+      o.type === 'mala'
+        ? `Sua mala no chão (${(o.weightKg ?? 0).toFixed(1).replace('.', ',')} kg · ${(o.items || []).length} itens)`
+        : o.type === 'farmacia'
         ? 'Dose única de remédio por 1 moeda para mal-estar após umidade'
         : o.type === 'loja'
           ? 'Encomenda do dia · ' +
@@ -558,12 +568,20 @@ export function sense(s) {
       afetoRecente: activeCare ? activeCare.kind : undefined,
       umidade: round(p.wet),
       desconforto: p.ill,
+      usandoMala: p.bagWorn !== false,
+      malaDeixada: p.droppedBag || undefined,
+      pesoCarregadoKg: bagLoad(p.items, p.bagWorn !== false).weightKg,
+      pesoLimiteKg: p.bagWorn !== false ? BAG_MAX_KG : 2.5,
+      volumeCarregadoL: bagLoad(p.items, p.bagWorn !== false).volumeL,
+      volumeLimiteL: p.bagWorn !== false ? BAG_MAX_VOLUME : 6,
+      esforcoLocomocao: bagLoad(p.items, p.bagWorn !== false).energyMult,
       bolsaCapacidade: BAG_LIMIT,
       bolsaTotal: p.items.length,
       bolsaResumo: p.items.length ? bagSummary(p.items) : undefined,
       bolsa: bagSlice.map((o) => ({
         sinal: 'v' + o.id,
         aspecto: appearance(o, description[o.type]),
+        pesoKg: round(itemWeightKg(o)),
         semente: viableSeed(o) || undefined,
         venda: price(o, shop, s.clock) || undefined,
         ...properties(o),

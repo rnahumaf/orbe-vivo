@@ -2,7 +2,11 @@ export const TILE = 96,
   UNIT = 16,
   SIGHT = 66,
   EDGE = 14,
-  BAG_LIMIT = 100
+  BAG_LIMIT = 100,
+  BAG_MAX_KG = 12,
+  BAG_MAX_VOLUME = 32,
+  HAND_MAX_ITEMS = 2,
+  HAND_MAX_KG = 2.5
 export const clamp = (n, a, b) => Math.max(a, Math.min(b, n))
 export const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y)
 export const cell = (x, y) => Math.floor(x / 8) + ',' + Math.floor(y / 8)
@@ -86,6 +90,7 @@ export const label = {
   refeicao: 'Refeição',
   livro: 'Livro',
   vela: 'Vela',
+  mala: 'Mala',
 }
 export const description = {
   fruto: 'Forma arredondada vermelha',
@@ -120,6 +125,7 @@ export const description = {
   armario: 'Armário alto de madeira com portas',
   estante: 'Estante vertical com prateleiras',
   cama: 'Cama macia com estrutura de madeira',
+  mala: 'Mala de lona e couro deixada no chão com objetos guardados',
   bau: 'Baú de madeira com tampa articulada',
   fogao: 'Fogão de pedra e ferro aquecido',
   lareira: 'Lareira de pedra com brasa acesa e chaminé',
@@ -197,6 +203,162 @@ export const enterableFurniture = (o) => {
 }
 export const portable = (o) =>
   !fixed(o) && !(o.type === 'pedra' && o.size >= 8) && (o.traits?.portable ?? true)
+const DEFAULT_WEIGHT_KG = {
+  fruto: 0.18,
+  erva: 0.06,
+  broto: 0.05,
+  muda: 0.22,
+  remedio: 0.12,
+  especiaria: 0.09,
+  vela: 0.14,
+  fibra_vegetal: 0.16,
+  graveto: 0.19,
+  grao: 0.22,
+  tecido: 0.24,
+  mel: 0.28,
+  quartzo: 0.31,
+  livro: 0.32,
+  farinha: 0.35,
+  vidro: 0.36,
+  refeicao: 0.42,
+  material: 0.45,
+  tabua_madeira: 0.54,
+  argila: 0.62,
+  ferro: 0.68,
+  tijolo: 0.78,
+  bloco_pedra: 0.92,
+  placa: 4.2,
+  tronco: 9.5,
+}
+
+const DEFAULT_VOLUME_L = {
+  fruto: 0.24,
+  erva: 0.14,
+  broto: 0.1,
+  muda: 0.4,
+  remedio: 0.16,
+  especiaria: 0.12,
+  vela: 0.18,
+  fibra_vegetal: 0.32,
+  graveto: 0.38,
+  grao: 0.25,
+  tecido: 0.45,
+  mel: 0.32,
+  quartzo: 0.34,
+  livro: 0.48,
+  farinha: 0.55,
+  vidro: 0.42,
+  refeicao: 0.65,
+  material: 0.65,
+  tabua_madeira: 1.45,
+  argila: 0.85,
+  ferro: 0.62,
+  tijolo: 0.95,
+  bloco_pedra: 1.25,
+  placa: 8.5,
+  tronco: 28,
+}
+
+export function itemWeightKg(o) {
+  if (!o) return 0
+  if (o.type === 'mala') return o.weightKg ?? bagLoad(o.items || []).weightKg
+  if (o.type === 'pedra') {
+    const sz = o.size ?? 6
+    return sz <= 5 ? 1.8 : sz === 6 ? 3.2 : 8.5
+  }
+  if (o.traits?.grams != null) return Math.max(0.04, o.traits.grams / 1000)
+  return DEFAULT_WEIGHT_KG[o.type] ?? 0.5
+}
+
+export function itemVolumeL(o) {
+  if (!o) return 0
+  if (o.type === 'mala') return o.volumeL ?? bagLoad(o.items || []).volumeL
+  if (o.type === 'pedra') {
+    const sz = o.size ?? 6
+    return sz <= 5 ? 1.6 : sz === 6 ? 3.0 : 12.0
+  }
+  return DEFAULT_VOLUME_L[o.type] ?? 0.6
+}
+
+// Há coisas grandes/pesadas/estruturais que fisicamente NÃO cabem dentro da mala!
+export function fitsInBag(o) {
+  if (!o) return false
+  if (fixed(o) || !portable(o)) return false
+  if (o.type === 'mala' || o.type === 'tronco' || o.type === 'placa') return false
+  if (o.type === 'pedra' && (o.size ?? 6) >= 7) return false
+  return true
+}
+
+// Calcula peso (kg), volume (L), enchimento visual (0..1) e impacto biomecânico no gasto de energia e velocidade!
+export function bagLoad(items = [], wearingBag = true) {
+  let weightKg = 0
+  let volumeL = 0
+  for (const it of items) {
+    weightKg += itemWeightKg(it)
+    volumeL += itemVolumeL(it)
+  }
+  const maxKg = wearingBag ? BAG_MAX_KG : HAND_MAX_KG
+  const maxVol = wearingBag ? BAG_MAX_VOLUME : 6
+  const weightRatio = weightKg / BAG_MAX_KG
+  const volumeRatio = volumeL / BAG_MAX_VOLUME
+  const fillRatio = clamp(Math.max(weightRatio, volumeRatio, items.length / BAG_LIMIT), 0, 1)
+  const energyMult = round(1 + 1.55 * Math.min(1.4, weightRatio))
+  const speedMult = round(clamp(1 - 0.34 * Math.min(1.25, weightRatio), 0.58, 1))
+  return {
+    count: items.length,
+    weightKg: round(weightKg),
+    maxKg,
+    volumeL: round(volumeL),
+    maxVol,
+    weightRatio: round(weightRatio),
+    volumeRatio: round(volumeRatio),
+    fillRatio: round(fillRatio),
+    energyMult,
+    speedMult,
+  }
+}
+
+export function canCarryMore(items, candidate, wearingBag = true) {
+  if (!fitsInBag(candidate)) {
+    return {
+      ok: false,
+      reason:
+        candidate?.type === 'tronco'
+          ? 'O tronco inteiro não cabe na mala. Desmonte-o primeiro em tábuas e gravetos.'
+          : candidate?.type === 'pedra'
+            ? 'Essa rocha é grande demais para caber na mala. Desmonte-a primeiro em blocos.'
+            : 'Esse objeto não cabe fisicamente na mala.',
+    }
+  }
+  const maxCount = wearingBag ? BAG_LIMIT : HAND_MAX_ITEMS
+  if (items.length >= maxCount) {
+    return {
+      ok: false,
+      reason: wearingBag
+        ? `A mala está cheia (${BAG_LIMIT}/${BAG_LIMIT} itens).`
+        : `Sem a mala nas costas só posso levar ${HAND_MAX_ITEMS} objetos leves nas mãos.`,
+    }
+  }
+  const cur = bagLoad(items, wearingBag)
+  const addKg = itemWeightKg(candidate)
+  const addVol = itemVolumeL(candidate)
+  if (cur.weightKg + addKg > cur.maxKg + 1e-4) {
+    return {
+      ok: false,
+      reason: wearingBag
+        ? `Pesado demais para minha força (${(cur.weightKg + addKg).toFixed(1).replace('.', ',')}/${BAG_MAX_KG} kg). Posso soltar itens pesados ou deixar a mala no chão.`
+        : `Pesado demais para levar só nas mãos (máx. ${HAND_MAX_KG.toFixed(1).replace('.', ',')} kg sem a mala).`,
+    }
+  }
+  if (cur.volumeL + addVol > cur.maxVol + 1e-4) {
+    return {
+      ok: false,
+      reason: `Sem volume livre na mala (${(cur.volumeL + addVol).toFixed(1).replace('.', ',')}/${cur.maxVol} L).`,
+    }
+  }
+  return { ok: true, reason: '' }
+}
+
 export const builds = (o) =>
   portable(o)
     ? o.traits
@@ -226,7 +388,7 @@ export const radius = (o) =>
         ? 11
         : ['poste', 'luminaria', 'cadeira', 'vaso_planta'].includes(o.type)
           ? 3
-          : o.type === 'arbusto'
+          : o.type === 'arbusto' || o.type === 'mala'
             ? 4
             : ['banco', 'mesa', 'cama', 'bancada', 'estante', 'sofa', 'escrivaninha'].includes(o.type)
             ? 6

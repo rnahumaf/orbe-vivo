@@ -34,6 +34,7 @@ const assets = new Map(
     'trees3d.js',
     'rocks3d.js',
     'fauna3d.js',
+    'creature3d.js',
     'pose.js',
     'realistic.js',
     'audio.js',
@@ -168,7 +169,7 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
       if (!app.s || (app.s.pause && !app.flight && !app.worldFlight)) return
       let elapsed = Math.round(gap / 10) / 100
       while (elapsed > 0.001) {
-        const dt = Math.min(0.1, elapsed)
+        const dt = Math.min(0.05, elapsed)
         app.tick(dt)
         elapsed -= dt
       }
@@ -176,7 +177,7 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
       fatal = true
       console.error('Processamento suspenso por falha interna.', error.code || error.name)
     }
-  }, 100)
+  }, 50)
   async function close() {
     clearInterval(timer)
     if (app.worldFlight) {

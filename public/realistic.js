@@ -1,4 +1,4 @@
-import { cell, clamp, dist, enterableBuilding, label, radius, stream, tile } from './land.js'
+import { bagLoad, BAG_MAX_KG, cell, clamp, dist, enterableBuilding, label, radius, stream, tile } from './land.js'
 import { fruit, grassAt, rocks, trees } from './nature.js'
 import { canalFlow, moisture, spacing } from './soil.js'
 import { shade, sky } from './environment.js'
@@ -11,6 +11,7 @@ import { DEFAULT_PITCH, cameraDepth, project3D, viewBounds3D } from './view.js'
 import { buildWorldMeshes, FLOOR_H, MESH_TYPES, MeshBatch, VERTEX_STRIDE, Z_SCALE } from './mesh3d.js'
 import { FOLIAGE_STRIDE, emitShrub3D, emitTree3D, shrubSpeciesInfo } from './trees3d.js'
 import { emitFauna3D, faunaSpeciesInfo } from './fauna3d.js'
+import { emitCreature3D } from './creature3d.js'
 import {
   FOLIAGE_FS,
   FOLIAGE_VS,
@@ -365,6 +366,24 @@ export function createRealisticRenderer(canvas) {
   gl.enableVertexAttribArray(4)
   gl.vertexAttribPointer(4, 1, gl.FLOAT, false, VERTEX_STRIDE * 4, 48)
 
+  // Buffer 3D dinâmico dedicado ao corpo bípede orgânico + mochila física do Orbe!
+  const creatureBatch = new MeshBatch(10000)
+  const creatureBuf = gl.createBuffer()
+  const creatureVao = gl.createVertexArray()
+  gl.bindVertexArray(creatureVao)
+  gl.bindBuffer(gl.ARRAY_BUFFER, creatureBuf)
+  gl.bufferData(gl.ARRAY_BUFFER, creatureBatch.data.byteLength, gl.STREAM_DRAW)
+  gl.enableVertexAttribArray(0)
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX_STRIDE * 4, 0)
+  gl.enableVertexAttribArray(1)
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, VERTEX_STRIDE * 4, 12)
+  gl.enableVertexAttribArray(2)
+  gl.vertexAttribPointer(2, 2, gl.FLOAT, false, VERTEX_STRIDE * 4, 24)
+  gl.enableVertexAttribArray(3)
+  gl.vertexAttribPointer(3, 4, gl.FLOAT, false, VERTEX_STRIDE * 4, 32)
+  gl.enableVertexAttribArray(4)
+  gl.vertexAttribPointer(4, 1, gl.FLOAT, false, VERTEX_STRIDE * 4, 48)
+
   const MAX_FOLIAGE = 20000
   const folData = new Float32Array(MAX_FOLIAGE * FOLIAGE_STRIDE)
   const folBuf = gl.createBuffer()
@@ -393,6 +412,21 @@ export function createRealisticRenderer(canvas) {
   const faunaSmooth = new Map()
   const particles = []
   let trailAcc = 0
+  let currentRainWind = [0.06, 0.04]
+
+  // Buffers reutilizáveis de campo e blur (elimina GC spikes periódicos no syncField!)
+  let fieldCap = 0
+  let fBufA = null,
+    fBufB = null,
+    fBufC = null,
+    fExpGrid = null,
+    fSpGrid = null,
+    fStGrid = null,
+    fWearGrid = null,
+    fSandGrid = null,
+    fCanalWater = null,
+    fCanalDry = null,
+    fBlurTmp = null
 
   // Buffers reutilizáveis e cache estático GPU (elimina reconstrução de 200k vértices a cada quadro!)
   const lights = new Float32Array(MAX_LIGHTS * 4)
@@ -404,7 +438,9 @@ export function createRealisticRenderer(canvas) {
   let cachedMeshAoList = []
 
   function boxBlur2D(grid, cols, rows, rad) {
-    const tmp = new Float32Array(cols * rows)
+    const size = cols * rows
+    if (!fBlurTmp || fBlurTmp.length < size) fBlurTmp = new Float32Array(size)
+    const tmp = fBlurTmp
     const inv = 1 / (rad * 2 + 1)
     for (let pass = 0; pass < 2; pass++) {
       for (let y = 0; y < rows; y++) {
@@ -451,7 +487,7 @@ export function createRealisticRenderer(canvas) {
       Object.keys(s.wear || {}).length,
       Object.keys(s.soil || {}).length,
       (s.roofs || []).length,
-      stopped ? 0 : s.t >> 2,
+      stopped ? 0 : Math.floor(s.t / 15),
     ].join(':')
     if (key === fieldKey) return
     fieldKey = key
@@ -459,21 +495,41 @@ export function createRealisticRenderer(canvas) {
 
     const cols = Math.max(2, Math.ceil(fw / FIELD_STEP))
     const rows = Math.max(2, Math.ceil(fh / FIELD_STEP))
-    const bufA = new Uint8Array(cols * rows * 4)
-    const bufB = new Uint8Array(cols * rows * 4)
-    const bufC = new Uint8Array(cols * rows * 4)
-    const expGrid = new Float32Array(cols * rows)
-    const spGrid = new Float32Array(cols * rows)
-    const stGrid = new Float32Array(cols * rows)
+    const cells = cols * rows
+    if (cells > fieldCap) {
+      fieldCap = cells
+      fBufA = new Uint8Array(cells * 4)
+      fBufB = new Uint8Array(cells * 4)
+      fBufC = new Uint8Array(cells * 4)
+      fExpGrid = new Float32Array(cells)
+      fSpGrid = new Float32Array(cells)
+      fStGrid = new Float32Array(cells)
+      fWearGrid = new Float32Array(cells)
+      fSandGrid = new Float32Array(cells)
+      fCanalWater = new Float32Array(cells)
+      fCanalDry = new Float32Array(cells)
+    }
+    const bufA = fBufA.subarray(0, cells * 4)
+    const bufB = fBufB.subarray(0, cells * 4)
+    const bufC = fBufC.subarray(0, cells * 4)
+    const expGrid = fExpGrid.subarray(0, cells)
+    const spGrid = fSpGrid.subarray(0, cells)
+    const stGrid = fStGrid.subarray(0, cells)
+    const wearGrid = fWearGrid.subarray(0, cells)
+    const sandGrid = fSandGrid.subarray(0, cells)
+    const canalWaterGrid = fCanalWater.subarray(0, cells)
+    const canalDryGrid = fCanalDry.subarray(0, cells)
+    bufA.fill(0)
+    bufB.fill(0)
+    bufC.fill(0)
+    wearGrid.fill(0)
+    sandGrid.fill(0)
+    canalWaterGrid.fill(0)
+    canalDryGrid.fill(0)
     const wearMap = s.wear || {}
     const soilMap = s.soil || {}
     const roofs = s.roofs || []
     const floodedCanals = canalFlow(s)
-
-    const wearGrid = new Float32Array(cols * rows)
-    const sandGrid = new Float32Array(cols * rows)
-    const canalWaterGrid = new Float32Array(cols * rows)
-    const canalDryGrid = new Float32Array(cols * rows)
     hasCanal = false
     if (!knownMode) {
       for (const [ck, val] of Object.entries({ ...wearMap, ...soilMap })) {
@@ -734,9 +790,10 @@ export function createRealisticRenderer(canvas) {
   }
 
   function updateParticles(dt, s, x0, y0, w, h, atmo, body, items) {
-    // Vento turbulento coerente para inclinar chuva e carregar pétalas/folhas
+    // Vento turbulento coerente em 3D para inclinar sutilmente a chuva vertical e carregar pétalas/folhas
     const gustX = 0.86 * (0.45 + 0.55 * Math.sin(animTime * 0.42)) * (0.5 + 0.8 * atmo.rain)
     const gustY = 0.51 * (0.45 + 0.55 * Math.cos(animTime * 0.31)) * (0.5 + 0.8 * atmo.rain)
+    currentRainWind = [gustX * 0.14, gustY * 0.14]
 
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i]
@@ -747,6 +804,37 @@ export function createRealisticRenderer(canvas) {
       }
       p.x += p.vx * dt
       p.y += p.vy * dt
+      if (p.kind === 2) {
+        // Queda real em 3D ao longo de -Z até tocar o chão (z = 0)!
+        p.z += p.vz * dt
+        if (p.z <= 0) {
+          if (Math.random() < 0.24 && particles.length < MAX_PARTICLES - 4) {
+            particles[i] = {
+              x: p.x,
+              y: p.y,
+              z: 0,
+              vx: 0,
+              vy: 0,
+              vz: 0,
+              sx: 0.24,
+              sy: 0.18,
+              r: 0.68,
+              g: 0.78,
+              b: 0.86,
+              a: 0.20,
+              rot: 0,
+              vrot: 0,
+              kind: 3,
+              age: 0,
+              life: 0.16 + Math.random() * 0.12,
+              seed: p.seed,
+            }
+          } else {
+            particles.splice(i, 1)
+          }
+        }
+        continue
+      }
       p.rot += p.vrot * dt
       if (p.kind === 0) {
         p.x += Math.sin(animTime * 1.9 + p.seed) * 2.8 * dt
@@ -787,63 +875,47 @@ export function createRealisticRenderer(canvas) {
       }
     }
 
-    // A densidade acompanha a superfície observada, inclusive ao aproximar a câmera.
+    // A densidade acompanha a superfície observada, mantendo chuva natural mesmo em zoom aproximado.
     const density = clamp((w * h) / 65000, 0.16, 1.6)
-    const wantAmbient = Math.round(density * (atmo.rain > 0.5 ? 310 : atmo.nightAmt > 0.35 ? 24 : 18))
+    const wantAmbient =
+      atmo.rain > 0.5
+        ? Math.max(150, Math.round(density * 320))
+        : Math.round(density * (atmo.nightAmt > 0.35 ? 24 : 18))
     const foliage = atmo.nightAmt > 0.35 && particles.length < wantAmbient && !atmo.rain
       ? items.filter((o) => (o.type === 'arvore' || o.type === 'erva') && o.x > x0 && o.x < x0 + w && o.y > y0 && o.y < y0 + h)
       : []
     const ipes = !atmo.rain && particles.length < wantAmbient
       ? items.filter((o) => o.type === 'arvore' && o.species === 6)
       : []
+    const rainPad = 56
     while (particles.length < wantAmbient && particles.length < MAX_PARTICLES - 20) {
       if (atmo.rain > 0.5) {
-        // Filamentos finos translúcidos em 3 planos de profundidade + respingos sutis
-        const px = x0 + Math.random() * w
-        const py = y0 + Math.random() * h
-        const splash = Math.random() < 0.1 && cityZone(px, py, s.seed, s.level) === 'rua'
-        if (splash) {
-          particles.push({
-            x: px,
-            y: py,
-            vx: 0,
-            vy: 0,
-            sx: 0.28,
-            sy: 0.18,
-            r: 0.66,
-            g: 0.76,
-            b: 0.84,
-            a: 0.16,
-            rot: 0,
-            vrot: 0,
-            kind: 3,
-            age: 0,
-            life: 0.18 + Math.random() * 0.14,
-            seed: Math.random() * 60,
-          })
-        } else {
-          const depth = 0.55 + Math.random() * 0.9
-          const windTilt = -34 - gustX * 52
-          const fallSpd = 270 + depth * 165
-          particles.push({
-            x: px + 6,
-            y: py - Math.min(h * 0.25, 42),
-            vx: windTilt * depth,
-            vy: fallSpd,
-            sx: 0.125 * depth,
-            sy: 2.4 + depth * 2.2,
-            r: 0.72,
-            g: 0.82,
-            b: 0.90,
-            a: 0.10 + 0.12 * depth,
-            rot: Math.atan2(-windTilt * depth, fallSpd),
-            vrot: 0,
-            kind: 2,
-            age: 0,
-            life: 0.22 + Math.random() * 0.24,
-            seed: Math.random() * 60,
-          })
-        }
+        // Chuva 3D verdadeira caindo verticalmente do céu (z = 8..62) até o solo (z = 0)
+        const px = x0 - rainPad + Math.random() * (w + rainPad * 2)
+        const py = y0 - rainPad + Math.random() * (h + rainPad * 2)
+        const depth = 0.55 + Math.random() * 0.9
+        const fallZ = 155 + depth * 85
+        const startZ = 8 + Math.random() * 54
+        particles.push({
+          x: px,
+          y: py,
+          z: startZ,
+          vx: gustX * 0.14 * fallZ,
+          vy: gustY * 0.14 * fallZ,
+          vz: -fallZ,
+          sx: 0.125 * depth,
+          sy: 2.6 + depth * 2.2,
+          r: 0.74,
+          g: 0.84,
+          b: 0.92,
+          a: 0.14 + 0.16 * depth,
+          rot: 0,
+          vrot: 0,
+          kind: 2,
+          age: 0,
+          life: 0.65,
+          seed: Math.random() * 60,
+        })
       } else if (atmo.nightAmt > 0.35) {
         // Os vaga-lumes acompanham a vegetação visível.
         if (!foliage.length) break
@@ -1244,8 +1316,10 @@ export function createRealisticRenderer(canvas) {
                       ? 8.5
                       : o.type === 'poste'
                         ? 4.2
-                        : o.type === 'fruto'
-                          ? 1.35
+                        : o.type === 'mala'
+                          ? 2.6
+                          : o.type === 'fruto'
+                            ? 1.35
                           : ['vela', 'vidro', 'mel', 'especiaria', 'quartzo'].includes(o.type)
                             ? 1.55
                             : ['livro', 'farinha', 'grao', 'refeicao', 'tecido', 'ferro', 'argila', 'graveto', 'fibra_vegetal'].includes(o.type)
@@ -1376,6 +1450,15 @@ export function createRealisticRenderer(canvas) {
       gl.bindBuffer(gl.ARRAY_BUFFER, dynMeshBuf)
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, dynMeshBatch.data.subarray(0, dynMeshCount * VERTEX_STRIDE))
     }
+
+    // Corpo 3D orgânico articulado (braços, pernas, rosto, sono encolhido real e mochila física!)
+    creatureBatch.reset()
+    emitCreature3D(creatureBatch, body, motion, animTime, bodyZ)
+    const creatureCount = creatureBatch.count
+    if (creatureCount > 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, creatureBuf)
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, creatureBatch.data.subarray(0, creatureCount * VERTEX_STRIDE))
+    }
     const depth = (o) => o.depth ?? o.y
     drawList.sort((a, b) => depth(a) - depth(b))
 
@@ -1414,7 +1497,7 @@ export function createRealisticRenderer(canvas) {
       const p = particles[i]
       const fade =
         p.kind === 2
-          ? 1
+          ? smoothstep(0, 4, p.z)
           : smoothstep(0, 0.2, p.age / p.life) *
             (1 - smoothstep(0.72, 1, p.age / p.life)) *
             (p.kind === 0 && atmo.nightAmt > 0.35 ? 0.45 + 0.55 * Math.sin(animTime * 4.5 + p.seed) : 1)
@@ -1427,7 +1510,7 @@ export function createRealisticRenderer(canvas) {
       particleData[off + 5] = p.g
       particleData[off + 6] = p.b
       particleData[off + 7] = p.a * fade * (p.kind >= 2 ? atmo.rain : 1)
-      particleData[off + 8] = p.rot
+      particleData[off + 8] = p.kind === 2 ? p.z : p.rot
       particleData[off + 9] = p.kind
     }
 
@@ -1436,7 +1519,7 @@ export function createRealisticRenderer(canvas) {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, spriteData.subarray(0, count * SPRITE_STRIDE))
     }
 
-    const bodyCamDist = (bodyDepth - focus.y) * Math.cos(pitch) + (bodyZ + motion.height + 2.6) * Math.sin(pitch)
+    const bodyCamDist = (bodyDepth - focus.y) * Math.cos(pitch) + (bodyZ + motion.height + 3.6) * Math.sin(pitch)
 
     function bindMeshProgram(opts = {}) {
       gl.useProgram(meshProg.program)
@@ -1448,10 +1531,10 @@ export function createRealisticRenderer(canvas) {
       gl.uniform4f(meshProg.u.u_viewRect, x0, y0, w, h)
       setCamera(meshProg.u, focus, rotation, pitch)
       gl.uniform1f(meshProg.u.u_zScale, Z_SCALE)
-      if (meshProg.u.u_skipExplore) gl.uniform1f(meshProg.u.u_skipExplore, 0)
+      if (meshProg.u.u_skipExplore) gl.uniform1f(meshProg.u.u_skipExplore, opts.skipExplore ? 1 : 0)
       gl.uniform1f(meshProg.u.u_shadowPass, opts.shadow ? 1 : 0)
       gl.uniform1f(meshProg.u.u_mirror, opts.mirror ? 1 : 0)
-      gl.uniform1f(meshProg.u.u_mask, opts.mask ? 1 : 0)
+      gl.uniform1f(meshProg.u.u_mask, opts.mask === 2 ? 2 : opts.mask ? 1 : 0)
       gl.uniform2fv(meshProg.u.u_castVec, atmo.castVec)
       gl.uniform1f(meshProg.u.u_shadowAlpha, atmo.shadowAlpha)
       gl.uniform3fv(meshProg.u.u_shadowTint, atmo.shadowTint)
@@ -1511,7 +1594,7 @@ export function createRealisticRenderer(canvas) {
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     const riverVisible = bounds.y < 164 && bounds.y + bounds.height > 70
     if (pitch < 1.36 && (riverVisible || hasCanal || atmo.rain > 0)) {
-      if (meshCount > 0 || dynMeshCount > 0 || folCount > 0) {
+      if (meshCount > 0 || dynMeshCount > 0 || creatureCount > 0 || folCount > 0) {
         gl.enable(gl.DEPTH_TEST)
         gl.depthFunc(gl.LEQUAL)
         gl.depthMask(true)
@@ -1524,6 +1607,11 @@ export function createRealisticRenderer(canvas) {
           bindMeshProgram({ mirror: true })
           gl.bindVertexArray(dynMeshVao)
           gl.drawArrays(gl.TRIANGLES, 0, dynMeshCount)
+        }
+        if (creatureCount > 0 && !inside) {
+          bindMeshProgram({ mirror: true, skipExplore: true })
+          gl.bindVertexArray(creatureVao)
+          gl.drawArrays(gl.TRIANGLES, 0, creatureCount)
         }
         if (folCount > 0) {
           bindFoliageProgram({ mirror: true })
@@ -1605,12 +1693,16 @@ export function createRealisticRenderer(canvas) {
       for (let i = 0; i < count; i++) pushAo(drawList[i].x, drawList[i].y, drawList[i].aoRadius)
       for (let i = 0; i < meshAoList.length; i++) pushAo(meshAoList[i].x, meshAoList[i].y, meshAoList[i].aoRadius)
       for (let i = 0; i < faunaAoList.length; i++) pushAo(faunaAoList[i].x, faunaAoList[i].y, faunaAoList[i].aoRadius)
+      if (!inside && (motion.height || 0) < 3.5 && !body.held) {
+        pushAo(body.x, body.y, motion.sleep > 0.45 ? 3.2 : 2.35)
+      }
       if (aoCount > 0) {
         gl.useProgram(particleProg.program)
         gl.bindVertexArray(particleVao)
         gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
         gl.bufferSubData(gl.ARRAY_BUFFER, 0, aoData.subarray(0, aoCount * PARTICLE_STRIDE))
         gl.uniform4f(particleProg.u.u_viewRect, x0, y0, w, h)
+        if (particleProg.u.u_rainWind) gl.uniform2fv(particleProg.u.u_rainWind, currentRainWind)
         setCamera(particleProg.u, focus, rotation, pitch)
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, aoCount)
       }
@@ -1641,8 +1733,8 @@ export function createRealisticRenderer(canvas) {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
     }
 
-    // 1B-2. Sombras arquitetônicas, botânicas e da fauna 3D com stencil único (zero escurecimento duplo!)
-    if ((meshCount > 0 || dynMeshCount > 0 || folCount > 0) && atmo.shadowAlpha > 0.02) {
+    // 1B-2. Sombras arquitetônicas, botânicas, fauna 3D e corpo bípede do Orbe com stencil único (zero escurecimento duplo!)
+    if ((meshCount > 0 || dynMeshCount > 0 || creatureCount > 0 || folCount > 0) && atmo.shadowAlpha > 0.02) {
       gl.enable(gl.STENCIL_TEST)
       gl.stencilFunc(gl.EQUAL, 0, 0xff)
       gl.stencilOp(gl.KEEP, gl.KEEP, gl.INCR)
@@ -1655,6 +1747,11 @@ export function createRealisticRenderer(canvas) {
         gl.bindVertexArray(dynMeshVao)
         gl.drawArrays(gl.TRIANGLES, 0, dynMeshCount)
       }
+      if (creatureCount > 0 && (!inside || inside.floor === 0)) {
+        bindMeshProgram({ shadow: true, skipExplore: true })
+        gl.bindVertexArray(creatureVao)
+        gl.drawArrays(gl.TRIANGLES, 0, creatureCount)
+      }
       if (folCount > 0) {
         bindFoliageProgram({ shadow: true })
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, folCount)
@@ -1662,9 +1759,9 @@ export function createRealisticRenderer(canvas) {
       gl.disable(gl.STENCIL_TEST)
     }
 
-    // 1C-0. Geometria 3D opaca (arquitetura, interiores, rochas, fauna 3D articulada, árvores)
+    // 1C-0. Geometria 3D opaca (arquitetura, interiores, rochas, fauna 3D, corpo bípede + mala 3D, árvores)
     // + folhagem botânica 3D analítica de alta resolução com alpha-cutout e Z-buffer real
-    if (meshCount > 0 || dynMeshCount > 0 || folCount > 0) {
+    if (meshCount > 0 || dynMeshCount > 0 || creatureCount > 0 || folCount > 0) {
       gl.enable(gl.DEPTH_TEST)
       gl.depthFunc(gl.LEQUAL)
       gl.depthMask(true)
@@ -1678,13 +1775,18 @@ export function createRealisticRenderer(canvas) {
         gl.bindVertexArray(dynMeshVao)
         gl.drawArrays(gl.TRIANGLES, 0, dynMeshCount)
       }
+      if (creatureCount > 0) {
+        bindMeshProgram({ skipExplore: true })
+        gl.bindVertexArray(creatureVao)
+        gl.drawArrays(gl.TRIANGLES, 0, creatureCount)
+      }
       if (folCount > 0) {
         bindFoliageProgram()
         gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, folCount)
       }
     }
 
-    // Ativa teste de profundidade 3D contra paredes/telhados/móveis para sprites e Orbe
+    // Ativa teste de profundidade 3D contra paredes/telhados/móveis para sprites remanescentes
     gl.enable(gl.DEPTH_TEST)
     gl.depthFunc(gl.LEQUAL)
     gl.depthMask(false)
@@ -1696,44 +1798,6 @@ export function createRealisticRenderer(canvas) {
       bindSpriteProgram()
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, splitIdx)
     }
-
-    // 1D. Corpo, pele e olhos em 3D elevado (respeita andar/escadas e móveis)
-    const cShadeBody = shade(air, body.x, body.y)
-    function drawOrbe(mask) {
-      gl.useProgram(orbeProg.program)
-      gl.bindVertexArray(emptyVao)
-      gl.uniform4f(orbeProg.u.u_viewRect, x0, y0, w, h)
-      gl.uniform2f(orbeProg.u.u_center, body.x, body.y)
-      gl.uniform1f(orbeProg.u.u_quadRadius, 11.5 + 2.0 * motion.height)
-      gl.uniform1f(orbeProg.u.u_bodyZ, bodyZ)
-      gl.uniform1f(orbeProg.u.u_zScale, Z_SCALE)
-      gl.uniform1f(orbeProg.u.u_time, animTime)
-      gl.uniform1f(orbeProg.u.u_height, motion.height)
-      gl.uniform2f(orbeProg.u.u_squash, motion.sx, motion.sy)
-      gl.uniform1f(orbeProg.u.u_pulse, motion.pulse)
-      gl.uniform1f(orbeProg.u.u_sleep, motion.sleep)
-      gl.uniform1f(orbeProg.u.u_ill, body.ill ? 1 : 0)
-      gl.uniform1f(orbeProg.u.u_held, body.held ? 1 : 0)
-      gl.uniform1f(orbeProg.u.u_wet, clamp((body.wet || 0) / 100, 0, 1))
-      gl.uniform1f(orbeProg.u.u_energy, clamp((body.energy ?? 100) / 100, 0, 1))
-      gl.uniform1f(orbeProg.u.u_blink, motion.blink)
-      gl.uniform1f(orbeProg.u.u_happy, motion.happy)
-      gl.uniform1f(orbeProg.u.u_bliss, motion.pet)
-      gl.uniform1f(orbeProg.u.u_wiggle, Math.max(motion.tickle, motion.play * 0.7))
-      gl.uniform2f(orbeProg.u.u_gaze, motion.gaze.x, motion.gaze.y)
-      gl.uniformMatrix3fv(orbeProg.u.u_rotMat, false, motion.rotation)
-      gl.uniform3fv(orbeProg.u.u_sunDir, atmo.sunDir)
-      gl.uniform3fv(orbeProg.u.u_sunCol, atmo.sunCol)
-      gl.uniform3fv(orbeProg.u.u_skyCol, atmo.skyCol)
-      gl.uniform3fv(orbeProg.u.u_groundCol, atmo.groundCol)
-      gl.uniform1f(orbeProg.u.u_rain, atmo.rain)
-      gl.uniform1f(orbeProg.u.u_cloudShade, cShadeBody)
-      gl.uniform1f(orbeProg.u.u_nightAmt, atmo.nightAmt)
-      setCamera(orbeProg.u, focus, rotation, pitch)
-      gl.uniform1f(orbeProg.u.u_mask, mask ? 1 : 0)
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
-    }
-    drawOrbe(false)
 
     // 1E. Sprites à frente do Orbe
     let frontCount = 0
@@ -1747,36 +1811,55 @@ export function createRealisticRenderer(canvas) {
 
     gl.disable(gl.DEPTH_TEST)
 
-    // 1F. Partículas atmosféricas, chafariz e filamentos finos de chuva
-    if (pCount > 0) {
+    // 1F. Partículas atmosféricas, chafariz, anel de arrasto (se segurado) e chuva 3D vertical!
+    let totalParticles = pCount
+    if (body.held && totalParticles < MAX_PARTICLES) {
+      const off = totalParticles * PARTICLE_STRIDE
+      const ringR = 4.2 + Math.sin(animTime * 5.0) * 0.35
+      particleData[off] = body.x
+      particleData[off + 1] = body.y
+      particleData[off + 2] = ringR
+      particleData[off + 3] = ringR
+      particleData[off + 4] = 0.34
+      particleData[off + 5] = 0.86
+      particleData[off + 6] = 0.72
+      particleData[off + 7] = 0.75
+      particleData[off + 8] = 0
+      particleData[off + 9] = 3
+      totalParticles++
+    }
+    if (totalParticles > 0) {
       gl.useProgram(particleProg.program)
       gl.bindVertexArray(particleVao)
       gl.bindBuffer(gl.ARRAY_BUFFER, particleBuf)
-      gl.bufferSubData(gl.ARRAY_BUFFER, 0, particleData.subarray(0, pCount * PARTICLE_STRIDE))
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, particleData.subarray(0, totalParticles * PARTICLE_STRIDE))
       gl.uniform4f(particleProg.u.u_viewRect, x0, y0, w, h)
+      if (particleProg.u.u_rainWind) gl.uniform2fv(particleProg.u.u_rainWind, currentRainWind)
       setCamera(particleProg.u, focus, rotation, pitch)
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, pCount)
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, totalParticles)
     }
 
-    // 1G. Máscara de oclusão com SCISSOR estrito ao redor do Orbe (50x mais rápido na GPU!)
+    // 1G. Máscara de oclusão com SCISSOR estrito ao redor do corpo 3D + mala do Orbe (50x mais rápido na GPU!)
     gl.bindFramebuffer(gl.FRAMEBUFFER, maskFbo)
     gl.viewport(0, 0, cw, ch)
     gl.disable(gl.BLEND)
     gl.clearColor(0, 0, 0, 0)
     gl.clear(gl.COLOR_BUFFER_BIT)
-    const projB = project3D(body.x, body.y, bodyZ, focus, rotation, pitch)
+    const projB = project3D(body.x, body.y, bodyZ + 3.5, focus, rotation, pitch)
     const sxPx = ((projB.x + w / 2) / w) * cw
     const syTopPx = ((projB.y + h / 2) / h) * ch
-    const radPx = Math.ceil(((12 + 2.5 * motion.height) / Math.min(w, h)) * Math.max(cw, ch)) + 8
+    const radPx = Math.ceil(((13 + 2.5 * motion.height) / Math.min(w, h)) * Math.max(cw, ch)) + 10
     const scX = Math.max(0, Math.floor(sxPx - radPx))
     const scY = Math.max(0, Math.floor(ch - syTopPx - radPx))
     const scW = Math.min(cw - scX, Math.ceil(sxPx + radPx) - scX)
     const scH = Math.min(ch - scY, Math.ceil(ch - syTopPx + radPx) - scY)
-    if (scW > 0 && scH > 0) {
+    if (scW > 0 && scH > 0 && creatureCount > 0) {
       gl.enable(gl.SCISSOR_TEST)
       gl.scissor(scX, scY, scW, scH)
-      drawOrbe(true)
-      if (frontCount > 0 || meshCount > 0 || folCount > 0) {
+      bindMeshProgram({ mask: 2, skipExplore: true })
+      gl.bindVertexArray(creatureVao)
+      gl.drawArrays(gl.TRIANGLES, 0, creatureCount)
+      if (frontCount > 0 || meshCount > 0 || dynMeshCount > 0 || folCount > 0) {
         gl.enable(gl.BLEND)
         gl.blendFunc(gl.ONE, gl.ONE)
         if (frontCount > 0) {
@@ -1785,11 +1868,11 @@ export function createRealisticRenderer(canvas) {
           gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, frontCount)
         }
         if (meshCount > 0) {
-          bindMeshProgram({ mask: true })
+          bindMeshProgram({ mask: 1 })
           gl.drawArrays(gl.TRIANGLES, 0, meshCount)
         }
         if (dynMeshCount > 0) {
-          bindMeshProgram({ mask: true })
+          bindMeshProgram({ mask: 1 })
           gl.bindVertexArray(dynMeshVao)
           gl.drawArrays(gl.TRIANGLES, 0, dynMeshCount)
         }
@@ -1844,9 +1927,14 @@ export function createRealisticRenderer(canvas) {
     const shown = motion?.previous ?? body
     const inside = state.inside || null
     const bodyZ = inside ? inside.floor * FLOOR_H + 0.95 : (body.z || 0)
-    if (hitDist3D(shown.x, shown.y, bodyZ + 1.8 + (motion?.height ?? 0) * 1.4) < 7.5) {
+    if (hitDist3D(shown.x, shown.y, bodyZ + 3.2 + (motion?.height ?? 0) * 1.2) < 7.8) {
       const resting = body.sleepUntil || state.plan?.kind === 'descanso'
       const careKind = state.care?.kind
+      const wearingBag = body.bagWorn !== false
+      const load = bagLoad(body.items || [], wearingBag)
+      const bagTag = wearingBag
+        ? `mala ${load.weightKg.toFixed(1).replace('.', ',')}/${BAG_MAX_KG} kg`
+        : `sem mala (${(body.items || []).length} nas mãos)`
       const where = state.inFurniture
         ? `dentro de ${label[state.inFurniture.type] ?? state.inFurniture.type}`
         : inside
@@ -1855,7 +1943,7 @@ export function createRealisticRenderer(canvas) {
       const cond = body.ill
         ? 'indisposto'
         : resting
-          ? 'repousando'
+          ? 'dormindo encolhido'
           : careKind === 'carinho'
             ? 'apreciando carinho'
             : careKind === 'cocegas'
@@ -1863,13 +1951,13 @@ export function createRealisticRenderer(canvas) {
               : careKind === 'brincar'
                 ? 'brincando'
                 : state.plan?.kind === 'rolar'
-                  ? 'em movimento'
+                  ? 'caminhando'
                   : (state.joy ?? 0) >= 0.6
                     ? 'muito alegre'
                     : 'atento'
       return {
         title: 'Orbe Vivo',
-        detail: [cond, where, `alegria ${Math.round((state.joy ?? 0.28) * 100)}%`, `${body.temperature.toFixed(1).replace('.', ',')} °C`]
+        detail: [cond, where, bagTag, `alegria ${Math.round((state.joy ?? 0.28) * 100)}%`, `${body.temperature.toFixed(1).replace('.', ',')} °C`]
           .filter(Boolean)
           .join(' · '),
         x: body.x,
@@ -2001,6 +2089,17 @@ export function createRealisticRenderer(canvas) {
         const comp = rocks[best.composition ?? 0] ?? 'rocha'
         const sz = (best.size ?? 6) < 6 ? 'pequena' : (best.size ?? 6) > 6 ? 'grande' : 'média'
         return { title: comp[0].toUpperCase() + comp.slice(1), detail: `Rocha ${sz}`, x: best.x, y: best.y, r: best.size ?? 6 }
+      }
+      if (best.type === 'mala') {
+        const itemsIn = best.items || []
+        const load = bagLoad(itemsIn, true)
+        return {
+          title: 'Mala do Orbe',
+          detail: `${load.weightKg.toFixed(1).replace('.', ',')}/${BAG_MAX_KG} kg · ${itemsIn.length} ${itemsIn.length === 1 ? 'item' : 'itens'} guardados`,
+          x: best.x,
+          y: best.y,
+          r: 5,
+        }
       }
       const details = {
         casa: 'Residência de bairro',

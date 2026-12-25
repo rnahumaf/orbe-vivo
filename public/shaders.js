@@ -388,7 +388,7 @@ float sdSegment(vec2 p, vec2 a, vec2 b) {
 }
 
 // =========================================================================
-// GRAMA FOTOREALISTA DE ALTA NITIDEZ: 2 lâminas afiladas por célula com AA por fwidth!
+// GRAMA FOTOREALISTA DE ALTA NITIDEZ (otimizada: 2 camadas rotacionadas = 3x mais rápida!)
 // Retorna vec4(coberturaNítida, alturaNaLâmina, variaçãoCor, normalX)
 // =========================================================================
 vec4 grassBladeLayer(vec2 p, vec2 windShift, float scale, float seedOff, float aaW) {
@@ -402,34 +402,29 @@ vec4 grassBladeLayer(vec2 p, vec2 windShift, float scale, float seedOff, float a
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
       vec2 c = cell + vec2(float(dx), float(dy));
-      vec2 r1 = hash22(c + seedOff);
-      vec2 r2 = hash22(c * 1.37 + seedOff + 19.4);
-      for (int k = 0; k < 2; k++) {
-        vec2 r = k == 0 ? r1 : r2;
-        vec2 root = vec2(float(dx), float(dy)) + 0.12 + 0.76 * r;
-        float ang = (r.x - 0.5) * 3.14159 + (k == 1 ? 1.15 : 0.0) + windShift.x * 0.75;
-        float len = 0.54 + r.y * 0.58;
-        vec2 dir = vec2(cos(ang), sin(ang)) + windShift * 0.52;
-        vec2 d = f - root;
-        float dirLen2 = max(0.2, dot(dir, dir));
-        float along = dot(d, dir) / dirLen2;
-        if (along < -0.04 || along > len) continue;
-        float t = clamp(along / len, 0.0, 1.0);
-        // Curvatura natural da folha de capim + afunilamento nítido até a ponta
-        vec2 perp = d - dir * along;
-        float perpSign = perp.x * (-dir.y) + perp.y * dir.x;
-        float curve = perpSign - 0.09 * t * t * (r.x - 0.5);
-        float halfW = (0.115 + 0.045 * r.y) * pow(1.0 - t, 0.68);
-        float wDist = abs(curve) / sqrt(dirLen2);
-        float cov = smoothstep(halfW + aaW, max(0.0, halfW - aaW), wDist) * smoothstep(0.0, 0.08, t);
-        if (cov > 0.02) {
-          float h = t * (0.68 + 0.32 * cov);
-          if (h > bestH) {
-            bestCov = max(bestCov, cov);
-            bestH = h;
-            bestTint = r.y;
-            bestNx = clamp((curve / max(0.015, halfW)) * 0.85, -1.0, 1.0);
-          }
+      vec2 r = hash22(c + seedOff);
+      vec2 root = vec2(float(dx), float(dy)) + 0.12 + 0.76 * r;
+      float ang = (r.x - 0.5) * 3.14159 + windShift.x * 0.78;
+      float len = 0.62 + r.y * 0.58;
+      vec2 dir = vec2(cos(ang), sin(ang)) + windShift * 0.54;
+      vec2 d = f - root;
+      float dirLen2 = max(0.2, dot(dir, dir));
+      float along = dot(d, dir) / dirLen2;
+      if (along < -0.04 || along > len) continue;
+      float t = clamp(along / len, 0.0, 1.0);
+      vec2 perp = d - dir * along;
+      float perpSign = perp.x * (-dir.y) + perp.y * dir.x;
+      float curve = perpSign - 0.095 * t * t * (r.x - 0.5);
+      float halfW = (0.138 + 0.052 * r.y) * pow(1.0 - t, 0.68);
+      float wDist = abs(curve) / sqrt(dirLen2);
+      float cov = smoothstep(halfW + aaW, max(0.0, halfW - aaW), wDist) * smoothstep(0.0, 0.08, t);
+      if (cov > 0.02) {
+        float h = t * (0.68 + 0.32 * cov);
+        if (h > bestH) {
+          bestCov = max(bestCov, cov);
+          bestH = h;
+          bestTint = r.y;
+          bestNx = clamp((curve / max(0.015, halfW)) * 0.85, -1.0, 1.0);
         }
       }
     }
@@ -768,24 +763,22 @@ void main() {
 
     vec2 grassP = w - bodyPush;
 
-    // 3 camadas rotacionadas de lâminas individuais ultra-nítidas (escala 1.9, 3.1 e 4.8 + AA por fwidth!)
+    // 2 camadas rotacionadas de lâminas individuais nítidas (18 iterações/px = 3x mais fluido!)
     vec2 wBend = wGust * (0.68 + 0.35 * grassStage * 0.5);
     float pxWorld = length(dx);
-    float detail = 1.0 - smoothstep(0.18, 0.72, pxWorld);
+    float detail = 1.0 - smoothstep(0.20, 0.72, pxWorld);
     float bladeCov = 0.55;
     float bladeH = 0.38 + 0.24 * mesoPatch;
     float bladeTint = cloverPatch;
     float bladeNx = 0.0;
     if (detail > 0.02) {
-      mat2 rot1 = mat2(0.819, 0.574, -0.574, 0.819);
-      mat2 rot2 = mat2(0.616, -0.788, 0.788, 0.616);
-      vec4 L1 = grassBladeLayer(grassP, wBend, 1.90, 11.0, clamp(pxWorld * 2.1, 0.015, 0.22));
-      vec4 L2 = grassBladeLayer(rot1 * grassP, rot1 * wBend, 3.10, 37.0, clamp(pxWorld * 3.4, 0.015, 0.24));
-      vec4 L3 = grassBladeLayer(rot2 * grassP, rot2 * wBend, 4.75, 73.0, clamp(pxWorld * 5.2, 0.016, 0.26));
-      bladeCov = max(L1.x, max(L2.x * 0.94, L3.x * 0.88));
-      bladeH = max(L1.y, max(L2.y * 0.95, L3.y * 0.90));
-      bladeTint = L3.y >= L2.y && L3.y >= L1.y ? L3.z : (L2.y >= L1.y ? L2.z : L1.z);
-      bladeNx = L3.y >= L2.y ? L3.w : (L2.y >= L1.y ? L2.w : L1.w);
+      mat2 rot1 = mat2(0.766, 0.643, -0.643, 0.766);
+      vec4 L1 = grassBladeLayer(grassP, wBend, 2.35, 11.0, clamp(pxWorld * 2.5, 0.015, 0.22));
+      vec4 L2 = grassBladeLayer(rot1 * grassP, rot1 * wBend, 4.05, 43.0, clamp(pxWorld * 4.3, 0.016, 0.25));
+      bladeCov = max(L1.x, L2.x * 0.92);
+      bladeH = max(L1.y, L2.y * 0.94);
+      bladeTint = L2.y >= L1.y ? L2.z : L1.z;
+      bladeNx = L2.y >= L1.y ? L2.w : L1.w;
     }
 
     // A espécie, o solo entre touceiras e a umidade modulam a cor com nitidez real!
@@ -1512,6 +1505,7 @@ layout(location = 1) in vec4 a_color;
 layout(location = 2) in vec2 a_rotKind;
 
 uniform vec4 u_viewRect;
+uniform vec2 u_rainWind;
 
 ${CAMERA_GLSL}
 
@@ -1521,10 +1515,21 @@ out float v_kind;
 
 void main() {
   vec2 c = CORNER[gl_VertexID];
-  float cs = cos(a_rotKind.x), sn = sin(a_rotKind.x);
-  vec2 p = vec2(c.x * a_posSize.z, c.y * a_posSize.w);
-  vec2 r = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
-  vec2 viewPos = worldToCam(a_posSize.xy + r);
+  vec2 viewPos;
+  if (a_rotKind.y > 1.5 && a_rotKind.y < 2.5) {
+    // Chuva 3D verdadeira: cai sempre do céu (-Z) até o chão (z = 0) em QUALQUER ângulo 360° da câmera!
+    vec2 base = worldToCam3D(vec3(a_posSize.xy, a_rotKind.x));
+    vec2 wDir = worldToCamDir(u_rainWind);
+    vec2 sDir = normalize(vec2(wDir.x, wDir.y * u_camPitch.x + max(0.32, u_camPitch.y)));
+    vec2 sPerp = vec2(-sDir.y, sDir.x);
+    float len = a_posSize.w * clamp(u_camPitch.y * 1.12, 0.34, 1.05);
+    viewPos = base + sPerp * (c.x * a_posSize.z) + sDir * (c.y * len);
+  } else {
+    float cs = cos(a_rotKind.x), sn = sin(a_rotKind.x);
+    vec2 p = vec2(c.x * a_posSize.z, c.y * a_posSize.w);
+    vec2 r = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs);
+    viewPos = worldToCam(a_posSize.xy + r);
+  }
   vec2 ndc = ((viewPos - u_viewRect.xy) / u_viewRect.zw) * 2.0 - 1.0;
   gl_Position = vec4(ndc.x, -ndc.y, 0.0, 1.0);
   v_local = c;
@@ -1732,6 +1737,10 @@ void main() {
     return;
   }
 
+  if (u_mask > 1.5) {
+    outColor = vec4(1.0, 0.0, 0.0, 1.0);
+    return;
+  }
   if (u_mask > 0.5) {
     if (v_camDist <= u_bodyCamDist + 1.5) discard;
     outColor = vec4(0.0, mistMask, 0.0, 0.0);
@@ -2055,6 +2064,47 @@ void main() {
     bumpStr = 0.20;
     rough = 0.88;
     sheen = 0.56;
+  } else if (matId == 22) {
+    // PELE ORGÂNICA AVELUDADA DO ORGANISMO (triplanar sem estiramento + manchas musgosas + penugem fina!)
+    vec3 wN = abs(N);
+    vec2 sp = wN.z > 0.58 ? v_pos.xy : (wN.x > wN.y ? v_pos.yz : v_pos.xz);
+    float blotch = fbm3(sp * 0.65 + vec2(3.7, 9.1));
+    float velour = vnoise(sp * 4.8);
+    float pores = vnoise(sp * 11.5);
+    float freckle = smoothstep(0.76, 0.93, velour) * smoothstep(0.15, 0.75, N.z);
+    albedo *= 0.82 + 0.30 * smoothstep(0.22, 0.76, blotch) + 0.08 * (pores - 0.5);
+    albedo = mix(albedo, albedo * vec3(1.32, 1.18, 0.72), freckle * 0.34);
+    bumpH = blotch * 0.35 + velour * 0.45 + pores * 0.20;
+    bumpStr = 0.14;
+    rough = 0.62;
+    specF0 = 0.045;
+    sheen = 0.46;
+  } else if (matId == 23) {
+    // PELE MACIA DA BARRIGA / BOCHECHAS / FRUTOS ESPRITANDO (aveludado quente translúcido)
+    vec3 wN = abs(N);
+    vec2 sp = wN.z > 0.58 ? v_pos.xy : (wN.x > wN.y ? v_pos.yz : v_pos.xz);
+    float soft = fbm3(sp * 0.9 + vec2(1.4, 5.2));
+    float fine = vnoise(sp * 6.5);
+    albedo *= 0.90 + 0.16 * soft + 0.06 * (fine - 0.5);
+    bumpH = fine * 0.55 + soft * 0.25;
+    bumpStr = 0.08;
+    rough = 0.54;
+    specF0 = 0.05;
+    sheen = 0.38;
+  } else if (matId == 24) {
+    // LONA PESADA TRAMADA DA MALA DE EXPLORADOR (sarja cruzada + pátina de viagem + costuras!)
+    vec2 cp = v_uv * 2.9;
+    float twill = sin((cp.x + cp.y) * 3.14159) * 0.5 + 0.5;
+    float crossW = sin((cp.x - cp.y) * 3.14159) * 0.5 + 0.5;
+    float weave = twill * 0.65 + crossW * 0.35;
+    float patina = fbm3(v_uv * 0.48 + v_pos.xy * 0.12);
+    float grit = vnoise(v_uv * 8.5);
+    albedo *= (0.80 + 0.26 * patina) * (0.90 + 0.16 * weave + 0.06 * (grit - 0.5));
+    ao *= 0.88 + 0.12 * weave;
+    bumpH = weave * 0.68 + grit * 0.32;
+    bumpStr = 0.22;
+    rough = 0.88;
+    sheen = 0.22;
   }
 
   // Aplica micro-relevo real à normal 3D (faz sulcos, tramas, estratos e grãos reagirem à luz solar!)

@@ -1,11 +1,14 @@
 import {
   activeItems,
   BAG_LIMIT,
+  bagLoad,
   blocked,
   builds,
+  canCarryMore,
   cell,
   enterableBuilding,
   enterableFurniture,
+  fitsInBag,
   label,
   portable,
   solid,
@@ -309,6 +312,7 @@ function finishDisassemble(s, emit) {
       if (ri >= 0) s.roofs.splice(ri, 1)
     }
     const produced = []
+    const wearing = s.body.bagWorn !== false
     for (let i = 0; i < yields.length; i++) {
       const type = yields[i]
       const piece = {
@@ -317,7 +321,7 @@ function finishDisassemble(s, emit) {
         born: s.t,
         traits: makeElementTraits(type),
       }
-      if (s.body.items.length < BAG_LIMIT) {
+      if (canCarryMore(s.body.items, piece, wearing).ok) {
         s.body.items.push(piece)
       } else {
         const ang = (i / Math.max(1, yields.length)) * Math.PI * 2
@@ -506,6 +510,62 @@ function handleObject(s, d, emit) {
           ? 'Casa artesanal construída'
           : recipe.name + ' construído(a)'
   }
+  if (d.ato === 'deixar_mala') {
+    if (p.bagWorn === false) return 'Minha mala já está deixada no chão.'
+    const v = d.direcao ? direction(d.direcao) : { x: 1, y: 0 }
+    let loc = position({ x: p.x + v.x * 7, y: p.y + v.y * 7 })
+    if (blocked(s, loc)) loc = position({ x: p.x, y: p.y })
+    const stored = p.items.splice(0, p.items.length)
+    const load = bagLoad(stored, true)
+    const pack = {
+      id: ++s.serial,
+      type: 'mala',
+      ...loc,
+      born: s.t,
+      items: stored,
+      weightKg: load.weightKg,
+      volumeL: load.volumeL,
+      fillRatio: load.fillRatio,
+    }
+    list.push(pack)
+    p.bagWorn = false
+    p.droppedBag = {
+      id: pack.id,
+      x: pack.x,
+      y: pack.y,
+      inside: p.inside ? { ...p.inside } : null,
+      count: stored.length,
+      weightKg: load.weightKg,
+    }
+    emit('mala', { turno: s.turn, acao: 'deixar', id: pack.id, itens: stored.length, pesoKg: load.weightKg })
+    return stored.length
+      ? `Deixei minha mala no chão (${load.weightKg.toFixed(1).replace('.', ',')} kg · ${stored.length} itens) para me mover leve.`
+      : 'Deixei minha mala vazia no chão.'
+  }
+  if (d.ato === 'pegar_mala') {
+    const pack = item?.type === 'mala' ? item : list.find((o) => o.type === 'mala' && dist(o, p) <= radius(o) + 17)
+    if (!pack || dist(pack, p) > radius(pack) + 17) return 'Não há mala ao alcance para pegar.'
+    const pi = list.indexOf(pack)
+    if (pi >= 0) list.splice(pi, 1)
+    const handItems = p.items.splice(0, p.items.length)
+    p.bagWorn = true
+    p.droppedBag = null
+    const merged = [...(pack.items || [])]
+    const overflow = []
+    for (const hItem of handItems) {
+      if (canCarryMore(merged, hItem, true).ok) merged.push(hItem)
+      else overflow.push(hItem)
+    }
+    p.items = merged
+    for (let i = 0; i < overflow.length; i++) {
+      const a = (i / Math.max(1, overflow.length)) * Math.PI * 2
+      list.push({ ...overflow[i], x: Math.round(p.x + Math.cos(a) * 6), y: Math.round(p.y + Math.sin(a) * 6) })
+    }
+    const load = bagLoad(p.items, true)
+    discoverRecipes(s, emit)
+    emit('mala', { turno: s.turn, acao: 'pegar', id: pack.id, itens: p.items.length, pesoKg: load.weightKg })
+    return `Coloquei minha mala de volta nas costas (${load.weightKg.toFixed(1).replace('.', ',')} kg · ${p.items.length} itens).`
+  }
   if (d.ato === 'soltar') {
     if (!bag) return 'Bolsa vazia'
     const v = d.direcao ? direction(d.direcao) : { x: 1, y: 0 }
@@ -585,12 +645,14 @@ function handleObject(s, d, emit) {
   }
   if (!portable(item)) return 'O objeto resistiu ao esforço.'
   if (d.ato === 'guardar') {
-    if (p.items.length >= BAG_LIMIT) return 'A bolsa está cheia (100/100).'
+    if (item.type === 'mala') return handleObject(s, { ...d, ato: 'pegar_mala' }, emit)
+    const check = canCarryMore(p.items, item, p.bagWorn !== false)
+    if (!check.ok) return check.reason
     take()
     const { x, y, ...stored } = item
     p.items.push(stored)
     discoverRecipes(s, emit)
-    return 'Objeto guardado na bolsa'
+    return p.bagWorn === false ? 'Objeto segurado nas mãos' : 'Objeto guardado na mala'
   }
   const v = direction(d.direcao)
   const loc = position({ x: item.x + v.x * 15, y: item.y + v.y * 15 })
@@ -791,7 +853,8 @@ function step(s, dt, emit, working) {
   if (s.joy != null) s.joy = clamp(0.28 + (s.joy - 0.28) * Math.exp(-dt / 420), 0, 1)
   if (s.care && s.t > s.care.until) s.care = null
   const nearBed = resting && activeItems(s).some((o) => o.type === 'cama' && dist(o, p) <= 18)
-  p.reserve = clamp(p.reserve - dt * (0.0015 + speed * 0.0002 + (p.ill ? 0.001 : 0)), 0, 100)
+  const carry = bagLoad(p.items, p.bagWorn !== false)
+  p.reserve = clamp(p.reserve - dt * (0.0015 + speed * 0.0002 * carry.energyMult + (p.ill ? 0.001 : 0)), 0, 100)
   p.energy = clamp(
     p.energy +
       dt *
@@ -800,9 +863,9 @@ function step(s, dt, emit, working) {
           : resting
             ? recovery * (nearBed ? 1.6 : 1)
             : working
-              ? -0.09
+              ? -0.09 * (0.85 + 0.15 * carry.energyMult)
               : moving
-                ? -0.006 * speed
+                ? -0.006 * speed * carry.energyMult
                 : -0.0007),
     0,
     100,
@@ -880,10 +943,11 @@ function step(s, dt, emit, working) {
   }
   if (s.t < plan.blockedUntil) return
   const speedFactor = plan.jump
-    ? 1
+    ? Math.max(0.7, carry.speedMult)
     : ({ areia: 0.68, grama: 0.85, barro: 0.54, terra: 0.76, canal: 0.72, caminho: 1.15 }[plan.terreno] ?? 1) *
       (1 - 0.24 * Math.max(0, water - 0.28)) *
       (0.85 + p.skill * 0.15) *
+      carry.speedMult *
       (p.reserve < 10 ? 0.55 : 1) *
       (1 - 0.25 * s.learned.alarm)
   const step = Math.min(1, (dt * speed * speedFactor) / dist(pt, p))

@@ -25,12 +25,12 @@ function makeItem(s, type, x, y, extra = {}) {
   return item
 }
 
-test('A bolsa suporta até 100 objetos, permite descartar itens para abrir espaço e resume o inventário', () => {
+test('A bolsa suporta até 100 objetos leves, permite descartar itens para abrir espaço e resume o inventário', () => {
   assert.equal(BAG_LIMIT, 100)
   const s = world(91)
   s.body.items = []
   for (let i = 0; i < 100; i++) {
-    s.body.items.push(makeItem(s, i % 2 === 0 ? 'bloco_pedra' : 'tabua_madeira', s.body.x, s.body.y))
+    s.body.items.push(makeItem(s, i % 2 === 0 ? 'erva' : 'especiaria', s.body.x, s.body.y))
   }
   assert.equal(s.body.items.length, 100)
 
@@ -57,8 +57,8 @@ test('A bolsa suporta até 100 objetos, permite descartar itens para abrir espa�
   assert.ok(!s.items.some((o) => o.id === extra.id))
 
   const resumo = bagSummary(s.body.items)
-  assert.equal(resumo.bloco_pedra, 49)
-  assert.equal(resumo.tabua_madeira, 50)
+  assert.equal(resumo.erva, 49)
+  assert.equal(resumo.especiaria, 50)
   assert.equal(resumo.quartzo, 1)
 })
 

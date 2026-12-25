@@ -51,6 +51,10 @@ export class OrbeMotion {
   play = 0
   happy = 0
   carePhase = 0
+  heading = Math.PI * 0.5 // rumo suave 360° do corpo bípede (olhando ao Sul inicialmente)
+  stridePhase = 0
+  speed = 0
+  working = 0
 
   move(body, dt) {
     const prev = this.previous
@@ -61,9 +65,13 @@ export class OrbeMotion {
     } else {
       const dx = body.x - prev.x,
         dy = body.y - prev.y
-      if (!this.height && !body.height) rotateMatrix(this.rotation, dx, dy)
-      v.x = approach(v.x, dx / dt, 12, dt)
-      v.y = approach(v.y, dy / dt, 12, dt)
+      const stepDist = Math.hypot(dx, dy)
+      if (!this.height && !body.height) {
+        rotateMatrix(this.rotation, dx, dy)
+        this.stridePhase = (this.stridePhase + stepDist * 1.45) % tau
+      }
+      v.x = approach(v.x, dx / dt, 14, dt)
+      v.y = approach(v.y, dy / dt, 14, dt)
     }
     this.previous = { x: body.x, y: body.y, held: body.held }
     const oldHeight = this.height || 0
@@ -73,7 +81,8 @@ export class OrbeMotion {
     this.height = this.drop ? lift * (1 - (1 - this.drop / fallDuration) ** 2) : body.height || 0
     if (oldHeight > 0 && !this.height && dt) this.impact = 0
     this.impact += dt
-    return Math.hypot(v.x, v.y)
+    this.speed = Math.hypot(v.x, v.y)
+    return this.speed
   }
 
   frame(s, body, dt, phase, interest, pointer) {
@@ -109,10 +118,10 @@ export class OrbeMotion {
     }
 
     // Integre as frequências para mudar de ritmo sem reiniciar uma inspiração.
-    this.breath = (this.breath + (s.rhythm.breaths / 60) * tau * dt) % tau
-    this.beat = (this.beat + (s.rhythm.pulse / 60) * tau * dt) % tau
+    this.breath = (this.breath + ((s.rhythm?.breaths ?? 18) / 60) * tau * dt) % tau
+    this.beat = (this.beat + ((s.rhythm?.pulse ?? 68) / 60) * tau * dt) % tau
     this.pulse = 1 + (0.07 + 0.05 * this.pet + 0.06 * this.tickle) * Math.sin(this.beat)
-    const air = (Math.sin(this.breath) - 0.12 * Math.sin(2 * this.breath)) * (0.019 + 0.016 * body.effort)
+    const air = (Math.sin(this.breath) - 0.12 * Math.sin(2 * this.breath)) * (0.019 + 0.016 * (body.effort ?? 0))
     const rolling = !this.height && !sleep ? Math.sin(phase) * Math.min(0.038, speed * 0.009) : 0
     this.roll = approach(this.roll, rolling, 15, dt)
     const giggle = Math.sin(this.carePhase * 2.1) * 0.085 * this.tickle
@@ -127,11 +136,28 @@ export class OrbeMotion {
     this.sx = (1 - shape - 0.22 * stretch + 0.15 * relax + 0.075 * this.pet + purr) * (1 - 0.6 * air)
     this.sy = (1 + shape + 0.38 * stretch - 0.26 * relax - 0.055 * this.pet - purr * 0.6) * (1 + air)
 
+    const isWork = ['escavação', 'canal', 'desmontagem'].includes(s.plan?.kind)
+    this.working = approach(this.working, isWork && !sleep ? 1 : 0, 8, dt)
+
     if (!sleep) this.blinkIn -= dt
     if (this.blinkIn <= 0) this.blinkIn = 2.8 + noise(++this.blinkCount, 87, s.seed) * 4.5
     const blink = this.blinkIn < 0.19 ? Math.sin((this.blinkIn / 0.19) * Math.PI) : 0
     this.blink = Math.max(blink, squash * 4.8, this.sleep, this.pet * 0.92, this.tickle * 0.55)
     this.look(body, dt, speed, interest, pointer)
+    // Rumo natural do tronco bípede (acompanha o passo ao andar ou gira suavemente para o alvo de interesse!)
+    if (!sleep && !body.held && dt > 0) {
+      let targetYaw = null
+      if (speed > 0.7) targetYaw = Math.atan2(this.velocity.y, this.velocity.x)
+      else if (this.play > 0.15 && care?.gesture === 'pirueta') targetYaw = this.heading + dt * 7.5
+      else if (interest && dist(body, interest) > 2) targetYaw = Math.atan2(interest.y - body.y, interest.x - body.x)
+      else if (pointer && dist(body, pointer) < 60 && dist(body, pointer) > 4)
+        targetYaw = Math.atan2(pointer.y - body.y, pointer.x - body.x)
+      if (targetYaw !== null) {
+        const diff = ((targetYaw - this.heading + Math.PI * 3) % tau) - Math.PI
+        const rate = speed > 0.7 ? 10 : 4.2
+        this.heading = ((this.heading + diff * -Math.expm1(-rate * dt) + Math.PI) % tau) - Math.PI
+      }
+    }
   }
 
   look(body, dt, speed, interest, pointer) {

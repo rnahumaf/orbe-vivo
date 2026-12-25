@@ -45,10 +45,11 @@ export class Tracking {
       if (discontinuity) this.center = p
       this.phase = 0
     } else if (p.x !== this.to.x || p.y !== this.to.y || p.height !== this.to.height) {
+      this.avgGap = this.avgGap ? this.avgGap * 0.65 + clamp(next, 50, 380) * 0.35 : clamp(next, 80, 340)
       this.from = this.sample(now)
       this.to = p
       this.start = now
-      this.duration = clamp(next + 18, 110, 400)
+      this.duration = clamp(Math.max(next, this.avgGap) + 18, 85, 400)
     }
   }
   frame(now, s, allowance = margin) {
@@ -64,7 +65,7 @@ export class Tracking {
     const gap = rolling || interpolating ? allowance : 0
     const shifting = !still && delta > gap + 0.005
     if (shifting) {
-      const amount = (1 - gap / delta) * (1 - Math.exp(-elapsed / (gap ? 80 : 155)))
+      const amount = (1 - gap / delta) * (1 - Math.exp(-elapsed / (gap ? 95 : 140)))
       this.center = {
         x: this.center.x + (body.x - this.center.x) * amount,
         y: this.center.y + (body.y - this.center.y) * amount,
@@ -239,7 +240,18 @@ export function camera(canvas) {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
   }
+  let overlayDirty = false
   function drawOverlays(w, h, focus, body, dpi, rotation = 0, pitch = DEFAULT_PITCH) {
+    const hasPointerRing = Boolean(overlay.pointerWorld && mode === 'global' && (overlay.place || overlay.move || state.body.held))
+    const hasWhisper = Boolean(overlay.whisper && (mode === 'global' || mode === 'known'))
+    if (!hasPointerRing && !hasWhisper) {
+      if (overlayDirty) {
+        ctx.clearRect(0, 0, canvas.width, canvas.height)
+        overlayDirty = false
+      }
+      return
+    }
+    overlayDirty = true
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     const sx = canvas.width / w,
       sy = canvas.height / h
@@ -315,7 +327,7 @@ export function camera(canvas) {
     const bounds = viewBounds(focus, w, h, orientation)
     view.width = w
     view.height = h
-    const dpi = Math.min(1.75, window.devicePixelRatio || 1)
+    const dpi = Math.min(1.5, window.devicePixelRatio || 1)
     const pxW = Math.max(1, Math.round(canvas.clientWidth * dpi))
     const pxH = Math.max(1, Math.round(canvas.clientHeight * dpi))
 
