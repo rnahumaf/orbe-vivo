@@ -14,6 +14,7 @@ import { tunnelOptions } from './tunnels.js'
 import { survey, pileReading } from './survey.js'
 import { expeditionCommands, flyExpedition, issueOrder } from './expedition.js'
 import { launch } from './scouts.js'
+import { locker, prepareLaunch } from './launch.js'
 
 const target = (o) => 'v' + o.id
 function explore(s, course, short = false) {
@@ -27,7 +28,7 @@ function emergency(s, emit, meteo) {
     if (pilot.evacuating) {
       pilot.evacuating = false
       interrupt(s, emit, 'Alerta encerrado')
-      if (p.inside && !p.desligado && !pilot.recovery) act(s, { ato: 'sair' }, emit)
+      if (p.inside && !p.desligado && !pilot.recovery && !s.launch?.preparing) act(s, { ato: 'sair' }, emit)
     }
     return false
   }
@@ -124,7 +125,7 @@ export function autopilot(s, emit) {
   const stalled = s.attempts || s.feedback?.deslocamentoM < 0.05 || s.feedback?.desvio
   pilot.failures = stalled ? Math.min(8, pilot.failures + 1) : 0
   if (stalled && s.lastAction?.alvo) pilot.avoid = Number(s.lastAction.alvo.slice(1))
-  if (!flyExpedition(s, meteo, emit, commands, control)) act(s, choose(s), emit)
+  if (!flyExpedition(s, meteo, emit, commands, control)) act(s, prepareLaunch(s) ?? choose(s), emit)
 }
 
 // O comando só pode referir-se a uma das operações que o próprio orbe
@@ -165,7 +166,7 @@ export function commands(s) {
         if (!avaliarExtracao(s, o).erro) add('Extrair broto · ' + nome, 'extrair', ref)
         add('Regar ' + nome, 'regar', ref)
       }
-      const base = s.root.exoplanet === 1 && o.type === 'conteiner' && o.x === 100 && o.y === 180
+      const base = s.root.exoplanet === 1 && o.type === 'conteiner' && (o.landing || o.x === 100 && o.y === 180)
       if (!base && desmontavel(o)) add('Desmontar ' + nome, 'desmontar', ref)
     }
   }
@@ -189,6 +190,8 @@ export function commands(s) {
     if (!p.inside && o.type === 'explorador') add('Programar e lançar ' + nome, 'lancar', ref)
   }
   for (const c of perto.filter((o) => o.type === 'conteiner')) {
+    for (const it of locker(s)) if (c.id === s.launch.module)
+      add('Armário · Retirar ' + label[it.type], 'retirar', { alvo: target(c), peca: target(it) })
     for (const it of p.items) add('Depositar ' + label[it.type] + ' · ' + target(it), 'depositar', { alvo: target(c), peca: target(it) })
     for (const it of c.estoque) add('Retirar ' + label[it.type] + ' · ' + target(it), 'retirar', { alvo: target(c), peca: target(it) })
   }

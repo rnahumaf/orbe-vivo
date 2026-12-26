@@ -16,6 +16,7 @@ import { foco, telemetria } from './robo.js'
 import { aoAlcance, buried, hands, solid, label, position, round, stamp, tile, UNIT } from '../public/land.js'
 import { autopilot, commands, control } from './pilot.js'
 import { addOrb } from './crew.js'
+import { embark } from './launch.js'
 import { instruments, solar } from './weather.js'
 import { suspension } from './motion.js'
 import { advanceScouts } from './scouts.js'
@@ -124,9 +125,10 @@ function describe(d) {
 }
 
 export class Life {
-  constructor(archive, { demonstration = false } = {}) {
+  constructor(archive, { demonstration = false, docked = true } = {}) {
     this.archive = archive
-    this.create = demonstration ? encosta : (seed) => create(seed, 0, 0, true)
+    this.docked = docked
+    this.create = demonstration ? encosta : (seed) => create(seed, 0, 0, true, docked)
     this.generator = new Generator(this)
     this.pendingEvents = []
     this.s = archive.current()
@@ -208,6 +210,7 @@ export class Life {
     if (!this.s) throw new Error('Não há missão ativa.')
     if (this.s.exoplanet) expand(this.s, false, this.emit, { x: 160, y: 171 })
     const orb = addOrb(this.s, identity, limit)
+    if (this.docked) embark(orb)
     orb.landedAt = this.s.t
     const emit = this.emitter(orb)
     expand(orb, false, emit)

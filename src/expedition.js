@@ -8,6 +8,7 @@ import { competitionView, progressCompetition } from './competition.js'
 import { decideFirmware, firmwareFault, firmwareSuccess, firmwareView } from './firmware.js'
 import { survey } from './survey.js'
 import { LIMITS } from '../public/firmware.js'
+import { locker } from './launch.js'
 
 const degrees = (p, q) => round((bearing(p, q) * 180 / Math.PI + 360) % 360)
 const meters = (p, q) => round(distanceOnSphere(p, q) / UNIT)
@@ -65,7 +66,12 @@ export function expeditionView(s) {
     goal.objective = s.pilot.recovery
     goal.target = null
   }
+  if (s.launch?.preparing && s.body.inside) {
+    goal.phase = 'prepare'
+    goal.objective = 'Retire os componentes do armário, monte um controlador e use-o no minirrobô.'
+  }
   return { science, engineering, competition, firmware, metrics,
+    locker: locker(s).map(({ id, type }) => ({ id, type })),
     phase: goal.phase, objective: goal.objective, target: goal.target?.id,
     base: { ...landing, distance: meters(s.body, landing), bearing: degrees(s.body, landing) } }
 }

@@ -277,6 +277,14 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.notDeepEqual(back.state.body, other.state.body)
     assert.ok(other.state.expedition.firmware.factory)
     assert.ok(!back.receivedSource && !other.receivedSource)
+    assert.ok(back.state.inside && other.state.inside)
+    const own = back.state.expedition.locker.map((o) => o.id)
+    assert.ok(own.length > 0)
+    assert.ok(other.state.expedition.locker.every((o) => !own.includes(o.id)))
+    // A primeira imagem chega do abrigo. O solo só pode entrar no atlas
+    // depois que a saída pela porta também chega à estação.
+    await waitFor(() => !back.state.inside && !back.state.body.crossing, 23000)
+    assert.ok(back.state.body.items.some((o) => o.type === 'explorador'))
     const area = 'atlas?x=' + Math.round(back.state.body.x) + '&y=' + Math.round(back.state.body.y) + '&radius=1&since='
     const base = (await back.call(area + 0)).result
     assert.ok(Object.keys(base.snapshot.known).length)

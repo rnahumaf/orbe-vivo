@@ -14,8 +14,11 @@ export function controls(command, api, lock, modal) {
   for (const op of ['auto', 'brake', 'pulse']) $(op).onclick = () => lock(() =>
     command(op, op === 'pulse' ? { left: $('left').valueAsNumber, right: $('right').valueAsNumber } : {}))
   $('tool').onchange = () => {
-    tool = $('tool').value
+    useTool($('tool').value)
     $('tool').value = ''
+  }
+  function useTool(code) {
+    tool = code
     if (!tool) return
     if (tool.startsWith('lancar/')) {
       $('program').elements.degrees.value = current.telemetria.rumo
@@ -55,7 +58,7 @@ export function controls(command, api, lock, modal) {
         num(distanceOnSphere(current.body, b) / UNIT) + ' m · ' + angle + '°'
     }).join('\n') || 'Nenhum sinal raro registrado.'
   }
-  return (s) => {
+  function update(s) {
     current = s
     const guest = s.player !== 1
     $('cmd').hidden = $('crew').hidden = !s.id
@@ -77,4 +80,5 @@ export function controls(command, api, lock, modal) {
       s.team.filter((o) => o.player !== s.player).map((o) => orb(o.player) + ' a ' + num(o.distance) + ' m').join(' · '))
     if ($('team').open) team()
   }
+  return { update, useTool }
 }

@@ -3,6 +3,7 @@ import { identify } from './parts.js'
 import { caracterizar } from '../public/nature.js'
 import { noise, radius } from '../public/land.js'
 import { around } from './spatial.js'
+import { embark } from './launch.js'
 import { randomInt } from 'node:crypto'
 import {
   activeItems, aoAlcance, BAG_LIMIT, bagLoad, buried, canCarryMore, clearance, door, cell, dist, gerador, HAND_MAX_ITEMS, itemWeightKg,
@@ -27,7 +28,7 @@ import { aboveHorizon, altitude, heightAt, scanSurface } from '../public/relief.
 import { coordinates, local as adjacent } from '../public/planet.js'
 export { expand, object } from './ruinas.js'
 
-export function create(seed, t = 0, serial = 0, expedition = false) {
+export function create(seed, t = 0, serial = 0, expedition = false, docked = false) {
   const s = attach({
     versaoMundo: 3,
     ...(expedition ? { exoplanet: 1, extractions: {} } : {}),
@@ -37,8 +38,9 @@ export function create(seed, t = 0, serial = 0, expedition = false) {
     air: { elapsed: 0, sand: 0, rain: 0, wind: 0, wet: 0 }, drift: {}, tracks: {}, tunnels: {}, tiles: {}, items: [], soil: {}, dug: {}, team: [], beacons: [],
     pause: true, reason: '', end: null, ...newOrb(1),
   })
-  s.body.solar = solar(s)
   expand(s, true)
+  if (docked) embark(s)
+  s.body.solar = solar(s)
   look(s)
   return s
 }

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 130" width="120" height="130">
+<defs>
+ <linearGradient id="shell" x1=".18" y1="0" x2=".85" y2="1"><stop stop-color="#fffada"/><stop offset=".53" stop-color="#f5e7cc"/><stop offset=".54" stop-color="#b6c9c5"/><stop offset="1" stop-color="#708c9c"/></linearGradient>
+ <linearGradient id="visor" x2=".3" y2="1"><stop stop-color="#365265"/><stop offset=".5" stop-color="#183441"/><stop offset="1" stop-color="#0b202e"/></linearGradient>
+</defs>
+<path stroke="#1a2539" stroke-width="5" d="m42 40 -9 -22"/>
+<circle cx="32" cy="16" r="7" stroke="#372b3f" stroke-width="3" fill="#fca44d"/>
+<circle cx="31" cy="14" r="3" fill="#ffeb98"/>
+<g stroke="#142337" stroke-width="4">
+ <rect x="24" y="91" width="25" height="28" rx="11" fill="#2a3443"/><rect x="75" y="91" width="25" height="28" rx="11" fill="#2a3443"/>
+ <path d="M26 102h18m-17 8h18m34 -8h18m-18 8h17" stroke="#536072"/>
+ <circle cx="57" cy="68" r="43" fill="url(#shell)"/>
+ <path fill="#ffb54d" d="M16 58h9v27l-9 -5Z"/>
+ <rect x="31" y="42" width="73" height="47" rx="21" fill="url(#visor)"/>
+ <path stroke="#567984" stroke-width="2" fill="none" d="M37 62q2-14 18-15h26"/>
+ <rect x="9" y="57" width="14" height="24" rx="6" fill="#597984"/>
+</g>
+<g fill="#76fedc"><rect x="55" y="56" width="9" height="20" rx="4.5"/><rect x="82" y="56" width="9" height="20" rx="4.5"/><rect x="14" y="62" width="4" height="13" rx="2"/></g>
+<path fill="#314558" d="m51 95h27l-5 6H57z"/><path stroke="#64eace" stroke-width="3" d="M59 97.5h11"/>
+</svg>

@@ -1,28 +1,16 @@
 import { laboratory } from './lab.js'
 import { mission } from './mission.js'
 import { connectStation } from './link.js'
-import { memoryWindow } from './atlas.js'
 import { measureFrames } from './benchmark.js'
-import { fold } from './planet.js'
 import { applyDelta } from './delta.js'
 import { observeHistory } from './observatory.js'
 import { controls } from './console.js'
-import { groups, sensory } from './pixels.js'
-import { diary, reconcile } from './diary.js'
+import { diary } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
 import { guiaCultivo, receitas } from './receitas.js'
-import { camera } from './camera.js'
-import { bagLoad, HAND_MAX_ITEMS, stamp, label, LIMITE_DEPOSITO, clamp, dist, UNIT } from './land.js'
+import { camera } from './illustration.js'
+import { bagLoad, HAND_MAX_ITEMS, stamp, label, clamp } from './land.js'
 import { createSoundscape } from './audio.js'
-import {
-  DEFAULT_PITCH,
-  ROTATION_STEP,
-  angleLabel,
-  clampPitch,
-  normalizeAngle,
-  pitchLabel,
-  rotateToWorld,
-} from './view.js'
 
 const $ = (id) => document.getElementById(id)
 const all = (selector) => [...document.querySelectorAll(selector)]
@@ -34,17 +22,8 @@ const num = (n) => n.toLocaleString('pt-BR')
 let state,
   scene,
   lastMap,
-  tab = 'global',
-  scale = 1,
-  rotation = 0,
-  pitch = DEFAULT_PITCH,
-  center,
-  gesture,
-  peekMode = false,
-  peek = null,
-  cinema = false
+  lastAssembly
 let lastScene = '',
-  lastPanel = '',
   lastError = '',
   lastDiary = '',
   lastSpokenN = 0,
@@ -52,9 +31,7 @@ let lastScene = '',
   next = 1,
   locked = false
 let syncing = false,
-  epoch = 0,
-  ultimoPonto,
-  lastHudTick = 0
+  epoch = 0
 
 function node(tag, content, cls) {
   const el = document.createElement(tag)
@@ -63,8 +40,6 @@ function node(tag, content, cls) {
   return el
 }
 const network = token === 'LOCAL_SESSION' ? connectStation(() => sync(), connection) : null
-const atlas = memoryWindow(api, paint)
-const transmittedMode = (mode) => mode === 'known' ? 'global' : mode
 document.body.classList.toggle('cloud', !!network)
 let credential = network ? null : sessionStorage.getItem('orbe-player')
 const compact = matchMedia('(max-width: 780px)')
@@ -87,7 +62,7 @@ function signal(now) {
   deck.wait()
   $('welcome').textContent = ''
   $('cover').hidden = true
-  $('status').textContent = now.paused ? 'Pausado' : 'Aguardando sinal'
+  $('pilot').textContent = now.paused ? 'Pausado' : 'Aguardando sinal'
   $('time').textContent = 'Orbe ' + String(now.player).padStart(2, '0')
   $('pause').disabled = false
   $('pause').hidden = !!network || now.player !== 1
@@ -96,19 +71,27 @@ function signal(now) {
   $('cmd').hidden = true
   sound.silence()
 }
+let timer
+function flash(message) {
+  if ($('receipt').textContent === message) return
+  clearTimeout(timer)
+  updateText('receipt', message)
+  $('receipt').hidden = !message
+  if (message) timer = setTimeout(() => { $('receipt').hidden = true }, 3800)
+}
 function receipt(link) {
   const recent = link?.receipts.at(-1)
   const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', firmware: 'Firmware', tool: 'Comando' }
   const format = (r) => (labels[r.op] ?? 'Envio') + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
   const text = recent ? format(recent) : ''
-  updateText('receipt', text)
+  flash(text)
   updateText('manual-receipt', text)
   updateText('receipts', link?.receipts.map(format).reverse().join('\n') || 'Nenhum comando enviado.')
 }
 observeHistory(api)
 const lab = laboratory({ command, lock, modal })
-const deck = mission({ command, lock, modal, lab, viewport })
-const renderControls = controls(command, api, lock, modal)
+const deck = mission({ command, lock, modal, lab })
+const controller = controls(command, api, lock, modal)
 function estadoBroto(o) {
   const segundos = Math.ceil(protecaoRestante(o, state.t))
   return `${Math.round(o.vigor)}% de vigor · ${segundos ? 'cápsula por ' + segundos + ' s' : 'raízes expostas'}`
@@ -117,8 +100,9 @@ function listaCarga(itens) {
   const quantidades = new Map()
   for (const o of itens) {
     const nome = o.type === 'broto' ? `Broto de ${especies[o.especie]} (${estadoBroto(o)})`
-      : o.type === 'pilha' ? `Pilha (${Math.round(o.carga)}%)` : label[o.type]
-    const chave = (o.name ?? nome) + (o.pinca ? ' · Pinça ' + o.pinca : '') +
+      : o.type === 'pilha' && o.carga != null ? `Bateria (${Math.round(o.carga)}%)` : label[o.type]
+    const part = o.name && ['chapa', 'circuito', 'fio'].includes(o.type) ? nome + ' (' + o.name + ')' : o.name ?? nome
+    const chave = part + (o.pinca ? ' · Pinça ' + o.pinca : '') +
       (o.volts ? ' · ' + num(o.wh) + ' Wh' : '')
     quantidades.set(chave, (quantidades.get(chave) ?? 0) + 1)
   }
@@ -133,9 +117,42 @@ for (const [tipo, receita] of Object.entries(receitas)) {
 }
 function atualizarCarga() {
   const p = state.body, carga = bagLoad(p.items, p.bagWorn)
+  $('guia-cultivo').hidden = !state.expedition.legacy
   $('massa').textContent = `${p.bagWorn ? 'Mala' : 'Pinças'} · ${num(carga.weightKg)} de ${num(carga.maxKg)} kg · ` +
-    `${num(carga.volumeL)} de ${carga.maxVol} L · Consumo de energia: ${num(carga.energyMult)}×`
+    `${num(carga.volumeL)} de ${carga.maxVol} L · Energia ${num(carga.energyMult)}×`
   $('inventario').textContent = listaCarga(p.items) || 'Sem carga.'
+  const locker = state.expedition?.locker ?? []
+  const box = scene.items.find((o) => o.id === state.inside?.id)
+  const inventory = locker.map((it) => it.type === 'circuito' ? { name: 'Placa de circuito' } : it)
+  updateText('locker', locker.length ? 'Armário de partida · ' + listaCarga(inventory) : '')
+  updateText('shared-stock', box?.estoque?.length ? 'Depósito comum · ' + listaCarga(box.estoque) : '')
+  const { phase, objective, engineering: gear, firmware } = state.expedition
+  const preparing = phase === 'prepare' && state.pilot.auto && firmware.factory
+  updateText('workbench', preparing ? 'O piloto retira as peças, monta o controlador e instala a bateria no minirrobô.' :
+    phase === 'prepare' ? objective : gear?.tool ? 'Microssonda · ' + gear.tool.durability + ' de ' +
+    gear.tool.maxDurability + ' leituras disponíveis.' : gear?.samples ? objective : '')
+  updateText('known', 'Projetos conhecidos · ' + (state.recipes.map((type) => label[type]).join(', ') || 'Nenhum'))
+  const options = preparing ? [] : state.options.filter(({ code }) =>
+    /^(construir|expedition\/craft|lancar|sair|entrar|retirar|depositar)(\/|$)/.test(code))
+  const key = JSON.stringify(options)
+  if (key !== lastAssembly) {
+    lastAssembly = key
+    const unique = new Map(options.map((o) => [o.title, o]))
+    $('assembly').replaceChildren()
+    $('transfers').replaceChildren()
+    for (const { code, title } of unique.values()) {
+      const button = node('button', title)
+      const transfer = /^(retirar|depositar)\//.test(code)
+      if (code.startsWith('construir/') || code === 'expedition/craft') button.className = 'primary'
+      button.onclick = () => {
+        $('carga').close()
+        controller.useTool(code)
+      }
+      $(transfer ? 'transfers' : 'assembly').append(button)
+    }
+    $('storage').hidden = !$('transfers').childElementCount
+  }
+  for (const button of all('#assembly button, #transfers button')) button.disabled = $('tool').disabled
   for (const tipo of Object.keys(receitas))
     $('montagem-' + tipo).classList.toggle('aprendida', state.recipes.includes(tipo))
 }
@@ -184,7 +201,7 @@ async function command(op, args = {}, redraw = true) {
   const serial = (state?.link?.cursor ?? 0) + 1
   const transmitted = ['pulse', 'tool', 'firmware', 'brake', 'auto'].includes(op)
   if (transmitted) {
-    updateText('receipt', 'Enviando à estação…')
+    flash('Enviando à estação…')
     updateText('manual-receipt', 'Enviando à estação…')
   }
   let response
@@ -227,6 +244,7 @@ async function lock(fn) {
   }
 }
 function modal(id) {
+  if (id !== 'task' && $('task').open) $('task').close()
   const dialog = $(id)
   dialog.querySelector('.error').textContent = ''
   dialog.showModal()
@@ -237,16 +255,6 @@ $('sound').onclick = () => {
   $('sound').setAttribute('aria-pressed', String(on))
   $('sound').textContent = on ? 'Som ativo' : 'Som'
 }
-function setCinema(on) {
-  cinema = Boolean(on)
-  document.body.classList.toggle('cinema', cinema)
-  $('cinema').setAttribute('aria-pressed', String(cinema))
-  $('cinema').textContent = cinema ? 'Sair da imersão' : 'Imersão'
-}
-$('cinema').onclick = () => setCinema(!cinema)
-window.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && cinema && !document.querySelector('dialog[open]')) setCinema(false)
-})
 
 async function download(id) {
   const response = await fetch('/export?id=' + id, { headers: { 'X-Orbe': token } })
@@ -315,7 +323,9 @@ $('restart').onclick = () =>
     if (state.id !== resetId) throw new Error('A missão atual mudou.')
     await command('reset')
     $('confirm').close()
-    selectTab('global')
+    level = 0
+    updateText('scale', levels[level][0])
+    paint()
   })
 const pageOf = (id, key, before = 0, after = 0) =>
   api('diary?id=' + id + '&channel=' + key + '&before=' + before + '&after=' + after)
@@ -329,7 +339,6 @@ function showPage(channel, page) {
   if (latestSpeech && latestSpeech.n > lastSpokenN) {
     lastSpokenN = latestSpeech.n
     if (log.newest) {
-      viewport.setOverlay({ whisper: { text: latestSpeech.texto, at: performance.now() } })
       sound.playSpeak()
     }
   }
@@ -354,103 +363,6 @@ async function readRadio(channel, key) {
   } finally { reading = false }
 }
 
-function selectTab(mode) {
-  tab = mode
-  if (network) {
-    network.mode = mode
-    network.request('mode?mode=' + transmittedMode(mode)).catch(failure)
-  }
-  $('mode').value = mode
-  log.select(sensory(mode) ? 'percepcoes' : 'conversa', mode === 'path')
-  $('details').hidden = mode !== 'path'
-  $('side-title').hidden = mode !== 'path'
-  $('world').classList.toggle('sensor', sensory(mode))
-  $('orbit').hidden = sensory(mode) || mode === 'visor'
-  if (mode !== 'global') $('marker').hidden = true
-  const showRealHud = mode === 'global' || mode === 'known'
-  $('atmo-hud').hidden = !showRealHud
-  $('scale-hud').hidden = !showRealHud
-  if (!showRealHud) {
-    $('inspect-hud').hidden = true
-    $('abrigo').hidden = true
-    peek = null
-    peekMode = false
-  }
-  center = null
-  lastPanel = ''
-  lastScene = ''
-  refresh()
-}
-$('mode').onchange = () => {
-  selectTab($('mode').value)
-  sync(true)
-}
-function side() {
-  if (!scene || !state?.body) return
-  if (tab !== 'path') {
-    if (state.percepcoes) log.observe(state.percepcoes)
-    return
-  }
-  const key = JSON.stringify(state.notes)
-  if (key === lastPanel) return
-  lastPanel = key
-  const rows = groups(state.notes).map((g, i) => [
-    i + 1 + ' · ' + g.x.toFixed(0) + ', ' + g.y.toFixed(0) + ' px',
-    g.events.map((e) => e.instant + '   ' + e.label).join('\n'),
-  ])
-  reconcile($('details'), rows.length ? rows : [['Sem percurso', 'As observações aparecerão aqui.']])
-}
-
-// Clima e escala da superfície.
-viewport.setOverlay({
-  onFrame(info, ponto) {
-    if (!info || !scene || !state?.body) return
-    deck.mark(tab)
-    const now = performance.now()
-    if (now - lastHudTick < 140 && ponto?.x === ultimoPonto?.x && ponto?.y === ultimoPonto?.y) return
-    ultimoPonto = ponto
-    lastHudTick = now
-
-    const showHud = tab === 'global' || tab === 'known' || tab === 'visor'
-    $('atmo-hud').hidden = !showHud
-    $('scale-hud').hidden = !showHud || tab === 'visor'
-    if (!showHud) {
-      $('inspect-hud').hidden = true
-      return
-    }
-
-    const biome = state.expedition?.science?.biome
-    updateText('atmo-icon', biome && biome !== 'Sem leitura' ? biome : '')
-    updateText('atmo-text', (tab === 'known' ? 'Memória' : info.atmo.periodo) +
-      ` · ${state.vento} km/h · O₂ ${num(state.oxigenio)}%`)
-    if (tab === 'visor') return
-
-    // Barra de escala física calibrada (16 px = 1 metro)
-    const pxPerWorld = viewport.clientWidth / Math.max(1, viewport.width)
-    const pxPerMeter = pxPerWorld * UNIT
-    const limite = Math.min(100, viewport.clientWidth * 0.22)
-    const meters = [10, 5, 2, 1, 0.5, 0.25, 0.1].find((m) => m * pxPerMeter <= limite) ?? 0.1
-    $('scale-bar').style.width = Math.round(meters * pxPerMeter) + 'px'
-    updateText('scale-label', meters < 1 ? meters * 100 + ' cm' : meters + ' m')
-
-    // Inspeção sob o ponteiro, separada dos sensores do Orbe.
-    const picked = ponto ? viewport.pick(ponto.x, ponto.y) : null
-    if (picked) {
-      updateText('inspect-title', picked.title)
-      updateText('inspect-detail', picked.detail)
-      $('inspect-hud').hidden = false
-    } else {
-      $('inspect-hud').hidden = true
-    }
-  },
-})
-
-const hint = {
-  terreno: 'Areia em ocre, crosta em bege, cascalho em cinza, detritos em ferrugem e vegetais em verde.',
-  objetos: 'Amarelo ao alcance · turquesa distante · centro verde para vegetais e escuro para obstáculos.',
-  termica:
-    'Superfície em °C · azul <20 · celeste 20–24 · verde 24–28 · amarelo 28–32 · laranja 32–36 · vermelho ≥36.',
-}
 function indicador(id, titulo, valor, alerta) {
   const n = clamp(Math.round(valor), 0, 100)
   const el = $(id)
@@ -462,15 +374,14 @@ function refresh() {
   if (!state?.body || !scene) return
   const alive = Boolean(state.id),
     p = state.body
-  const local = tab === 'global'
   document.body.classList.toggle('previa', !alive)
   updateText('time', (state.sceneId ? 'Orbe ' + String(state.player).padStart(2, '0') : 'Nival') +
     ' · ' + stamp(state.clock) + (compact.matches ? '' : ' · ' + state.weather))
   $('pause').disabled = !alive
   $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
-  renderControls(state)
-  deck.update(state)
+  controller.update(state)
+  deck.update(state, scene)
   lab.update(state)
   if (state.meteo.alert && !ultimoRadio) sound.radio()
   ultimoRadio = state.meteo.alert
@@ -487,7 +398,7 @@ function refresh() {
     : 'Primeiro pouso em Nival'
   $('help').textContent = state.ended
     ? 'A missão terminou por ' + state.ended + '. Consulte o histórico para rever o diário.'
-    : 'A nave Aurora está em órbita no sistema. Envie o orbe antes dos colonos, investigue a superfície e construa sua primeira ferramenta.'
+    : 'O piloto vai retirar as peças do armário, montar um minirrobô e sair para explorar.'
   $('start').textContent = 'Iniciar missão ' + next
 
   indicador('solar', 'Solar', p.solar / 36 * 100, p.solar < 2)
@@ -508,209 +419,31 @@ function refresh() {
     : `Pinças · ${p.items.length}/${HAND_MAX_ITEMS} itens`
   $('bag').title = listaCarga(p.items) || 'Ver carga e guia de montagem'
   if ($('carga').open) atualizarCarga()
-  if (p.inside) {
-    peekMode = false
-    peek = null
-  }
-  $('peek-toggle').setAttribute('aria-pressed', String(peekMode || Boolean(peek)))
-  $('peek-toggle').disabled = !local || Boolean(p.inside)
-  const alvo = state.inside ?? peek
-  $('abrigo').hidden = !alvo || !(local || (tab === 'known' && state.inside))
-  if (alvo) {
-    const conteiner = scene.items.find((o) => o.id === alvo.id)
-    const estoque = conteiner?.estoque ?? []
-    $('deposito').textContent = (state.inside ? 'Abrigado' : 'Contêiner') +
-      (conteiner?.estoque ? ` · v${alvo.id} · ${estoque.length}/${LIMITE_DEPOSITO} · ${listaCarga(estoque) || 'Depósito vazio'}` : ' · Aproxime-se da porta para ler o estoque.')
-    $('fechar-deposito').hidden = Boolean(state.inside)
-    if (!conteiner && peek) peek = null
-  }
-  $('world').classList.toggle('action', peekMode)
-  $('scale').textContent = Math.round(scale * 100) + '%'
-  updateRotationUi()
-  $('hint').hidden = tab === 'visor' || alive && local && !peekMode
-  $('hint').textContent = sensory(tab)
-      ? hint[tab]
-      : tab === 'path'
-        ? 'Traçado percorrido e observações por local'
-        : tab === 'known'
-          ? 'Último registro de cada lugar · áreas escuras sem registro'
-          : peekMode
-            ? 'Clique em um contêiner para ver os itens guardados.'
-            : 'Arraste para explorar · Role para ampliar · Gire e incline com o botão direito'
-  canvas.title = $('hint').hidden ? $('hint').textContent : ''
-  viewport.setOverlay({ peek: local ? peek : null })
   if (!lastError) notify()
-  sound.update(state, focus(), tab === 'visor' ? state.body.angle + Math.PI / 2 : viewport.yaw ?? rotation)
-  side()
+  sound.update(state, state.body, 0)
+  if (state.percepcoes) log.observe(state.percepcoes)
   paint()
 }
-function focus() {
-  return center || viewport.center || state.body
-}
+
+const levels = [['Padrão', 1], ['Próximo', 1.35], ['Distante', 0.68]]
+let level = 0
 function paint() {
-  if (!scene || !state?.body) return
-  const mapped = atlas.view(scene, state, tab, center ?? state.body, viewport.width)
-  viewport.update(mapped, state, tab, scale, center, rotation, pitch)
+  if (scene && state?.body) viewport.update(scene, state, levels[level][1])
 }
-function updateRotationUi() {
-  const yawLbl = angleLabel(rotation)
-  const pLbl = pitchLabel(pitch)
-  updateText('rotate-reset', Math.abs(pitch - DEFAULT_PITCH) > 0.03 ? yawLbl + ' · ' + pLbl : yawLbl)
-  $('rotate-reset').setAttribute(
-    'aria-label',
-    'Orientação ' + yawLbl + ', inclinação ' + pLbl + '. Restaurar câmera 3D padrão',
-  )
-}
-function setOrbit(nextYaw, nextPitch = pitch) {
-  rotation = normalizeAngle(nextYaw)
-  pitch = clampPitch(nextPitch)
-  updateRotationUi()
+$('zoom-mode').onclick = () => {
+  level = (level + 1) % levels.length
+  updateText('scale', levels[level][0])
   paint()
 }
-function setRotation(value) {
-  setOrbit(value, pitch)
-}
-function rotateBy(delta) {
-  setOrbit(rotation + delta, pitch)
-}
-window.addEventListener('keydown', (e) => {
-  if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA' || document.querySelector('dialog[open]'))
-    return
-  if (sensory(tab) || tab === 'visor') return
-  if (e.key === 'q' || e.key === 'Q') rotateBy(0.12)
-  else if (e.key === 'e' || e.key === 'E') rotateBy(-0.12)
-  else if (e.key === 'r' || e.key === 'R') setOrbit(rotation, pitch - 0.08)
-  else if (e.key === 'f' || e.key === 'F') setOrbit(rotation, pitch + 0.08)
-})
-new ResizeObserver(paint).observe(canvas)
-$('peek-toggle').onclick = () => {
-  if (peekMode || peek) {
-    peek = null
-    peekMode = false
-  } else {
-    peekMode = true
-    const p = focus()
-    const near = (scene?.items || [])
-      .filter((o) => o.type === 'conteiner')
-      .sort((a, b) => dist(a, p) - dist(b, p))[0]
-    if (near && dist(near, p) < 160) peek = { id: near.id }
-  }
-  refresh()
-}
-$('fechar-deposito').onclick = () => {
-  peek = null
-  peekMode = false
-  refresh()
-}
-$('center').onclick = () => {
-  center = null
-  viewport.locate()
-  paint()
-}
-function zoom(factor) {
-  if (sensory(tab) || tab === 'visor') return
-  scale = clamp(scale * factor, 0.45, 5.5)
-  refresh()
-}
-$('less').onclick = () => zoom(0.8)
-$('more').onclick = () => zoom(1.25)
-$('rotate-left').onclick = () => rotateBy(ROTATION_STEP)
-$('rotate-right').onclick = () => rotateBy(-ROTATION_STEP)
-$('rotate-reset').onclick = () => setOrbit(0, DEFAULT_PITCH)
-canvas.onwheel = (e) => {
-  e.preventDefault()
-  zoom(e.deltaY < 0 ? 1.1 : 1 / 1.1)
-}
-canvas.oncontextmenu = (e) => e.preventDefault()
-canvas.onpointerleave = () => {
-  viewport.setOverlay({ ponteiro: null })
-  $('inspect-hud').hidden = true
-}
-const fingers = new Map()
-function pair() {
-  const [a, b] = fingers.values()
-  const dx = b.clientX - a.clientX, dy = b.clientY - a.clientY
-  return { span: Math.max(8, Math.hypot(dx, dy)), angle: Math.atan2(dy, dx) }
-}
-canvas.onpointerdown = (e) => {
-  if (!state?.body || !scene || sensory(tab) || tab === 'visor') return
-  if (e.pointerType === 'touch') {
-    if (fingers.size === 2) return
-    canvas.setPointerCapture(e.pointerId)
-    fingers.set(e.pointerId, e)
-    if (fingers.size === 2) {
-      gesture = { kind: 'pinch', scale, rotation, ...pair() }
-      return
-    }
-  }
-  if (gesture) return
-  const rotating = e.button === 2 || (e.button === 0 && e.shiftKey)
-  if (rotating) {
-    canvas.setPointerCapture(e.pointerId)
-    canvas.style.cursor = 'grabbing'
-    gesture = { kind: 'rotate', x: e.clientX, y: e.clientY, rotation, pitch }
-    return
-  }
-  if (e.button !== 0) return
-  canvas.setPointerCapture(e.pointerId)
-  gesture = { kind: 'map', x: e.clientX, y: e.clientY, center: { ...focus() }, rotation, pitch }
+canvas.onclick = (event) => {
+  if (!state?.id || state.waiting) return
+  const hit = viewport.pick(event.offsetX, event.offsetY)
+  if (hit) deck.select(hit.screen, hit.id)
 }
 canvas.onpointermove = (e) => {
-  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e)
-  if (gesture?.kind === 'pinch') {
-    const { span, angle } = pair()
-    scale = clamp(gesture.scale * span / gesture.span, 0.45, 5.5)
-    setOrbit(gesture.rotation + angle - gesture.angle)
-    return
-  }
-  if (state?.body && scene && !sensory(tab) && tab !== 'visor')
-    viewport.setOverlay({ ponteiro: { clientX: e.clientX, clientY: e.clientY } })
-  if (gesture?.kind === 'rotate') {
-    const turnYaw = ((e.clientX - gesture.x) / Math.max(1, canvas.clientWidth)) * Math.PI * 2.2
-    const turnPitch = ((e.clientY - gesture.y) / Math.max(1, canvas.clientHeight)) * 1.65
-    setOrbit(gesture.rotation - turnYaw, gesture.pitch + turnPitch)
-    return
-  }
-  if (!gesture) return
-  {
-    const dx = ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth
-    const compression = tab === 'path' ? 1 : viewport.dragScale ?? Math.sin(gesture.pitch)
-    const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / compression
-    const shift = rotateToWorld(-dx, -dy, viewport.yaw ?? gesture.rotation)
-    const x = gesture.center.x + shift.x, y = gesture.center.y + shift.y
-    center = tab === 'known' ? fold(x, y) : {
-      x: clamp(x, state.body.x - 520, state.body.x + 520),
-      y: clamp(y, state.body.y - 520, state.body.y + 520),
-    }
-    paint()
-  }
+  if (e.pointerType === 'mouse')
+    canvas.style.cursor = state?.id && viewport.pick(e.offsetX, e.offsetY) ? 'pointer' : ''
 }
-async function finishDrag(e, cancel) {
-  fingers.delete(e.pointerId)
-  if (!gesture) return
-  if (gesture.kind === 'pinch') {
-    gesture = null
-    refresh()
-    return
-  }
-  if (gesture.kind === 'rotate') {
-    canvas.style.cursor = ''
-    gesture = null
-    refresh()
-    return
-  }
-  const action = gesture
-  gesture = null
-  if (!cancel && tab === 'global' && Math.hypot(e.clientX - action.x, e.clientY - action.y) < 6) {
-    const point = viewport.pontoNoMapa(e)
-    const hit = viewport.pick(point.x, point.y)
-    if (hit?.enterable && (peekMode || peek)) peek = peek?.id === hit.id ? null : { id: hit.id }
-    else if (peekMode) peek = null
-  }
-  refresh()
-}
-canvas.onpointerup = (e) => finishDrag(e, false)
-canvas.onpointercancel = (e) => finishDrag(e, true)
 
 // O renderer usa a textura pública. Não altere a base dos deltas do rádio.
 function received(view) {
@@ -724,7 +457,7 @@ async function sync(force = false, after) {
   if (force) epoch++
   const run = epoch
   try {
-    const lerSensores = tab !== 'path' && log.key === 'percepcoes'
+    const lerSensores = log.key === 'percepcoes'
     const confirmed = after == null ? '' : '&after=' + after
     const now = network ? network.state : await updateStream('state', confirmed + (lerSensores ? '&percepcoes' : ''))
     if (run !== epoch) return
@@ -742,21 +475,16 @@ async function sync(force = false, after) {
       return
     }
     if (after != null && scene?.id === now.sceneId) {
-      renderControls(now)
+      controller.update(now)
       paint()
     }
     const changed = previousId !== state.sceneId
     if (changed) {
       previousId = state.sceneId
-      atlas.reset()
       if (state.id && state.body) measureFrames()
       lastSpokenN = 0
       ultimoRadio = null
-      peek = null
-      peekMode = false
       log.reset(state.sceneId)
-      viewport.setOverlay({ whisper: null })
-      center = null
       lastScene = ''
     }
     const key = [
@@ -768,7 +496,6 @@ async function sync(force = false, after) {
       state.weather,
       state.turn,
       state.changed,
-      tab !== 'global' ? state.posicaoEm : 0,
       state.paused,
       state.ended,
     ].join(':')
@@ -788,7 +515,7 @@ async function sync(force = false, after) {
     const newScene = key !== lastScene || force
     if (newScene || lastDiary !== diaryKey) {
       const [map, page, rows] = await Promise.all([
-        newScene ? updateStream('scene', '&mode=' + transmittedMode(tab) + (state.link ? '&at=' + state.t : '')) : scene,
+        newScene ? updateStream('scene', '&mode=global' + (state.link ? '&at=' + state.t : '')) : scene,
         state.sceneId && lastDiary !== diaryKey ? pageOf(state.sceneId, channel, 0, log.newest) : null,
         !state.id && newScene ? api('runs') : null,
       ])

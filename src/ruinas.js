@@ -66,8 +66,8 @@ const patio = [
   ['painel_solar', 207, 190],
 ]
 
-// O módulo trouxe um único lote de peças. O terreno ao redor não fornece
-// componentes industriais. Os afloramentos só aparecem na leitura de campo.
+// O lote comum do módulo é separado do armário de cada expedição.
+// Os afloramentos só aparecem na leitura de campo.
 function pouso(s) {
   const base = object(s, 'conteiner', 100, 180)
   for (const type of ['chapa', 'peca', 'peca', 'fio', 'circuito', 'pilha'])

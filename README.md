@@ -4,17 +4,21 @@
 
 Bilionários financiam expedições concorrentes para instalar as primeiras colônias humanas. Da nave Aurora, você programa um orbe solar enviado antes da tripulação. A primeira disputa em Nival é científica. Quem consegue medir uma propriedade inédita e quanto de energia a expedição gasta para isso?
 
-Nival é um exoplaneta fictício inspirado em TRAPPIST-1e, Encélado e Titã. A versão 0.4.0 começa em uma planície mineral sob uma estrela avermelhada. A superfície, os depósitos e os instrumentos são uma simulação de jogo. A presença de vida continua em aberto.
+Nival é um exoplaneta fictício inspirado em TRAPPIST-1e, Encélado e Titã. A primeira expedição começa dentro de um contêiner numa planície mineral sob uma estrela avermelhada. A superfície, os depósitos e os instrumentos são uma simulação de jogo. A presença de vida continua em aberto.
 
 ### Começar sem alterar uma missão salva
 
 Use [Node.js 22.16 ou posterior](https://nodejs.org/). Na pasta do projeto, execute `node server.js --nival` e abra [a estação local](http://127.0.0.1:48576/). Esse modo cria uma partida em memória. Encerre o servidor com `Ctrl+C` para descartá-la. Para jogar com persistência, use `npm start` com a mesma porta livre.
 
-1. Clique em **Iniciar missão**. O piloto de fábrica sai do módulo e procura reflexos na superfície. Arraste a cena, aproxime a câmera ou escolha **1ª pessoa**.
+1. Clique em **Iniciar missão**. Toque no armário para ver as peças. O piloto de fábrica retira os componentes, monta um controlador, instala-o no minirrobô e atravessa a porta. Toque no orbe para acompanhar a missão.
 2. Em **Investigar**, acompanhe a passagem de suspeita a hipótese pela densidade. O espectro confirma a composição. Você pode deixar o piloto trabalhar ou usar **Frear** e os comandos da ficha.
 3. Depois da coleta, **Base** mostra a distância até a bancada. **Construir** transforma os 480 g de amostra em uma microssonda. A dureza determina a vida da ponta. A condutividade altera o consumo por leitura.
 4. Volte à rocha com a ferramenta. Consulte a resistência, a condutividade térmica, os instrumentos e os primeiros registros em **Descobertas**. Cada porção pode ser retirada uma única vez na sala.
 5. Em **Programar**, carregue um exemplo, edite o texto e use **Validar** e **Simular**. Compare o resultado com a fábrica. **Transmitir** envia o código ao seu orbe. Aguarde a confirmação e abra o histórico das decisões. O [SDK Orbe 1](docs/sdk.md) explica a linguagem, os ensaios, os limites e a restauração.
+
+Cada nova expedição começa com um armário próprio no contêiner. Ele guarda dois fios, duas placas de circuito, duas chapas, uma peça de reposição e uma bateria. O orbe conhece os projetos do controlador, do minirrobô, do painel solar e da peça de reposição. Depois de montar o minirrobô, sobra material para um painel solar. Na superfície, abra o menu e escolha **Construir** para montar o painel ou programar e lançar o minirrobô.
+
+O depósito comum continua disponível para a equipe. Reconectar a conta preserva o que resta no armário. Expedições anteriores mantêm a posição e a carga, sem repetir o pouso.
 
 **Exportar contexto** gera um arquivo local para revisão ou uso com uma ferramenta externa escolhida por você. O jogo não pede uma chave de API nem chama serviços de IA. Revise o programa antes de compartilhar o arquivo.
 
@@ -46,7 +50,7 @@ npm run dev:cloud
 
 Abra [Nival local](http://127.0.0.1:8787/) em perfis de navegador diferentes. Crie uma conta em cada perfil. Duas abas do mesmo perfil compartilham a sessão.
 
-O botão de ajustes na ficha abre **Comandos do orbe**. Arraste o terreno com um dedo e use dois para ampliar e girar. O **Observatório** reúne gráficos e o diário da expedição.
+Toque no menu do canto inferior esquerdo para abrir **Comandos**, **Construir**, **Programar** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. A câmera acompanha o orbe em perspectiva fixa.
 
 Os comandos e programas levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação web mostra a primeira foto assim que chega e acumula cerca de 2 s de movimento para suavizar oscilações da rede. Em boas condições, espere cerca de 32 s entre o envio e a confirmação do orbe. A idade da imagem inclui essa reserva. Se o sinal cair, a estação para na última pose recebida e o piloto continua trabalhando.
 
@@ -59,16 +63,16 @@ Use [Node.js 22.16 ou posterior](https://nodejs.org/). O servidor usa os módulo
 - Para jogar no navegador, execute `npm start` e abra [127.0.0.1:48576](http://127.0.0.1:48576/).
 - Para usar a versão instalada, abra **Orbe Vivo** no menu Iniciar. A janela requer o .NET Desktop Runtime 8 e o Microsoft Edge WebView2. As duas formas de acesso compartilham a porta e o banco. Use uma de cada vez.
 
-Clique em **Iniciar missão** para sair do módulo com o piloto ativo. **Frear** interrompe a navegação. Abra **Comandos do orbe**, ajuste as duas rodas na lateral e envie um **Pulso** de um segundo. Potências iguais fazem o orbe seguir em frente. Potências opostas de mesmo módulo fazem o chassi girar no lugar. **Automático** devolve o controle ao piloto.
+Clique em **Iniciar missão** para sair do módulo com o piloto ativo. **Frear** interrompe a navegação. Abra **Comandos do orbe**, ajuste a potência de cada roda e envie um **Pulso** de um segundo. Potências iguais fazem o orbe seguir em frente. Potências opostas de mesmo módulo fazem o chassi girar no lugar. **Automático** devolve o controle ao piloto.
 
 ## Experimentar a encosta
 
 Com a porta livre, execute `node server.js --demonstracao` e abra o [aplicativo local](http://127.0.0.1:48576/). Essa missão usa uma amostra fixa em memória. Fechar o servidor descarta o ensaio e mantém intactas as missões do disco.
 
-1. Inicie a missão. O orbe começa freado. Aumente o zoom duas vezes para observar a carga e as rodas.
+1. Inicie a missão. O orbe começa freado. Toque uma vez em **Padrão** para aproximar a cena.
 2. Em **Pinças e carga**, segure o **Sensor de pressão** e engate a chapa **Dissipador** (0,64 kg). Cada seleção já envia um comando.
-3. Com as duas rodas a 80%, envie um pulso. Observe o rastro da chapa entre os sulcos dos pneus. Desengate.
-4. Empilhe o sensor sobre a **Biela**. As referências das peças aparecem no menu e na inspeção pelo ponteiro. Experimente o apoio central ou a borda.
+3. Com as duas rodas a 80%, envie um pulso. Confira o deslocamento no **Observatório**. Desengate.
+4. Empilhe o sensor sobre a **Biela**. Consulte as referências das peças em **Pinças e carga**. Experimente o apoio central ou a borda.
 5. A primeira frente de areia chega pouco depois das 8h02. O piloto tenta voltar ao abrigo antes da rajada, inclusive sob freio. A segurança depende da potência disponível e do caminho até a porta. Acompanhe o aviso, a mudança de rumo e a entrada no diário do **Observatório**.
 
 Com `node server.js --estacao`, a instalação de ensaio oferece um eixo, uma plataforma vertical e uma guia horizontal interligados. Use **Mover junta** em **Pinças e carga**. Observe a leitura de deslocamento e consulte o gráfico em **Observatório**.
@@ -88,8 +92,8 @@ O anfitrião abre o endereço local. Os convidados usam os links do painel. O mo
 
 ## Observar e construir
 
-- Em **Panorâmica**, arraste para mover a câmera e use a roda para ampliar. Gire e incline com o botão direito, `Shift` + arrasto, `Q`/`E` ou `R`/`F`. Use **Localizar o orbe** para voltar a segui-lo.
-- **1ª pessoa** usa a câmera da cabeça, com campo horizontal de 95°. **Memória** mostra observações anteriores. **Solo**, **Sinais** e **Térmica** mostram leituras. Em **Percurso**, consulte o horário e os eventos por local.
+- Toque no cristal para abrir a investigação, no contêiner para consultar a base e no orbe para ver a tarefa atual. Os painéis abrem sob demanda. O indicador no alto à direita mostra a idade da imagem e abre o histórico do rádio.
+- Para operar manualmente, toque em **Frear** e confira o recibo antes de agir. Um comando em trânsito ainda pode ser recusado se o piloto mudar de posição ou consumir o material. Veja a justificativa no rádio.
 - O sensor distingue até dez objetos por leitura e estima a composição do restante. Use **Ler próximos sinais da área** ou examine de novo uma pilha. Vasculhar retira uma peça física por vez. Para abrir galerias, escave terra livre e insira a sonda no poço. Recolha a sonda antes de mover o chassi.
 - No **Observatório**, clique em **Mala** ou **Pinças** para consultar a carga. Solte, arraste, una ou fixe peças próximas. Peso, inclinação, vento, atrito e apoio alteram o resultado. Um objeto pode tombar quando outro orbe retira a base.
 - Monte um controlador com circuito e fio. Combine o controlador com chapa, peça de reposição e bateria recuperada para montar um minirrobô. Programe rumo, distância, intervalo e trajetória. As fotos e leituras aparecem no diário enquanto houver energia e alcance de rádio.

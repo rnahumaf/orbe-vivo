@@ -12,7 +12,7 @@ export function connectStation(refresh, status) {
   let socket, reconnect, attempts = 0, counter = 0, active = false, watchdog, last = 0, generation = 0, gate
   let binding, confirmed, previous, atlas
   const pending = new Map()
-  const link = { request, start, state: null, scene: null, mode: 'global' }
+  const link = { request, start, state: null, scene: null }
   const playback = new Playback((state, scene = link.scene) => {
     link.state = state
     link.scene = scene
@@ -148,8 +148,6 @@ export function connectStation(refresh, status) {
             document.body.classList.remove('opening', 'disconnected')
             status('')
             for (const item of pending.values()) if (item.command) issue(item)
-            if (!['global', 'visor', 'known'].includes(link.mode))
-              request('mode?mode=' + link.mode).catch(() => {})
           }
           playback.push(state, scene, msg.motion)
           return

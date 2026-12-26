@@ -13,158 +13,77 @@
   </head>
   <body class="opening">
     <header>
-      <div class="brand">
-        <img src="./orbe.svg" width="31" height="31" alt="" />
-        <h1>Orbe Vivo</h1>
-      </div>
-      <div id="clock"><span id="time">Conectando…</span><span id="signal"></span></div>
-      <nav aria-label="Estação Aurora">
-        <button id="radio-button" data-icon="radio" aria-label="Rádio da estação">
-          <span id="reception">Rádio</span>
-        </button>
-        <button id="observatory" disabled data-icon="graph" aria-label="Observatório"><span>Observatório</span></button>
-        <button id="more-nav" data-icon="menu" popovertarget="station-menu" aria-label="Menu da estação"></button>
-      </nav>
+      <h1 id="planet">Nival</h1>
+      <button id="radio-button" data-icon="radio" aria-label="Rádio da estação">
+        <span id="reception">Rádio</span>
+      </button>
     </header>
-    <nav id="station-menu" class="flyout" popover aria-label="Menu da estação">
+    <main>
+      <section class="world" id="world" aria-label="Expedição em perspectiva fixa">
+        <canvas id="view" role="img" aria-label="Orbe de exploração em Nival"></canvas>
+        <div id="waiting" hidden>
+          <section aria-label="Primeira transmissão">
+            <small class="eyebrow">Rádio · Estação Aurora</small>
+            <h2>Aguardando a primeira imagem</h2>
+            <div id="flight"><span></span></div>
+            <p id="travel"></p>
+            <p id="arrival" role="status"></p>
+          </section>
+        </div>
+      </section>
+      <div class="notice" hidden id="notice" role="status"></div>
+      <section id="cover" hidden>
+        <h2 id="welcome"></h2>
+        <p id="help"></p>
+        <button class="primary" id="start">Iniciar missão</button>
+      </section>
+      <output id="receipt" role="status" hidden></output>
+      <button id="more-nav" data-icon="menu" popovertarget="station-menu" aria-label="Menu da estação"></button>
+      <button id="zoom-mode" data-icon="zoom" title="Alternar distância da câmera">
+        <span id="scale" aria-live="polite">Padrão</span>
+      </button>
+    </main>
+    <nav id="station-menu" popover aria-label="Menu da estação">
+      <div id="time">Conectando…</div>
+      <div id="vitals" hidden>
+        <span data-icon="solar"><span id="power"></span></span>
+        <span data-icon="shield"><span id="health"></span></span>
+        <span id="heat"></span>
+      </div>
+      <div id="destinations" hidden>
+        <button data-screen="explore" data-icon="compass">Explorar</button>
+        <button data-screen="research" data-icon="scan">Investigar</button>
+        <button data-screen="build" data-icon="wrench">Construir</button>
+        <button data-screen="findings" data-icon="book">Descobertas</button>
+        <button data-screen="base" data-icon="home">Base</button>
+        <button data-screen="program" data-icon="code">Programar</button>
+      </div>
+      <button id="status" data-icon="drive" hidden><span id="pilot"></span></button>
+      <button id="observatory" disabled data-icon="graph">Observatório</button>
       <button id="crew" hidden>Equipe</button>
       <button id="sound" aria-pressed="false">Som</button>
-      <button id="cinema" aria-pressed="false">Imersão</button>
       <button id="pause" disabled>Pausar</button>
       <button id="runs">Histórico</button>
       <button id="logout" hidden>Sair</button>
     </nav>
-    <div class="notice" hidden id="notice" role="status"></div>
-    <main>
-      <section id="map" aria-label="Superfície e sensores">
-        <div id="vitals">
-          <span data-icon="solar"><span id="power"></span></span>
-          <span data-icon="shield"><span id="health"></span></span>
-          <span id="heat"></span>
-        </div>
-        <nav class="tools" aria-label="Câmera">
-          <label data-icon="camera">
-            <select id="mode" aria-label="Visão do mapa">
-              <option value="global">Panorâmica</option>
-              <option value="visor">1ª pessoa</option>
-              <option value="known">Memória</option>
-              <option value="terreno">Solo</option>
-              <option value="objetos">Sinais</option>
-              <option value="termica">Térmica</option>
-              <option value="path">Percurso</option>
-            </select>
-          </label>
-          <button id="center" data-icon="scan" title="Localizar o orbe" aria-label="Localizar o orbe"></button>
-          <button id="orbit" data-icon="orbit" popovertarget="orbit-tools" title="Zoom e rotação" aria-label="Zoom e rotação"></button>
-        </nav>
-        <div id="orbit-tools" class="flyout" popover>
-          <div role="group" aria-label="Câmera" id="zoom">
-            <button
-              id="rotate-left"
-              aria-label="Girar visão no sentido anti-horário"
-              title="Girar a visão para a esquerda (Shift + arrastar ou botão direito)"
-            >
-              ↺
-            </button>
-            <button
-              id="rotate-reset"
-              aria-label="Orientação 0 graus, inclinação 53 graus. Restaurar câmera 3D"
-              title="Restaurar câmera 3D padrão (segure botão direito para girar 360° e inclinar em 3D)"
-            >
-              0°
-            </button>
-            <button
-              id="rotate-right"
-              aria-label="Girar visão no sentido horário"
-              title="Girar a visão para a direita (Shift + arrastar ou botão direito)"
-            >
-              ↻
-            </button>
-            <button
-              id="peek-toggle"
-              aria-pressed="false"
-              title="Ver o interior e a carga de um contêiner sem mover o robô"
-            >
-              Depósito
-            </button>
-            <button id="less" aria-label="Afastar">−</button>
-            <span id="scale">100%</span>
-            <button id="more" aria-label="Aproximar">+</button>
-          </div>
-        </div>
-        <div class="world" id="world">
-          <div id="waiting" hidden>
-            <section aria-label="Primeira transmissão">
-              <small class="eyebrow">Rádio · Estação Aurora</small>
-              <h2>Aguardando a primeira imagem</h2>
-              <div id="flight"><span></span></div>
-              <p id="travel"></p>
-              <p id="arrival" role="status"></p>
-            </section>
-          </div>
-          <canvas id="view-gl" aria-hidden="true"></canvas>
-          <canvas
-            id="view"
-            width="440"
-            height="260"
-            role="img"
-            aria-label="Orbe de exploração na superfície de Nival"
-            aria-describedby="hint"
-          ></canvas>
-          <button id="marker" hidden><span></span></button>
-          <div id="atmo-hud" class="hud-pill hud-top-left" hidden aria-hidden="true">
-            <span id="atmo-icon"></span>
-            <span id="atmo-text"></span>
-          </div>
-          <div id="abrigo" class="hud-pill hud-top-right" hidden>
-            <span id="deposito"></span>
-            <button id="fechar-deposito" type="button" aria-label="Fechar depósito">×</button>
-          </div>
-          <div id="inspect-hud" class="hud-pill hud-bottom-left" hidden aria-hidden="true">
-            <strong id="inspect-title"></strong>
-            <small id="inspect-detail"></small>
-          </div>
-          <div id="scale-hud" class="hud-pill hud-bottom-right" hidden aria-hidden="true">
-            <span id="scale-bar"></span>
-            <small id="scale-label">2 m</small>
-          </div>
-        </div>
-        <span id="hint" hidden></span>
-      </section>
-      <aside aria-label="Ações da expedição" id="actions">
-        <section id="cover" hidden>
-          <small class="eyebrow">Nival · Estação Aurora</small>
-          <h2 id="welcome"></h2>
-          <p id="help"></p>
-          <button class="primary" id="start">Iniciar missão</button>
-        </section>
-        <section id="task" hidden>
-          <div class="task-heading">
-            <span class="eyebrow" id="phase"></span>
-            <button id="steer" data-icon="drive" aria-label="Comandos do orbe" title="Comandos do orbe"></button>
-          </div>
-          <h2 id="goal"></h2>
-          <p id="guidance"></p>
-          <p id="transporte" hidden></p>
-          <div class="task-buttons">
-            <button class="primary" id="order"></button>
-            <button id="stop">Frear</button>
-          </div>
-        </section>
-        <output id="receipt" role="status"></output>
-      </aside>
-      <button id="status" title="Abrir comandos do orbe" hidden></button>
-    </main>
-    <nav id="destinations" aria-label="Expedição" hidden>
-      <button data-screen="explore" data-icon="compass">Explorar</button>
-      <button data-screen="research" data-icon="scan">Investigar</button>
-      <button data-screen="build" data-icon="wrench">Construir</button>
-      <button data-screen="findings" data-icon="book">Descobertas</button>
-      <button data-screen="base" data-icon="home">Base</button>
-      <button data-screen="program" data-icon="code">Programar</button>
-    </nav>
+    <dialog id="task" aria-labelledby="goal">
+      <div class="hd">
+        <span class="eyebrow" id="phase"></span>
+        <button data-close>Fechar</button>
+      </div>
+      <h2 id="goal"></h2>
+      <p id="guidance"></p>
+      <p id="transporte" hidden></p>
+      <div class="task-buttons">
+        <button class="primary" id="order"></button>
+        <button id="stop">Frear</button>
+        <button id="steer" data-icon="drive" aria-label="Comandos do orbe" title="Comandos do orbe"></button>
+      </div>
+      <p class="error" role="status"></p>
+    </dialog>
     <dialog id="uplink" aria-labelledby="radio-heading">
       <div class="hd"><h2 id="radio-heading">Rádio da estação Aurora</h2><button data-close>Fechar</button></div>
+      <p id="signal"></p>
       <p id="range-info"></p>
       <p id="link-detail"></p>
       <p id="sinal"></p>
@@ -284,7 +203,16 @@
       </div>
       <p id="massa"></p>
       <div id="inventario"></div>
+      <p id="locker"></p>
+      <p id="workbench"></p>
+      <div id="assembly"></div>
+      <details id="storage" hidden>
+        <summary>Retirar e guardar peças</summary>
+        <p id="shared-stock"></p>
+        <div id="transfers"></div>
+      </details>
       <h3>Manual de campo</h3>
+      <p id="known"></p>
       <p>Retorne à bancada externa com uma amostra para montar a microssonda. Nos contêineres, você pode se abrigar e guardar peças.</p>
       <p id="guia-cultivo"></p>
       <div class="tablewrap">

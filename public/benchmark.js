@@ -56,7 +56,7 @@ function motionFrame(motion, now, body, capture, renderMs) {
 }
 
 // O relógio RAF conta as oportunidades do navegador. Só a câmera registra
-// uma apresentação 3D. O ensaio nunca pede à câmera que desenhe.
+// a apresentação de um quadro. O ensaio nunca pede à câmera que desenhe.
 export function measureFrames() {
   if (started || new URLSearchParams(window.location.search).get('medir') !== '1') return
   started = true

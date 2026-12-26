@@ -26,7 +26,8 @@ async function setup(t) {
   data.open = async () => {
     data.db?.close()
     data.db = new Archive(folder)
-    data.life = new Life(data.db)
+    // Estes cenários montam obstáculos na superfície antes do primeiro passo.
+    data.life = new Life(data.db, { docked: false })
     return data.life
   }
   await data.open()
@@ -96,7 +97,7 @@ test('A primeira missão tem decisões auditáveis, rota interrompida, falha do 
 
 test('O piloto explora sem chave, sem chamadas e sem aceitar contato físico externo', async (t) => {
   const { db } = await setup(t)
-  const life = new Life(db)
+  const life = new Life(db, { docked: false })
   life.start()
   assert.ok(!('provider' in life) && !('key' in life))
   for (const op of ['carinho', 'cocegas', 'pilha', 'care', 'place', 'hold', 'drop', 'recarregar'])
