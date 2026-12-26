@@ -107,7 +107,8 @@ header {
 }
 #notice, #receipt { pointer-events: none }
 #notice { top: calc(var(--top) + 52px); color: #ffe5b5 }
-#receipt { bottom: calc(var(--bottom) + 56px) }
+#receipt { bottom: calc(var(--bottom) + 116px) }
+#receipt:has(~ #motion-note:not([hidden])) { display: none }
 #motion-note { pointer-events: none; bottom: calc(var(--bottom) + 116px); color: #edf7fa }
 #cover { bottom: calc(var(--bottom) + 56px); padding: 16px; width: min(380px, 90vw) }
 #cover h2 { margin: 0 }
@@ -163,7 +164,7 @@ button, select { touch-action: manipulation }
 }
 
 /* A estação mostra a etapa da imagem recebida e uma única próxima ação. */
-#mission-action, #map-open, #map-close, #motion-toggle, #layers button, #mission-state {
+#mission-action, #map-open, #map-close, #motion-toggle, #visor-toggle, #layers button, #mission-state {
   position: absolute;
   display: flex;
   gap: 7px;
@@ -185,18 +186,19 @@ button, select { touch-action: manipulation }
   background: #80e0bd;
 }
 #mission-action:hover { background: #9cf2d5 }
-#map-open, #map-close, #motion-toggle, #layers button, #mission-state {
+#map-open, #map-close, #motion-toggle, #visor-toggle, #layers button, #mission-state {
   color: #edf7fa;
   background: #141e32f5;
   border: 1px solid #c2dff53d;
 }
 #zoom-mode, #map-open, #map-close { width: 95px; padding-inline: 6px }
-#map-open, #motion-toggle { bottom: calc(var(--bottom) + 56px) }
+#map-open, #motion-toggle, #visor-toggle { bottom: calc(var(--bottom) + 56px) }
 #map-open { right: var(--right) }
-#motion-toggle, #layers button { width: 46px; padding: 0; color: #82eed9; transition: none }
-#motion-toggle { left: var(--left) }
-#motion-toggle svg, #layers svg { width: 21px; height: 21px }
-#motion-toggle[aria-pressed="true"], #layers [aria-pressed="true"] { color: #113634; background: #86e4c5 }
+#motion-toggle, #visor-toggle, #layers button { width: 46px; padding: 0; color: #82eed9; transition: none }
+#motion-toggle, #motion-toggle[hidden] + #visor-toggle { left: var(--left) }
+#visor-toggle { left: calc(var(--left) + 55px) }
+#motion-toggle svg, #visor-toggle svg, #layers svg { width: 21px; height: 21px }
+:is(#motion-toggle, #visor-toggle)[aria-pressed="true"], #layers [aria-pressed="true"] { color: #113634; background: #86e4c5 }
 #map-open svg, #map-close svg, #mission-state svg { color: #82eed9 }
 #mission-state {
   top: calc(var(--top) + 60px);
@@ -206,13 +208,16 @@ button, select { touch-action: manipulation }
   width: fit-content;
   max-width: calc(100% - var(--left) - var(--right));
   padding: 9px 15px;
-  min-height: 38px;
+  min-height: 44px;
   font-weight: 600;
-  pointer-events: none;
   text-align: center;
 }
-#notice:not([hidden]) ~ #mission-state { display: none }
-#receipt { max-width: min(400px, 100% - var(--left) - var(--right) - 216px) }
+#mission-state:disabled { opacity: 1; pointer-events: none }
+#mission-state:hover:enabled { background: #263951 }
+#notice:not([hidden]) ~ #mission-state:disabled { display: none }
+@media (min-height: 501px), (max-width: 539px) {
+  #notice:has(~ #mission-state:enabled:not([hidden])) { top: calc(var(--top) + 120px) }
+}
 #zoom-mode { font-size: 12px }
 #sortie p { color: #c1d5da; margin: 15px 0; font-size: 14px; line-height: 1.5 }
 #sortie p:empty { display: none }
@@ -274,9 +279,6 @@ button, select { touch-action: manipulation }
 .legend span:nth-child(2)::before { width: 20px; border-bottom: 2px dashed #ffcf80 }
 .legend span:last-child::before { width: 12px; height: 12px; border: 1px solid #446179; background: #121f30 }
 #chart-info { top: calc(var(--top) + 38px); justify-content: center; color: #93b0c0; font-size: 13px; text-align: center }
-@media (max-width: 560px) {
-  #receipt { left: calc(var(--left) + 57px); transform: none; max-width: calc(100% - var(--left) - var(--right) - 163px); padding-inline: 9px }
-}
 @media (max-width: 388px) {
   #layers { gap: 3px }
   #layers button { width: 44px }

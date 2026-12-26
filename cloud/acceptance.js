@@ -55,6 +55,8 @@ async function connect(mf, cookie, binding, endpoint = radio) {
   socket.addEventListener('message', ({ data }) => {
     client.bytes += Buffer.byteLength(data)
     const value = JSON.parse(data)
+    if (data.includes('meta-privada-leste')) client.receivedGoal = true
+    if (data.includes('chave-ficticia-nival')) client.leak = true
     if (data.includes(privateMarker)) client.receivedSource = true
     if (/"(worldKey|legacyGeology|mappedRegions|extractions|code_hash|password_hash|password|seed|registers|hasKey|usageRevision)"/.test(data)) client.leak = true
     if (value.state) {
@@ -91,7 +93,20 @@ async function migrate(mf) {
 test('Nival público reúne contas antigas e novas no mesmo planeta e retoma cada orbe depois do reinício',
   { timeout: 50000 }, async () => {
     const folder = await mkdtemp(join(tmpdir(), 'orbe-poc-'))
-    let mf = new Miniflare(options(folder, [], true))
+    const settings = options(folder, [], true)
+    settings.bindings.OPENROUTER_API_KEY_bichinho_virtual = 'chave-ficticia-nival'
+    let accepted = 0
+    settings.outboundService = async (req) => {
+      if (req.url !== 'https://openrouter.ai/api/v1/decisions' ||
+          req.headers.get('Authorization') !== 'Bearer chave-ficticia-nival') return new Response(null, { status: 401 })
+      const { model, state, questions } = await req.json()
+      if (model === 'typesafe/jev-1.16' && state[1].image_url.url.startsWith('data:image/png;base64,') &&
+          JSON.parse(state[0]).objetivo === 'meta-privada-leste') accepted++
+      const answers = Object.fromEntries(Object.entries(questions).map(([key, q]) =>
+        [key, { type: 'choice', choice: Object.keys(q.criteria)[0] }]))
+      return Response.json({ model, answers, usage: { cost: 0.00004 } })
+    }
+    let mf = new Miniflare(settings)
     const send = (path, data, cookie = '') => mf.dispatchFetch(origin + '/api/' + path, {
       method: 'POST', headers: { origin, 'Content-Type': 'application/json', cookie },
       body: JSON.stringify(data),
@@ -130,14 +145,26 @@ test('Nival público reúne contas antigas e novas no mesmo planeta e retoma cad
         assert.equal(c.state.link.cursor, Number(i === 2))
         assert.deepEqual(c.state.team.map((o) => o.player), [1, 2, 3, 4])
       }
+      const goal = { run: 1, op: 'objective', args: { text: 'meta-privada-leste' }, serial: 1, nonce: crypto.randomUUID() }
+      assert.equal((await group[1].call('command', goal)).result.link.cursor, 1)
+      assert.ok((await group[1].call('command', { ...goal, nonce: crypto.randomUUID(), serial: 2 })).error)
+      await waitFor(() => group[1].state.expedition?.jev?.goal === goal.args.text)
+      await waitFor(() => accepted && group[1].state.expedition?.jev?.status === 'planned', 26000)
+      for (const [i, client] of group.entries()) {
+        assert.equal(!!client.receivedGoal, i === 1)
+        assert.equal(client.leak, undefined)
+      }
       await mf.dispose()
-      mf = new Miniflare(options(folder, [], true))
+      mf = new Miniflare(settings)
       for (const [i, name] of ['estrela', 'alfa', 'beta', 'gama'].entries()) {
         const login = await send('login', { name, password })
         assert.equal(login.status, 200)
         const again = await connect(mf, cookie(login), group[i].binding, nival)
         assert.equal(again.state.player, i + 1)
-        assert.equal(again.state.link.cursor, Number(i === 2))
+        assert.equal(again.state.link.cursor, Number(i === 1 || i === 2))
+        await waitFor(() => again.state.expedition?.jev)
+        assert.equal(again.state.expedition.jev.goal, i === 1 ? goal.args.text : '')
+        assert.equal(again.leak, undefined)
       }
     } finally {
       await mf.dispose()
@@ -162,6 +189,7 @@ test('a conta original acessa Nival sem transferir comandos, vagas ou a missão 
     assert.equal((await mf.dispatchFetch(radio + '?mundo=outra', { headers: { ...headers, cookie } })).status, 400)
     const home = await connect(mf, cookie, binding, radio + '?mundo=original')
     const hold = { run: 1, op: 'firmware', args: { source: 'orbe 1\nelse -> wait' }, serial: 1, nonce: crypto.randomUUID() }
+    assert.ok((await home.call('command', { ...hold, op: 'objective', args: { text: 'meta-privada-leste' } })).error)
     assert.equal((await home.call('command', hold)).result.link.cursor, 1)
     const nival = await connect(mf, cookie, binding, destination)
     assert.equal(nival.state.player, 1)

@@ -1,3 +1,4 @@
+import { touchResolution } from './resolution.js'
 import { clamp, dist, noise } from './land.js'
 import { render, sensory } from './pixels.js'
 import { createRealisticRenderer, surfaceElevation } from './realistic.js'
@@ -121,34 +122,6 @@ function particulas(ctx, ceu, tempo) {
   }
   ctx.stroke()
   ctx.restore()
-}
-
-// Só conte quadros pedidos em sequência. O rádio pode passar segundos sem
-// atualizar uma cena imóvel, e esse intervalo não mede o custo do desenho.
-function touchResolution() {
-  let factor = 1.15, hold = 0, previous
-  const intervals = []
-  return (now, wait) => {
-    const elapsed = now - previous
-    previous = now
-    if (elapsed > 250) intervals.length = 0
-    if (now >= hold && elapsed >= 5 && elapsed <= 250 && wait >= 0 && wait <= 18) {
-      intervals.push(elapsed)
-      if (intervals.length === 18) {
-        intervals.sort((a, b) => a - b)
-        const median = (intervals[8] + intervals[9]) / 2
-        const before = factor
-        if (median > 36 || (factor === 0.95 && median > 26)) factor = 0.75
-        else if (median > 22 && factor > 0.95) factor = 0.95
-        else if (intervals[16] < 19 && factor < 1.15) factor = factor === 0.75 ? 0.95 : 1.15
-        // Mantenha a resolução por uma janela completa de medição e
-        // evite realocar o buffer a cada oscilação de carga.
-        if (before !== factor) hold = now + 12000
-        intervals.length = 0
-      }
-    }
-    return factor
-  }
 }
 
 export function camera(canvas) {

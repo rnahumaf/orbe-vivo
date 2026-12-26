@@ -153,7 +153,7 @@ export class PlanetStore {
   suspend(orb, station) {
     const record = packRadio(station.record(orb))
     const data = {}
-    for (const key of ['records', 'firmware', 'transmission', 'memory', 'messages', 'route', 'legs', 'notes']) {
+    for (const key of ['records', 'firmware', 'brief', 'transmission', 'memory', 'messages', 'route', 'legs', 'notes']) {
       data[key] = orb[key]
       delete orb[key]
     }

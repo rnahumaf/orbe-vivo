@@ -174,3 +174,44 @@ dialog.panel::backdrop { background: #04101dbf; backdrop-filter: none }
   #observations .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 15px }
   #observations footer { grid-template-columns: repeat(4, minmax(0, 1fr)) }
 }
+
+#objective { margin-bottom: 0; width: min(93vw, 416px); font-size: 14px }
+#objective::backdrop { background: #06152742 }
+#objective-status { margin-block: 10px; color: #97e4d6 }
+#objective-route {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #1b2c37;
+  border-radius: 13px;
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  text-align: right;
+  font-weight: 550;
+}
+#objective-route svg { color: #80e0bd }
+#objective-text {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  padding: 10px;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  color: #eef6fd;
+  background: #0b1621;
+  border: 1px solid #416170;
+  border-radius: 12px;
+  margin-top: 9px;
+}
+#objective-text:focus { outline: 2px solid #86e4c5 }
+#objective-note { color: #bbd0d8; font-size: 13px; margin: 8px 0 14px }
+#objective-send { width: 100% }
+@media (max-height: 500px) {
+  #objective { padding-block: 8px; margin-block: auto }
+  #objective .hd { top: -8px; margin: 0 }
+  #objective-route, #objective-status, #objective-note { margin-block: 5px }
+  #objective-route { padding-block: 4px }
+  #objective-text { height: 74px }
+}

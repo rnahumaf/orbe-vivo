@@ -141,13 +141,15 @@ O laboratório simula a primeira prospecção na planície. Para testar galerias
 
 ## Transmissão, histórico e recuperação
 
-O rádio do jogador aceita somente a operação `firmware` com exatamente um campo em `args`.
+A operação `firmware` do rádio aceita exatamente um campo em `args`.
 
 | Pedido | Resultado ao chegar |
 | --- | --- |
 | `{"source":"orbe 1\nelse -> wait"}` | Instala uma versão numerada |
 | `{"version":1}` | Reativa o código de uma versão ainda disponível no orbe |
 | `{"factory":true}` | Seleciona a fábrica, identificada pela versão zero |
+
+Na sala pública de Nival, o indicador superior também envia a operação `objective` com `{"text":"Investigue o gradiente a leste."}` em `args`. O máximo é 240 caracteres. O texto vazio restaura o objetivo de fábrica. A meta é privada e fica separada dos registradores. Somente o piloto de fábrica pode consultar o [JEV](cloudflare.md#decisões-de-exploração-no-nival-público). Instalar um programa suspende essas consultas, inclusive quando uma regra delega um passo à fábrica. O código não pode chamar o modelo nem ler as credenciais.
 
 A estação verifica o formato e a linguagem antes de enfileirar. A cada passo de 50 ms, o motor verifica a fila. Com sinal e a simulação em dia, ele pode instalar o programa no próximo passo. O recibo aparece na imagem correspondente à ativação. Uma interrupção do sinal pode adiar a instalação e a confirmação. O firmware passa a decidir a próxima ação assim que o orbe estiver disponível. O programa respeita as operações físicas em andamento, como atravessar uma porta.
 

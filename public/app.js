@@ -11,6 +11,7 @@ import { diary } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
 import { cargoPanel } from './cargo.js'
 import { camera } from './illustration.js'
+import { objectivePanel } from './objective.js'
 import { motionCamera } from './orientation.js'
 import { bagLoad, HAND_MAX_ITEMS, stamp, label, clamp } from './land.js'
 import { createSoundscape } from './audio.js'
@@ -57,6 +58,8 @@ function connection(text) {
 }
 function signal(now) {
   motion(now)
+  objective(now)
+  $('visor-toggle').hidden = !now.id || !!now.waiting
   document.body.classList.toggle('waiting', !!now.waiting)
   $('waiting').hidden = !now.waiting
   $('observatory').disabled = !now.link || !!now.waiting
@@ -86,7 +89,7 @@ function flash(message) {
 }
 function receipt(link) {
   const recent = link?.receipts.at(-1)
-  const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', firmware: 'Firmware', tool: 'Comando' }
+  const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', firmware: 'Firmware', objective: 'Objetivo', tool: 'Comando' }
   const format = (r) => (labels[r.op] ?? 'Envio') + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
   const text = recent ? format(recent) : ''
   flash(text)
@@ -109,6 +112,13 @@ observeHistory(api)
 const lab = laboratory({ command, lock, modal })
 const chart = expeditionMap(api, viewport.cover)
 const deck = mission({ modal, lab, transmit: (args) => lock(() => command('firmware', args)) })
+const objective = objectivePanel({
+  modal,
+  transmit: (text, done) => lock(async () => {
+    await command('objective', { text })
+    done()
+  }),
+})
 const board = onboard(api, lock, modal)
 function estadoBroto(o) {
   const segundos = Math.ceil(protecaoRestante(o, state.t))
@@ -167,7 +177,7 @@ function failure(error) {
 }
 async function command(op, args = {}, redraw = true) {
   const serial = (state?.link?.cursor ?? 0) + 1
-  const transmitted = op === 'firmware'
+  const transmitted = op === 'firmware' || op === 'objective'
   if (transmitted) flash('Enviando à estação…')
   let response
   try {
@@ -392,7 +402,13 @@ function refresh() {
   paint()
 }
 
-const levels = [['Padrão', 1], ['Próximo', 1.35], ['Distante', 0.68]]
+const levels = [['Padrão', 1], ['Próximo', 1.62], ['Distante', 0.54]]
+function firstPerson(on) {
+  $('visor-toggle').setAttribute('aria-pressed', String(on))
+  canvas.setAttribute('aria-label', on ? 'Visor do orbe em primeira pessoa' : 'Orbe de exploração em Nival')
+  viewport.first(on)
+}
+$('visor-toggle').onclick = () => firstPerson($('visor-toggle').getAttribute('aria-pressed') !== 'true')
 let level = 0
 function paint() {
   if (scene && state?.body) viewport.update(scene, state, levels[level][1])
@@ -446,6 +462,7 @@ async function sync(force = false) {
     }
     const changed = previousId !== state.sceneId
     if (changed) {
+      firstPerson(false)
       previousId = state.sceneId
       if (state.id && state.body) measureFrames()
       lastSpokenN = 0

@@ -51,7 +51,31 @@ O planeta começa com a primeira conexão. A física avança em passos de 50 ms.
 
 O Durable Object associa ao pacote as poses intermediárias do próprio orbe. A conexão só recebe o trecho depois da chegada da captura final. A estação mostra a primeira imagem, reserva 550 ms de capturas já recebidas e interpola o movimento no relógio do navegador. A fila tem limite de 24 capturas. A tela, o áudio, o diário, os recibos do orbe e as consultas ao atlas e ao observatório seguem a reprodução. O registro local do envio e os controles de câmera continuam imediatos. Em uma reconexão a nova base substitui a fila. As poses intermediárias ficam na memória e não aumentam o tamanho do salvamento.
 
-O Worker executa o piloto de fábrica e o [firmware do jogador](sdk.md) no próprio motor. O rádio só aceita `firmware`. Ordens de pilotagem e de uso de ferramentas são recusadas, inclusive quando partem de abas antigas. O pedido admite um único campo em `args`. Use `source` para enviar até 4.096 bytes UTF-8, `version` para reativar uma versão relatada pelo orbe ou `factory: true` para restaurar o piloto. O servidor recusa erros de sintaxe antes de avançar a fila. O orbe instala o programa com sinal e na ordem de envio. A primeira captura após a instalação já inclui a versão ativa e o recibo. A fonte e a memória pertencem ao jogador. A estação só recebe a fonte do próprio programa ativo.
+O Worker executa o piloto de fábrica e o [firmware do jogador](sdk.md) no próprio motor. O rádio aceita `firmware` e, na sala pública de Nival, `objective`. Ordens de pilotagem e de uso de ferramentas são recusadas, inclusive quando partem de abas antigas. O pedido de firmware admite um único campo em `args`. Use `source` para enviar até 4.096 bytes UTF-8, `version` para reativar uma versão relatada pelo orbe ou `factory: true` para restaurar o piloto. O servidor recusa erros de sintaxe antes de avançar a fila. O orbe instala o programa com sinal e na ordem de envio. A primeira captura após a instalação já inclui a versão ativa e o recibo. A fonte e a memória pertencem ao jogador. A estação só recebe a fonte do próprio programa ativo.
+
+## Decisões de exploração no Nival público
+
+O [JEV 1.16](https://openrouter.ai/typesafe/jev-1.16) escolhe entre alternativas do motor. O Worker usa a [API Decisions](https://openrouter.ai/docs/guides/features/decisions) do OpenRouter em `/api/v1/decisions`. O modelo publica a modalidade de saída `decisions`. A integração usa as questões de escolha dessa API, indisponíveis em Responses. O servidor exige o modelo previsto, uma resposta válida para cada questão e o custo informado pelo provedor. As decisões externas podem variar. O piloto local, o simulador de treino e a VM do jogador continuam independentes da rede.
+
+Apenas o Worker precisa da chave. Na pasta do projeto, registre o segredo pelo campo oculto do Wrangler.
+
+```powershell
+& .\node_modules\.bin\wrangler.cmd secret put OPENROUTER_API_KEY_bichinho_virtual --name orbe-vivo
+```
+
+O servidor só consulta o JEV com conexão ativa, na superfície, com o piloto de fábrica e enquanto o orbe tem condições de explorar. O alarme sem jogadores continua usando a simulação local. Não há consultas durante a recuperação do relógio, na missão original ou com firmware próprio. Cada orbe tem no máximo uma consulta simultânea e a sala admite duas. O intervalo normal é de 18 s. A mudança de objetivo pode antecipar a próxima consulta, com mínimo de 6 s desde a anterior. O rádio admite um objetivo a cada 5 s.
+
+A consulta inclui o objetivo, um PNG da memória local de 10 × 9 m, dados do equipamento, clima, rumos livres, até cinco medições e cinco sinais observados, além das três últimas decisões aplicadas. O Worker omite a identidade, o código, a memória do firmware, as mensagens de terceiros e os parâmetros de geração. A imagem vem dos instrumentos do próprio orbe. O navegador não envia imagens da tela. Evite dados pessoais no objetivo.
+
+O JEV considera a rota, possíveis bloqueios, o próximo sinal e, com objetivo personalizado, o retorno à base. A simulação avança durante os 7 s de prazo da consulta. Cada alternativa só pode ser usada uma vez. O motor confere a passagem e as condições locais antes de agir. Descarta propostas de outra conexão, de um objetivo ou firmware substituído, de outro clima, com idade acima de 24 s de simulação ou deslocamento superior a 12 m. Na indisponibilidade, o piloto continua a bordo. O histórico registra apenas escolhas efetivadas.
+
+### Limites de gasto
+
+O Durable Object único de Nival guarda em SQLite o total da sala e o total de cada jogador em milionésimos de dólar por dia UTC. Uma transação reserva US$ 0,014 antes de cada pedido. A reserva cobre 262.144 tokens ao teto aceito de US$ 0,05 por milhão de tokens de entrada, com margem. O pedido exige preços zero por saída e por chamada. O motor arredonda o custo recebido para cima, libera a diferença e conserva a reserva quando não há recibo confiável. Consultas concorrentes e reinícios respeitam o saldo já comprometido.
+
+O limite é de US$ 0,10 por jogador e US$ 1 para toda a fase por dia. O teto operacional da sala é de US$ 0,9999, com US$ 0,0001 de margem para o ensaio de publicação. Sem saldo para uma reserva inteira, o jogador continua com o piloto local. Os limites cobrem as consultas do jogo a esse modelo. Não incluem a infraestrutura do Cloudflare nem eventuais usos da mesma conta fora do jogo.
+
+Em 26 de dezembro de 2026, uma prévia remota do Worker consultou o modelo com dados fictícios de uma missão. O OpenRouter respondeu HTTP 200 e informou US$ 0,000034566 pelas quatro escolhas em conjunto. Essa medição isolada não prevê o gasto de outras expedições.
 
 ## Recuperação
 

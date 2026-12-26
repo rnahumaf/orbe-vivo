@@ -1,4 +1,5 @@
 import { validateFirmware } from './firmware.js'
+import { validateObjective } from './advisor.js'
 import { round } from '../public/land.js'
 import { sky } from '../public/environment.js'
 import { measure, observe, series } from './telemetry.js'
@@ -9,10 +10,10 @@ export const C = 299792.458
 // para reproduzir sessões antigas e ensaiar o transporte de pacotes.
 export const DISTANCE = 0
 // Os ensaios físicos do simulador clássico ainda usam o rádio de bancada.
-// A estação dos jogadores transmite exclusivamente firmware.
+// A estação dos jogadores transmite firmware ou um objetivo sem atuadores.
 const benchOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice'])
 function checkTransmission(app, op) {
-  if (op === 'firmware' || app.demonstration && benchOps.has(op)) return
+  if (op === 'firmware' || op === 'objective' || app.demonstration && benchOps.has(op)) return
   throw new Error('A condução do orbe pertence ao firmware.')
 }
 export function message(value) {
@@ -119,7 +120,12 @@ export class Station {
       return
     }
     if (id !== tx.cursor + 1 || tx.queue.length >= 32) throw new Error('Fila de transmissão indisponível. Atualize a estação.')
-    if (op === 'firmware') {
+    if (op === 'objective') {
+      if (!this.app.objectives || s.root.exoplanet !== 1) throw new Error('Objetivos indisponíveis nesta missão.')
+      if (s.t - (tx.receipts.findLast((r) => r.op === op)?.sent ?? -Infinity) < 5)
+        throw new Error('Aguarde cinco segundos antes de mudar o objetivo.')
+      args = validateObjective(args)
+    } else if (op === 'firmware') {
       args = validateFirmware(args)
       if (args.version && !this.packet(s)?.view.expedition?.firmware.versions.some((v) => v.version === args.version))
         throw new Error('Versão ausente do último relatório recebido.')

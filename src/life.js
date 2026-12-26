@@ -2,6 +2,7 @@ import { Generator } from './generator.js'
 import { expeditionStep, expeditionView } from './expedition.js'
 import { installFirmware } from './firmware.js'
 import { message } from './station.js'
+import { setObjective } from './advisor.js'
 import { outer } from './machines.js'
 import { witness } from './telemetry.js'
 import { encosta } from './demonstracao.js'
@@ -9,7 +10,7 @@ import { around, localSurface } from './spatial.js'
 import { exterior } from './piles.js'
 import { connectRegions } from './regions.js'
 import { migrateGeology } from './geoversion.js'
-import { create, expand, nearObjects, look, restoreEnvironment, sense } from './world.js'
+import { create, expand, landmark, nearObjects, look, restoreEnvironment, sense } from './world.js'
 import { exposure, sky } from '../public/environment.js'
 import { coordinates, distanceOnSphere, RADIUS } from '../public/planet.js'
 import { advance, interrupt, resumeContact, trace, worldStep } from './body.js'
@@ -248,6 +249,15 @@ export class Life {
       resumeContact(s, emit)
     } else if (op === 'voice') {
       emit('voz', { texto: message(args.text) })
+    } else if (op === 'objective') {
+      if (s.end || s.root.exoplanet !== 1) throw new Error('Orbe indisponível.')
+      setObjective(s, args)
+      if (!s.firmware?.version && !s.pilot.evacuating && s.pilot.recovery && s.body.inside &&
+          s.body.integridade > 45 && s.body.oxidacao < 25) {
+        if (s.plan?.kind === 'espera') interrupt(s, emit, 'Novo objetivo')
+        delete s.pilot.recovery
+      }
+      emit('piloto', { texto: s.brief.goal ? 'Objetivo registrado a bordo.' : 'Objetivo de fábrica restaurado.' })
     } else if (op === 'firmware') {
       if (s.end) throw new Error('Orbe inoperante.')
       installFirmware(s, args, emit)
@@ -368,7 +378,16 @@ export class Life {
       } else if (solid(o) || o.tow === s.player) items.push(o)
       else if (seen && seen.x === o.x && seen.y === o.y) items.push(targets.includes(o.id) ? o : seen)
     }
+    // Contornos já observados além do recorte local, sem atualizar o estoque.
+    const ids = new Set(items.map((o) => o.id))
+    const landmarks = []
+    for (const o of [...(s.shelters ?? []), ...Object.values(seen)]) {
+      if (ids.has(o.id) || !landmark(o)) continue
+      ids.add(o.id)
+      landmarks.push({ id: o.id, type: o.type, x: o.x, y: o.y })
+      if (landmarks.length >= 64) break
+    }
     const memory = mode && ['global', 'visor'].includes(mode) ? {} : { known, seen, route }
-    return { id: id ?? 0, targets, items, ...surface, ...memory }
+    return { id: id ?? 0, targets, items, landmarks, ...surface, ...memory }
   }
 }

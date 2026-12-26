@@ -40,6 +40,11 @@ export function progress(s) {
   if (s.pilot.recovery && (s.body.integridade <= 45 || s.body.oxidacao >= 25))
     return status('wrench', 'Manutenção', s.inside ? 'No abrigo' : 'Em busca de peças', 'Ver carga', 'build')
   if (s.body.crossing) return status('home', 'Travessia da porta', 'Automática')
+  const jev = s.expedition.jev
+  if (fw.factory && jev?.home && s.inside)
+    return status('home', 'De volta à base', 'Saída concluída', 'Novo objetivo', 'objective')
+  if (fw.factory && jev?.sortie && !s.pilot.recovery)
+    return status('route', 'Nova saída', s.inside ? 'Preparando a saída' : 'Em exploração')
   const trip = survey(fw)
   if (s.inside && count >= 3 && phase !== 'prepare' && !s.meteo?.alert &&
       (phase === 'standby' || !trip && s.plan?.kind === 'espera')) {
@@ -75,13 +80,23 @@ export function journey({ select, modal, transmit }) {
     const info = active ? progress(s) : null
     if ($('sortie').open && info?.page !== 'sortie') $('sortie').close()
     if (!info) return
-    const { symbol, title, subtitle, label, page } = info
-    if (symbol !== next?.symbol) $('mission-state').replaceChildren(icon(symbol), document.createElement('span'))
-    const caption = title + ' · ' + subtitle
-    const line = $('mission-state').lastChild
+    const { title, subtitle, label, page } = info
+    const jev = s.expedition.jev
+    const badge = $('mission-state')
+    const enabled = !!jev && !s.ended
+    const local = enabled && ['offline', 'unavailable', 'limit', 'firmware'].includes(jev.status)
+    const prefix = !enabled ? '' : local ? 'Piloto local · ' : 'JEV · '
+    const symbol = enabled ? 'chip' : info.symbol
+    if (symbol !== next?.symbol) badge.replaceChildren(icon(symbol), document.createElement('span'))
+    if (badge.disabled === enabled) {
+      badge.disabled = !enabled
+      badge.title = enabled ? 'Definir objetivo do orbe' : ''
+    }
+    const caption = prefix + title + ' · ' + subtitle
+    const line = badge.lastChild
     if (line.textContent !== caption) line.textContent = caption
     if (label !== next?.label) button.replaceChildren(icon(page === 'uplink' ? 'radio' : 'route'), label)
-    next = info
+    next = { ...info, symbol }
     if (page === 'sortie') {
       text('sortie-delay', 'Transmitir programa' + (s.link.seconds ? ' · ' + Math.round(s.link.seconds) + ' s' : ''))
       const fw = s.expedition.firmware
@@ -91,7 +106,8 @@ export function journey({ select, modal, transmit }) {
   }
   function open() {
     if (!current?.id || !next) return
-    if (next.page === 'sortie' || next.page === 'uplink') modal(next.page)
+    if (next.page === 'objective') $('mission-state').click()
+    else if (next.page === 'sortie' || next.page === 'uplink') modal(next.page)
     else if (next.page === 'resume') $('pause').click()
     else if (next.page === 'onboard') $('status').click()
     else select(next.page)

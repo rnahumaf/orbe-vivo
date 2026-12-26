@@ -9,6 +9,7 @@ import { decideFirmware, firmwareFault, firmwareSuccess, firmwareView } from './
 import { survey } from './survey.js'
 import { compositionCode, LIMITS, signalPosition, surveyReading } from '../public/firmware.js'
 import { locker } from './launch.js'
+import { advisorView, chooseBranch, rememberChoice } from './advisor.js'
 
 const degrees = (p, q) => round((bearing(p, q) * 180 / Math.PI + 360) % 360)
 const meters = (p, q) => round(distanceOnSphere(p, q) / UNIT)
@@ -70,7 +71,8 @@ export function expeditionView(s) {
     goal.phase = 'prepare'
     goal.objective = 'Montar o controlador e o minirrobô com as peças do armário.'
   }
-  return { science, engineering, competition, firmware, metrics,
+  const jev = advisorView(s)
+  return { science, engineering, competition, firmware, metrics, ...(jev && { jev }),
     locker: locker(s).map(({ id, type }) => ({ id, type })),
     phase: goal.phase, objective: goal.objective, target: goal.target?.id,
     base: { ...landing, distance: meters(s.body, landing), bearing: degrees(s.body, landing) } }
@@ -168,8 +170,12 @@ function recover(s, emit) {
   const p = s.body
   const damaged = p.integridade <= 45 || p.oxidacao >= 25
   const ready = s.root.competition?.records.filter((o) => o.kind === 'probe' && o.credited.includes(s.player)).length >= 3
-  if (!damaged && !ready) return false
+  const brief = s.firmware?.version ? undefined : s.brief
+  const trip = brief?.sortie
+  if (trip && (s.distance - trip.distance >= 40 || s.t - trip.start >= 150)) brief.home = true
+  if (!damaged && !brief?.home && (!ready || trip)) return false
   const reason = damaged ? 'Chassi em manutenção. Verifique as peças de reposição na base.' :
+    brief?.home ? 'Fim da saída. Defina outro objetivo para continuar.' :
     'Três composições analisadas. Consulte as descobertas e programe a próxima saída.'
   if (s.pilot.recovery !== reason) emit('piloto', { texto: reason })
   s.pilot.recovery = reason
@@ -227,10 +233,12 @@ export function flyExpedition(s, meteo, emit, commands, control) {
     act(s, { ato: 'tunel', direcao: 'cima' }, emit)
     return true
   }
+  const choice = !requested && planet && !s.firmware?.version ? chooseBranch(s, phase, science) : null
+  if (choice?.op === 'home') rememberChoice(s, choice, emit)
   if (!requested && planet && recover(s, emit)) return true
   if (s.pilot.recovery) delete s.pilot.recovery
   if (!requested && (!planet || s.body.inside)) return false
-  const { op, degrees: angle, code } = requested ?? {
+  const { op, degrees: angle, code } = requested ?? (choice?.op === 'explore' ? choice : null) ?? {
     op: s.body.dust >= 0.14 ? 'clean' : s.body.solar < 1.8 ? 'wait' : phase,
     degrees: s.player % 2 === 0 ? 19 : 0,
   }
@@ -245,13 +253,14 @@ export function flyExpedition(s, meteo, emit, commands, control) {
     else if (op === 'clean') act(s, { ato: 'limpar' }, emit)
     else if (op === 'explore') {
       if (s.probe || s.body.inside || !Number.isFinite(angle)) throw new Error('Trajeto indisponível.')
-      const correction = !requested && s.pilot.failures ? s.pilot.failures * 47 : 0
+      const correction = !requested && (!choice || choice.op === 'factory') && s.pilot.failures ? s.pilot.failures * 47 : 0
       drive(s, (angle + correction) * Math.PI / 180, emit)
     } else {
       const order = current.find(({ action }) => op === action.op || op === 'tool' && code === 'expedition/' + action.op)
       if (!order) throw new Error('Operação indisponível para o sinal observado.')
       issueOrder(s, order.action, emit, requested && s.firmware.version)
     }
+    if (choice && s.plan) rememberChoice(s, choice, emit)
     if (requested && s.plan?.kind !== 'pesquisa') firmwareSuccess(s)
     // Algumas ferramentas mecânicas são instantâneas. Limite a cadência
     // mesmo quando a ação autorizada não deixa um plano de movimento.

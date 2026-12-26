@@ -24,7 +24,7 @@ O firmware decide quando mover o orbe, usar as ferramentas e montar os projetos.
 
 O depósito comum continua disponível para a equipe. Reconectar a conta preserva o que resta no armário. Expedições anteriores mantêm a posição e a carga, sem repetir o pouso.
 
-**Exportar contexto** gera um arquivo local para revisão ou uso com uma ferramenta externa escolhida por você. O jogo não pede uma chave de API nem chama serviços de IA. Revise o programa antes de compartilhar o arquivo.
+**Exportar contexto** gera um arquivo local para revisão ou uso com uma ferramenta externa escolhida por você. O jogador não precisa fornecer chaves. Revise o programa antes de compartilhar o arquivo.
 
 Após três composições com análise avançada, o piloto de fábrica retorna ao abrigo e aguarda instruções. Quando aparecer **3 de 3 análises**, toque em **Nova missão → Transmitir programa**. O orbe recebe o firmware de reconhecimento, busca percorrer 20 m e retorna sozinho. Para usar outras regras, envie um [programa de saída](docs/sdk.md#segunda-saída-e-subsolo). Se o chassi perder integridade, o piloto procura uma peça na carga ou no estoque físico do módulo. A base traz duas peças de reposição para a sala.
 
@@ -50,6 +50,10 @@ Abra [Nival](https://orbe-vivo.rnahumaf.workers.dev/) no Safari ou em outro nave
 
 **Já tinha conta?** Abra Nival no navegador em que ainda está conectado. A estação mostra o nome da conta e oferece **Definir minha senha**. Se estiver desconectado, escolha **Já tenho um link pessoal** e cole o link completo. Sem sessão nem link, peça uma recuperação ao administrador. Criar outra conta inicia outra expedição. A [missão original](https://orbe-vivo.rnahumaf.workers.dev/?mundo=original) continua disponível para as contas anteriores.
 
+No mundo compartilhado, o **JEV 1.16** ajuda o piloto de fábrica assim que o orbe sai do módulo. Toque no indicador superior para abrir **Objetivo do orbe** e escrever uma prioridade de até 240 caracteres, como “Investigue fraturas úmidas a leste e volte se houver risco”. Toque em **Enviar objetivo**. O painel mostra a última decisão aplicada. Apague o texto e confirme para voltar à prospecção padrão. Após três análises, um novo objetivo inicia outra saída. O orbe começa o retorno ao atingir 40 m ou 150 s, ou antes por decisão do piloto.
+
+O Worker envia ao JEV, via OpenRouter, o objetivo e observações do orbe, incluindo uma imagem da memória local. Evite informações pessoais. O programa que você instalar tem prioridade e desativa as consultas. Sem conexão, serviço ou cota, o piloto local continua a missão. A fase tem [limites diários de uso](docs/cloudflare.md#limites-de-gasto).
+
 Todos em Nival compartilham o terreno, o relógio, os objetos e os recursos. Abra **Menu da estação → Equipe** para ver os orbes ativos. Cada jogador programa seu próprio orbe, com memória, inventário e programa individuais. Ao entrar em outro aparelho, a sessão passa para ele. Sair encerra a sessão nesse navegador.
 
 Há espaço para 12 orbes ativos ao mesmo tempo. O piloto continua trabalhando após a desconexão até que outra expedição precise da vaga. Nesse caso, o orbe desconectado há mais tempo entra em espera e retoma seu estado na volta. Se todos estiverem conectados, a estação tenta de novo automaticamente.
@@ -66,9 +70,11 @@ npm run dev:cloud
 
 Abra [Nival local](http://127.0.0.1:8787/) em perfis de navegador diferentes. Crie uma conta em cada perfil. Duas abas do mesmo perfil compartilham a sessão.
 
-Toque no menu do canto inferior esquerdo para abrir **Missão**, **Descobertas**, **Carga**, **Programar**, **A bordo** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. A câmera acompanha o orbe. A cabeça aponta para uma das oito direções conforme ele se desloca.
+Toque no menu do canto inferior esquerdo para abrir **Missão**, **Descobertas**, **Carga**, **Programar**, **A bordo** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. O orbe ganha detalhes no enquadramento próximo. De longe, rochas, equipamentos e orbes aparecem como silhuetas. O mapa e as medições continuam limitados ao que os sensores observaram.
 
-Em celulares compatíveis, toque no ícone de celular acima do menu e permita o acesso ao movimento. Segure o aparelho na posição inicial. Na superfície, vire para os lados para mudar de direção ou incline para ver mais céu ou solo. O orbe permanece no centro e segue o firmware. Toque no mesmo ícone para voltar à câmera fixa. As leituras de orientação ficam no aparelho.
+Toque no **olho** acima do menu para ver a paisagem a partir do orbe. O visor acompanha o chassi em oito direções e mostra o rumo em graus. Toque outra vez para voltar à câmera externa. As três distâncias e o mapa funcionam nas duas vistas.
+
+Em celulares compatíveis, toque no ícone de celular acima do menu e permita o acesso ao movimento. Segure o aparelho na posição inicial. Na superfície, vire para os lados para mudar de direção ou incline para ver mais céu ou solo. Na câmera externa, o orbe permanece no centro. No visor, o movimento do aparelho muda a direção do olhar. Toque no mesmo ícone para voltar à câmera fixa. As leituras de orientação ficam no aparelho.
 
 O endereço 127.0.0.1 só atende o computador local. Veja [publicação, limites e custos da sala](docs/cloudflare.md). Os mundos do Worker e as missões do servidor Windows usam bancos independentes.
 

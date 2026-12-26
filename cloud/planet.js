@@ -5,6 +5,8 @@ import { Station } from '../src/station.js'
 import { streams } from '../src/stream.js'
 import { codec, PlanetStore } from './storage.js'
 import { failure, radioBinding } from './auth.js'
+import { Advisor, connectAdvisor, disconnectAdvisor } from '../src/advisor.js'
+import { DecisionBudget } from './decision-budget.js'
 
 const STEP = 50
 const INTERVAL = 15000
@@ -107,10 +109,16 @@ export class Planet extends DurableObject {
     ws.addEventListener('message', ({ data }) => this.webSocketMessage(ws, data))
     ws.addEventListener('close', () => this.drop(ws, 1000))
     ws.addEventListener('error', () => this.drop(ws, 1011))
-    const client = { player, session, expires, orb: find(root, player),
+    const client = { player, session, expires, shared, orb: find(root, player),
       stream: streams({ immutableScenes: true }), full: false, window: 0, requests: 0 }
     this.clients.set(ws, client)
     for (const [old, c] of this.clients) if (old !== ws && c.player === player) this.drop(old, 4002)
+    if (shared) {
+      const key = this.env.OPENROUTER_API_KEY_bichinho_virtual
+      if (key && !this.advisor) this.advisor = new Advisor({ key, budget: new DecisionBudget(this.ctx.storage) })
+      this.app.objectives = true
+      connectAdvisor(client.orb, Boolean(this.advisor))
+    }
     this.frame(ws, client)
     this.run()
     const protocol = req.headers.get('Sec-WebSocket-Protocol')
@@ -195,7 +203,12 @@ export class Planet extends DurableObject {
       this.advance()
       if (Date.now() < this.nextFrame) return
       this.nextFrame = Date.now() + 200
-      for (const [ws, client] of this.clients) this.frame(ws, client)
+      for (const [ws, client] of this.clients) {
+        this.frame(ws, client)
+        if (!this.clients.has(ws) || !client.shared || !this.advisor || this.radio.idle) continue
+        const task = this.advisor.poll(client.orb)
+        if (task) this.ctx.waitUntil(task)
+      }
     }, STEP)
   }
   async alarm() {
@@ -275,7 +288,8 @@ export class Planet extends DurableObject {
       const at = Math.min(c.at ?? -1, Number(q.get('at') ?? Infinity))
       if (url.pathname === '/command') {
         const { op, serial, args, nonce, run } = req.body
-        if (run !== c.orb.id || op !== 'firmware' || typeof nonce !== 'string' || !nonce || nonce.length > 64)
+        if (run !== c.orb.id || !(op === 'firmware' || c.shared && op === 'objective') ||
+            typeof nonce !== 'string' || !nonce || nonce.length > 64)
           throw new Error('Comando indisponível.')
         const cursor = c.orb.transmission.cursor
         this.radio.send(c.orb, op, args, serial, nonce, Math.max(0, Date.now() - this.through) / 1000)
@@ -324,6 +338,7 @@ export class Planet extends DurableObject {
   drop(ws, code) {
     const client = this.clients.get(ws)
     if (!client || !this.clients.delete(ws)) return
+    if (client.shared) disconnectAdvisor(client.orb)
     client.orb.offlineAt = this.app.s.t
     try { ws.close(code) } catch {}
     if (!this.clients.size) {

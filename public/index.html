@@ -35,7 +35,7 @@
       </button>
     </header>
     <main>
-      <section class="world" id="world" aria-label="Expedição em perspectiva fixa">
+      <section class="world" id="world" aria-label="Câmera da expedição">
         <canvas id="view" role="img" aria-label="Orbe de exploração em Nival"></canvas>
         <div id="waiting" hidden>
           <section aria-label="Primeira transmissão">
@@ -55,9 +55,10 @@
       </section>
       <output id="receipt" role="status" hidden></output>
       <button id="more-nav" data-icon="menu" popovertarget="station-menu" aria-label="Menu da estação"></button>
-      <div id="mission-state" hidden></div>
+      <button id="mission-state" hidden disabled aria-haspopup="dialog" aria-controls="objective"></button>
       <button id="mission-action" class="primary" hidden></button>
       <button id="motion-toggle" data-icon="motion" aria-label="Câmera dinâmica" title="Câmera dinâmica" aria-pressed="false" hidden></button>
+      <button id="visor-toggle" data-icon="eye" aria-label="Visão em primeira pessoa" title="Visão em primeira pessoa" aria-pressed="false" hidden></button>
       <output id="motion-note" role="status" hidden></output>
       <button id="map-open" data-icon="map" hidden>Mapa</button>
       <button id="zoom-mode" data-icon="zoom" title="Alternar distância da câmera">
@@ -86,6 +87,19 @@
       <button id="runs">Histórico</button>
       <button id="logout" hidden>Sair</button>
     </nav>
+    <dialog id="objective" class="panel" aria-labelledby="objective-heading">
+      <div class="hd">
+        <h2 id="objective-heading">Objetivo do orbe</h2>
+        <button data-close data-icon="close" aria-label="Fechar"></button>
+      </div>
+      <p id="objective-status"></p>
+      <div data-icon="route" id="objective-route"><span id="objective-last"></span></div>
+      <label for="objective-text">O que o orbe deve priorizar?</label>
+      <textarea id="objective-text" maxlength="240" rows="3" placeholder="Procure minerais perto de fraturas úmidas." aria-describedby="objective-note" autocomplete="off"></textarea>
+      <p id="objective-note">O JEV recebe o objetivo e as observações do orbe via OpenRouter.</p>
+      <button id="objective-send" class="primary" data-icon="send"><span id="objective-verb"></span></button>
+      <p class="error" role="status"></p>
+    </dialog>
     <dialog id="sortie" class="panel" aria-labelledby="sortie-heading">
       <div class="hd">
         <h2 id="sortie-heading">Reconhecimento</h2>

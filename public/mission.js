@@ -155,7 +155,9 @@ function task(s, screen, signal, item) {
   if (screen === 'explore' && !s.probe) {
     const inside = s.inside && phase === 'prepare'
     const progress = competition.advanced + ' de 3 análises'
-    const mission = firmware.factory ? 'O orbe explora sozinho. Ele volta ao abrigo após analisar três minerais diferentes.' :
+    const jev = s.expedition.jev
+    const mission = jev?.sortie && firmware.factory ? 'O orbe volta após 40 m ou 150 s. Toque no indicador superior para definir outro objetivo.' :
+      firmware.factory ? 'O orbe explora sozinho. Ele volta ao abrigo após analisar três minerais diferentes.' :
       'O firmware v' + firmware.version + ' decide o próximo passo. Acompanhe a rota no mapa.'
     if (s.pilot.evacuating) return ['Alerta', s.status, 'O orbe aguarda o fim do alerta para continuar.', 'build']
     if (firmware.source?.trim() === reconnaissance && competition.advanced >= 3) {
@@ -231,7 +233,7 @@ export function mission({ modal, lab, transmit }) {
     const { science, target, legacy } = s.expedition
     const signals = science?.signals ?? []
     const signal = signals.find((o) => o.id === (chosen ?? target)) ?? (chosen ? null : signals[0])
-    const item = scene.items.find((o) => o.id === chosen)
+    const item = scene.items.find((o) => o.id === chosen) ?? scene.landmarks?.find((o) => o.id === chosen)
     text('planet', legacy ? 'Orbe Vivo' : 'Nival')
     text('power', fmt(s.body.solar) + ' W')
     text('health', Math.round(s.body.integridade) + '%')
