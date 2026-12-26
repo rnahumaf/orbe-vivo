@@ -14,7 +14,7 @@ Use [Node.js 22.16 ou posterior](https://nodejs.org/). Na pasta do projeto, exec
 2. Em **Investigar**, acompanhe a passagem de suspeita a hipótese pela densidade. O espectro confirma a composição. Você pode deixar o piloto trabalhar ou usar **Frear** e os comandos da ficha.
 3. Depois da coleta, **Base** mostra a distância até a bancada. **Construir** transforma os 480 g de amostra em uma microssonda. A dureza determina a vida da ponta. A condutividade altera o consumo por leitura.
 4. Volte à rocha com a ferramenta. Consulte a resistência, a condutividade térmica, os instrumentos e os primeiros registros em **Descobertas**. Cada porção pode ser retirada uma única vez na sala.
-5. Em **Programar**, carregue um exemplo, edite o texto e use **Validar** e **Simular**. Compare o resultado com a fábrica. **Transmitir** envia o código ao seu orbe. Aguarde a confirmação e abra o histórico das decisões. O [SDK Orbe 1](docs/sdk.md) explica a linguagem, os ensaios, os limites e a restauração.
+5. Em **Programar → Editar código**, carregue um exemplo e use **Validar** e **Simular**. Compare as barras da fábrica e do rascunho. Volte a **Editar código** e toque em **Transmitir**. Acompanhe a confirmação e as decisões em **Transmissão**. O [SDK Orbe 1](docs/sdk.md) explica a linguagem, os ensaios, os limites e a restauração.
 
 Cada nova expedição começa com um armário próprio no contêiner. Ele guarda dois fios, duas placas de circuito, duas chapas, uma peça de reposição e uma bateria. O orbe conhece os projetos do controlador, do minirrobô, do painel solar e da peça de reposição. Depois de montar o minirrobô, sobra material para um painel solar.
 
@@ -26,7 +26,7 @@ O depósito comum continua disponível para a equipe. Reconectar a conta preserv
 
 **Exportar contexto** gera um arquivo local para revisão ou uso com uma ferramenta externa escolhida por você. O jogo não pede uma chave de API nem chama serviços de IA. Revise o programa antes de compartilhar o arquivo.
 
-Após três composições com análise avançada, o piloto de fábrica retorna ao abrigo e aguarda instruções. Para sair de novo, abra **Comandos do orbe** e use **Pinças e carga** ou envie um [programa de saída](docs/sdk.md#segunda-saída-e-subsolo). Se o chassi perder integridade, o piloto procura uma peça na carga ou no estoque físico do módulo. A base traz duas peças de reposição para a sala.
+Após três composições com análise avançada, o piloto de fábrica retorna ao abrigo e aguarda instruções. Para sair de novo, abra **Comandos do orbe → Ferramentas → Base** e toque em **Sair do contêiner** ou envie um [programa de saída](docs/sdk.md#segunda-saída-e-subsolo). Se o chassi perder integridade, o piloto procura uma peça na carga ou no estoque físico do módulo. A base traz duas peças de reposição para a sala.
 
 ### Entender o rádio
 
@@ -67,19 +67,21 @@ Use [Node.js 22.16 ou posterior](https://nodejs.org/). O servidor usa os módulo
 - Para jogar no navegador, execute `npm start` e abra [127.0.0.1:48576](http://127.0.0.1:48576/).
 - Para usar a versão instalada, abra **Orbe Vivo** no menu Iniciar. A janela requer o .NET Desktop Runtime 8 e o Microsoft Edge WebView2. As duas formas de acesso compartilham a porta e o banco. Use uma de cada vez.
 
-Clique em **Iniciar missão** para sair do módulo com o piloto ativo. **Frear** interrompe a navegação. Abra **Comandos do orbe**, ajuste a potência de cada roda e envie um **Pulso** de um segundo. Potências iguais fazem o orbe seguir em frente. Potências opostas de mesmo módulo fazem o chassi girar no lugar. **Automático** devolve o controle ao piloto.
+Clique em **Iniciar missão** para sair do módulo com o piloto ativo. Em **Comandos do orbe → Pilotar**, escolha **Frente**, **Ré**, uma curva ou um giro no lugar. Toque em **Enviar pulso** para transmitir a manobra de um segundo. A aderência, a inclinação e a carga influenciam o trajeto. **Frear** interrompe a navegação e **Automático** devolve o controle ao piloto.
+
+A bússola e a velocidade vêm da imagem recebida. Toque em **Rádio** para ver a idade da imagem, o tempo de ida e volta e os recibos. Em **Ferramentas**, toque em um grupo para ver as ações ao alcance. A escolha de uma ação envia a ordem, exceto no lançamento do minirrobô, que abre a programação do trajeto.
 
 ## Experimentar a encosta
 
 Com a porta livre, execute `node server.js --demonstracao` e abra o [aplicativo local](http://127.0.0.1:48576/). Essa missão usa uma amostra fixa em memória. Fechar o servidor descarta o ensaio e mantém intactas as missões do disco.
 
 1. Inicie a missão. O orbe começa freado. Toque uma vez em **Padrão** para aproximar a cena.
-2. Em **Pinças e carga**, segure o **Sensor de pressão** e engate a chapa **Dissipador** (0,64 kg). Cada seleção já envia um comando.
-3. Com as duas rodas a 80%, envie um pulso. Confira o deslocamento no **Observatório**. Desengate.
+2. Em **Ferramentas → Pinças e carga**, segure o **Sensor de pressão** e engate a chapa **Dissipador** (0,64 kg). Cada seleção já envia um comando.
+3. Em **Pilotar**, selecione **Frente** e toque em **Enviar pulso**. Confira o deslocamento no **Observatório**. Desengate.
 4. Empilhe o sensor sobre a **Biela**. Consulte as referências das peças em **Pinças e carga**. Experimente o apoio central ou a borda.
 5. A primeira frente de areia chega pouco depois das 8h02. O piloto tenta voltar ao abrigo antes da rajada, inclusive sob freio. A segurança depende da potência disponível e do caminho até a porta. Acompanhe o aviso, a mudança de rumo e a entrada no diário do **Observatório**.
 
-Com `node server.js --estacao`, a instalação de ensaio oferece um eixo, uma plataforma vertical e uma guia horizontal interligados. Use **Mover junta** em **Pinças e carga**. Observe a leitura de deslocamento e consulte o gráfico em **Observatório**.
+Com `node server.js --estacao`, a instalação de ensaio oferece um eixo, uma plataforma vertical e uma guia horizontal interligados. Use **Mover junta** em **Ferramentas → Pinças e carga**. Observe a leitura de deslocamento e consulte o gráfico em **Observatório**.
 
 ## Explorar em equipe no servidor Windows
 

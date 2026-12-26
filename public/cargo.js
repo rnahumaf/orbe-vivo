@@ -1,3 +1,4 @@
+import { node, picture } from './panels.js'
 import { bagLoad, description, itemVolumeL, itemWeightKg, label } from './land.js'
 import { especies } from './nature.js'
 import { guiaCultivo, kitInicial, receitas } from './receitas.js'
@@ -8,29 +9,6 @@ const names = { peca: 'Peça', circuito: 'Placa', capsula: 'Cápsula', amostra: 
 const title = (type) => names[type] ?? label[type] ?? 'Componente'
 const count = (items, type) => items.filter((it) => it.type === type).length
 const probe = { insumos: ['amostra'], uso: 'Mede resistência e condução térmica.' }
-
-function node(tag, className, text) {
-  const el = document.createElement(tag)
-  if (className) el.className = className
-  if (text != null) el.textContent = text
-  return el
-}
-
-function picture(type) {
-  if (type === 'amostra') {
-    const image = node('img', 'cargo-art')
-    image.src = './mineral.svg'
-    image.alt = ''
-    return image
-  }
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
-  const use = document.createElementNS(svg.namespaceURI, 'use')
-  use.setAttribute('href', './cargo.svg#' + type)
-  svg.setAttribute('class', 'cargo-art')
-  svg.setAttribute('aria-hidden', 'true')
-  svg.append(use)
-  return svg
-}
 
 function button(key, cls, text, run) {
   const el = node('button', cls, text)

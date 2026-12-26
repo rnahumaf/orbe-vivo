@@ -1,3 +1,4 @@
+import { row } from './panels.js'
 import { laboratory } from './lab.js'
 import { mission } from './mission.js'
 import { connectStation } from './link.js'
@@ -70,7 +71,7 @@ function signal(now) {
   $('cmd').hidden = true
   sound.silence()
 }
-let timer
+let timer, receiptKey
 function flash(message) {
   if ($('receipt').textContent === message) return
   clearTimeout(timer)
@@ -85,7 +86,20 @@ function receipt(link) {
   const text = recent ? format(recent) : ''
   flash(text)
   updateText('manual-receipt', text)
-  updateText('receipts', link?.receipts.map(format).reverse().join('\n') || 'Nenhum comando enviado.')
+  const key = link?.receipts.map(format).join('\n') ?? ''
+  if (key === receiptKey) return
+  receiptKey = key
+  const rows = link?.receipts.slice().reverse().map((r) => {
+    const symbol = r.error ? 'alert' : r.status === 'recebido' ? 'check' : 'time'
+    const entry = row(symbol, (labels[r.op] ?? 'Envio') + ' ' + r.id, r.status)
+    if (r.error) {
+      entry.classList.add('refused')
+      entry.lastChild.textContent += ' · ' + r.error
+    }
+    return entry
+  })
+  $('receipts').replaceChildren(...(rows ?? []))
+  if (!rows?.length) updateText('receipts', 'Nenhum comando enviado.')
 }
 observeHistory(api)
 const lab = laboratory({ command, lock, modal })
@@ -199,6 +213,7 @@ async function lock(fn) {
 }
 function modal(id) {
   if (id !== 'task' && $('task').open) $('task').close()
+  if (id === 'controls') controller.open()
   const dialog = $(id)
   dialog.querySelector('.error').textContent = ''
   dialog.showModal()

@@ -1,3 +1,4 @@
+import { icon, row, text } from './panels.js'
 import { compileFirmware, EXAMPLES, firmwareContext, LIMITS, SDK, trainFirmware } from './firmware.js'
 
 const format = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format
@@ -15,59 +16,99 @@ const opNames = {
 export function laboratory({ command, lock }) {
   const dialog = document.createElement('dialog')
   dialog.id = 'lab'
+  dialog.className = 'panel'
   dialog.setAttribute('aria-labelledby', 'lab-heading')
   // Só a estrutura é HTML. Código, diagnósticos e resultados são sempre texto.
   dialog.innerHTML = `
-    <div class="lab-head">
+    <div class="hd">
+      <button id="lab-home" data-icon="back" aria-label="Voltar ao laboratório" hidden></button>
       <h2 id="lab-heading">Laboratório do orbe</h2>
-      <button id="lab-back" autofocus>Voltar à missão</button>
+      <button id="lab-back" data-icon="close" data-close aria-label="Voltar à missão" autofocus></button>
     </div>
-    <div class="lab-columns">
-      <article>
-        <div class="lab-row">
-          <h3>Firmware · Rascunho</h3>
-          <select id="lab-examples" aria-label="Carregar exemplo ou versão ativa"></select>
-        </div>
-        <p id="lab-objective"></p>
-        <textarea id="lab-code" aria-label="Código do firmware" autocapitalize="off" autocomplete="off"
-          autocorrect="off" spellcheck="false" wrap="soft" rows="14"></textarea>
-        <div class="lab-row lab-actions">
-          <button id="lab-check">Validar</button><button id="lab-train">Simular</button>
-          <button id="lab-send" class="primary">Transmitir</button>
-        </div>
-        <p id="lab-diagnostic" role="status"></p>
-        <div class="lab-row">
-          <button id="lab-guide" aria-expanded="false" aria-controls="lab-help">Guia do SDK</button>
-          <button id="lab-import">Importar</button><input type="file" id="lab-file" hidden accept=".orbe,.txt,text/plain" />
-          <button id="lab-export">Exportar contexto</button>
-        </div>
-        <pre id="lab-help" hidden></pre>
-      </article>
-      <article>
-        <h3>Ensaio na planície</h3>
-        <p>Três percursos simulados de até 90 s. O ensaio roda neste aparelho e preserva sua missão.</p>
-        <table>
-          <thead><tr><th>Métrica</th><th>Fábrica</th><th>Rascunho</th></tr></thead>
-          <tbody></tbody>
-        </table>
-        <small>O ensaio usa médias por percurso e totais de descobertas, fabricações e erros.</small>
-        <section class="lab-received">
-          <h3 id="lab-active"></h3>
-          <p id="lab-report"></p>
-          <div class="lab-row">
-            <select id="lab-version" aria-label="Versão para restaurar"></select>
-            <button id="lab-restore">Restaurar</button>
-          </div>
-          <p id="lab-radio" role="status"></p>
-          <details><summary>Últimas decisões a bordo</summary><p id="lab-history"></p></details>
-        </section>
-      </article>
-    </div>`
+    <div id="lab-pilot" class="panel-hero">
+      <img src="./viajante.svg" alt="">
+      <div><small>Firmware a bordo</small><strong id="lab-active"></strong></div>
+      <div data-icon="chip"></div>
+    </div>
+    <nav id="lab-menu" aria-label="Laboratório">
+      <button class="panel-row" data-icon="code" data-page="edit"><span>Editar código</span></button>
+      <button class="panel-row" data-icon="pulse" data-page="simulation"><span>Simulação</span></button>
+      <button class="panel-row" data-icon="radio" data-page="transmission"><span>Transmissão</span></button>
+    </nav>
+    <article id="lab-edit" hidden>
+      <div class="lab-row">
+        <h3>Rascunho</h3>
+        <select id="lab-examples" aria-label="Carregar exemplo ou versão ativa"></select>
+      </div>
+      <p id="lab-objective"></p>
+      <textarea id="lab-code" aria-label="Código do firmware" autocapitalize="off" autocomplete="off"
+        autocorrect="off" spellcheck="false" wrap="soft" rows="14"></textarea>
+      <div class="lab-row lab-actions">
+        <button id="lab-check" data-icon="check">Validar</button>
+        <button id="lab-train" data-icon="play">Simular</button>
+        <button id="lab-send" class="primary" data-icon="send"><span id="lab-send-title">Transmitir</span></button>
+      </div>
+      <p id="lab-diagnostic" role="status"></p>
+      <div class="lab-row">
+        <button id="lab-guide" aria-expanded="false" aria-controls="lab-help" data-icon="book">SDK</button>
+        <button id="lab-import" data-icon="down">Importar</button>
+        <input type="file" id="lab-file" hidden accept=".orbe,.txt,text/plain">
+        <button id="lab-export" data-icon="signalup">Exportar contexto</button>
+      </div>
+      <pre id="lab-help" hidden></pre>
+    </article>
+    <article id="lab-simulation" hidden>
+      <div class="lab-row">
+        <button id="lab-run" class="primary" data-icon="play">Simular</button>
+        <button data-page="edit" data-icon="code">Editar código</button>
+      </div>
+      <p id="lab-result">3 percursos locais de até 90 s.</p>
+      <table>
+        <thead><tr><th>Métrica</th><th>Fábrica</th><th>Rascunho</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <small>Médias por percurso e totais de descobertas, fabricações e erros.</small>
+    </article>
+    <article id="lab-transmission" hidden>
+      <div id="lab-report"></div>
+      <p id="lab-info"></p>
+      <div class="lab-row">
+        <select id="lab-version" aria-label="Versão para restaurar"></select>
+        <button id="lab-restore" data-icon="lt">Restaurar</button>
+      </div>
+      <details>
+        <summary class="panel-row" data-icon="time"><span>Decisões a bordo</span></summary>
+        <p id="lab-history"></p>
+      </details>
+      <button data-page="edit" data-icon="code">Editar e transmitir</button>
+    </article>
+    <p id="lab-radio" role="status"></p>`
   document.body.append(dialog)
   const el = (name) => dialog.querySelector('#lab-' + name)
   const code = el('code'), examples = el('examples'), versions = el('version')
   const baseline = trainFirmware(null)
   let current, identity, sent, lastVersions, historyKey, sending = false
+
+  const pages = { menu: 'Laboratório do orbe', edit: 'Editar código', simulation: 'Simulação', transmission: 'Transmissão' }
+  const choices = dialog.querySelectorAll('[data-page]')
+  function show(page, focus = true) {
+    const previous = dialog.dataset.page
+    dialog.dataset.page = page
+    for (const name of Object.keys(pages)) el(name).hidden = name !== page
+    el('heading').textContent = pages[page]
+    el('pilot').hidden = page === 'edit' || page === 'simulation'
+    el('home').hidden = page === 'menu'
+    dialog.scrollTop = 0
+    if (focus) {
+      const target = page === 'menu' ? el('menu').querySelector('[data-page="' + previous + '"]') : el('home')
+      target?.focus({ preventScroll: true })
+    }
+  }
+  el('home').onclick = () => show('menu')
+  for (const button of choices) {
+    if (button.classList.contains('panel-row')) button.append(icon('next'))
+    button.onclick = () => show(button.dataset.page)
+  }
 
   examples.add(new Option('Carregar exemplo…', ''))
   examples.add(new Option('Código ativo', 'active'))
@@ -77,7 +118,7 @@ export function laboratory({ command, lock }) {
     const row = dialog.querySelector('tbody').insertRow()
     row.insertCell().textContent = label
     row.insertCell().textContent = format(baseline[key]) + unit
-    return row.insertCell()
+    return [row.cells[1], row.insertCell()]
   })
 
   function diagnostic(text, error = false) {
@@ -87,8 +128,14 @@ export function laboratory({ command, lock }) {
   }
   function results(report) {
     metrics.forEach(([key, , unit], i) => {
-      values[i].textContent = report ? format(report[key]) + unit : '—'
+      const [base, draft] = values[i]
+      const max = Math.max(baseline[key], report?.[key] ?? 0, 0.001)
+      base.style.setProperty('--bar', report ? 100 * baseline[key] / max + '%' : '0%')
+      draft.style.setProperty('--bar', report ? 100 * report[key] / max + '%' : '0%')
+      draft.textContent = report ? format(report[key]) + unit : '—'
     })
+    el('result').textContent = report ? report.crafted + ' de ' + report.runs + ' percursos com fabricação.' :
+      '3 percursos locais de até 90 s.'
   }
   function validate(focus = false) {
     try {
@@ -125,12 +172,13 @@ export function laboratory({ command, lock }) {
     else diagnostic('O piloto de fábrica é nativo. Selecione um exemplo para começar.')
     examples.value = ''
   }
-  el('back').onclick = () => dialog.close()
   el('check').onclick = () => validate(true)
-  el('train').onclick = () => {
+  el('run').onclick = el('train').onclick = () => {
+    if (el('edit').hidden) show('edit')
     if (!validate(true)) return
     const report = trainFirmware(code.value)
     results(report)
+    show('simulation')
     diagnostic('Simulação concluída · ' + report.crafted + ' de ' + report.runs + ' percursos com fabricação.')
   }
   el('guide').onclick = () => {
@@ -210,12 +258,22 @@ export function laboratory({ command, lock }) {
     if (!s?.id || !s.expedition || s.id + '/' + s.player !== identity) return dialog.close()
     current = s
     const { firmware: fw, metrics: m, objective } = s.expedition
-    el('active').textContent = fw.factory ? 'A bordo · Piloto de fábrica' : 'A bordo · Firmware v' + fw.version
-    el('objective').textContent = objective
-    el('report').textContent = [format(m.distance) + ' m', format(m.energy) + ' J', m.discoveries + ' descobertas',
-      format(m.idle) + ' s ocioso', fw.errors + ' erros'].join(' · ') +
-      (s.paused ? '\nRetome a missão para transmitir.' : !s.pilot.auto ? '\nAtive o piloto automático para executar o código.' : '')
-    el('send').textContent = 'Transmitir · ' + format(s.link.seconds) + ' s'
+    const version = fw.factory ? 'Fábrica' : 'v' + fw.version
+    text('lab-active', version)
+    text('lab-objective', objective)
+    text('lab-info', s.paused ? 'Retome a missão para transmitir.' :
+      !s.pilot.auto ? 'Ative o piloto automático para executar o código.' : '')
+    const report = [
+      ['route', 'Percurso', format(m.distance) + ' m'], ['solar', 'Energia', format(m.energy) + ' J'],
+      ['scan', 'Descobertas', m.discoveries], ['time', 'Ocioso', format(m.idle) + ' s'],
+      ['alert', 'Erros', fw.errors],
+    ]
+    report.forEach(([symbol, label, value], i) => {
+      const entry = el('report').children[i]
+      if (!entry) el('report').append(row(symbol, label, value))
+      else if (entry.lastChild.textContent !== String(value)) entry.lastChild.textContent = value
+    })
+    text('lab-send-title', 'Transmitir · ' + format(s.link.seconds) + ' s')
     const key = fw.versions.map((v) => v.version).join('/') + ':' + fw.version
     if (lastVersions !== key) {
       lastVersions = key
@@ -244,6 +302,7 @@ export function laboratory({ command, lock }) {
       el('radio').textContent = ''
       load(s.expedition.firmware.source || EXAMPLES[0].source)
     }
+    show('menu', false)
     dialog.showModal()
     update(s)
   }

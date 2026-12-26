@@ -1,6 +1,6 @@
 button { min-height: 36px; font-size: 13px }
 [data-icon] { display: inline-flex; align-items: center; justify-content: center; gap: 7px }
-[data-icon] svg {
+.glyph {
   flex: none;
   width: 18px;
   height: 18px;
@@ -111,14 +111,8 @@ header {
 #cover { bottom: calc(var(--bottom) + 56px); padding: 16px; width: min(380px, 90vw) }
 #cover h2 { margin: 0 }
 #cover p { margin: 6px 0 12px }
-#task { width: min(94vw, 410px) }
-#goal { font-size: 21px; margin-top: 8px }
-#guidance { color: #c2d4d8; white-space: pre-line }
 .eyebrow { font-size: 11px; letter-spacing: 1.45px; text-transform: uppercase; color: var(--copper); font-weight: 650 }
-.task-buttons { display: flex; gap: 8px; margin-top: 14px }
-#order { flex: 1 }
 #order:disabled { opacity: 1; background: #1d413e; color: #b5f4d8; cursor: default }
-#steer { min-width: 44px; color: var(--action-hi) }
 #station-menu button, #zoom-mode, #more-nav, #radio-button, #task button { min-height: 46px }
 button, select { touch-action: manipulation }
 #waiting {
@@ -146,32 +140,11 @@ button, select { touch-action: manipulation }
 @media (prefers-reduced-motion: no-preference) {
   #flight span { transition: width 180ms linear }
 }
-#controls, #uplink { width: min(94vw, 460px) }
-#cmd b, #receipts { color: var(--action-hi) }
-#cmd b { margin-right: auto }
 #records summary { padding: 10px 0; cursor: pointer; color: var(--action-hi) }
 #records .log, #details { max-height: 32dvh }
 #records #latest { position: static; margin-top: 6px }
 #records #feed { margin-top: 8px }
-#receipts, #counts, #samples p, #recognition { white-space: pre-line; overflow-wrap: anywhere }
-#samples { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr)); margin-bottom: 14px }
-#samples section { padding-top: 12px; border-top: 1px solid var(--line) }
-#samples p, #recognition { color: var(--muted); font-size: 13px; line-height: 1.65 }
-#research h3 { color: var(--action-hi) }
 .disconnected :is(#cmd, #stop, #order) { opacity: 0.55; pointer-events: none }
-@media (max-width: 780px) {
-  #observations .hd, #team .hd, #research .hd {
-    position: sticky;
-    top: -15px;
-    padding-block: 6px;
-    background: var(--surface);
-    z-index: 2;
-  }
-  #observations .hd #period { order: 3 }
-  #observations .actions { justify-content: flex-start }
-  #tool { font-size: 16px }
-  #cmd input { min-height: 44px }
-}
 @media (pointer: coarse) {
   button, select { min-height: 44px }
   #graph { height: min(20dvh, 170px) }

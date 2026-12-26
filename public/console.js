@@ -1,3 +1,5 @@
+import { pointCompass, row, text } from './panels.js'
+import { steering } from './steering.js'
 import { label, UNIT } from './land.js'
 import { distanceOnSphere } from './planet.js'
 
@@ -6,25 +8,24 @@ const num = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const orb = (id) => 'Orbe ' + String(id).padStart(2, '0')
 
 export function controls(command, api, lock, modal) {
-  let current, previous, tool
-  for (const id of ['left', 'right']) {
-    const el = $(id)
-    el.oninput = () => { el.nextElementSibling.value = el.value + '%' }
-  }
-  for (const op of ['auto', 'brake', 'pulse']) $(op).onclick = () => lock(() =>
-    command(op, op === 'pulse' ? { left: $('left').valueAsNumber, right: $('right').valueAsNumber } : {}))
-  $('tool').onchange = () => {
-    useTool($('tool').value)
-    $('tool').value = ''
-  }
+  let current, tool
+  const drive = steering((op, args) => lock(() => command(op, args)), useTool)
   function useTool(code) {
     tool = code
     if (!tool) return
     if (tool.startsWith('lancar/')) {
       $('program').elements.degrees.value = current.telemetria.rumo
+      preview()
       modal('scout')
     } else lock(() => command('tool', { code: tool }))
   }
+  function preview() {
+    const { degrees, meters } = $('program').elements
+    text('scout-distance', meters.validity.valid ? meters.value + ' m' : '—')
+    $('scout-heading-dial').hidden = !degrees.validity.valid
+    if (degrees.validity.valid) pointCompass('scout-heading-dial', degrees.valueAsNumber)
+  }
+  $('program').oninput = preview
   $('program').onsubmit = (e) => {
     e.preventDefault()
     const program = Object.fromEntries(new FormData(e.target))
@@ -45,40 +46,44 @@ export function controls(command, api, lock, modal) {
     $('invitation').value = result.link
     $('invitation').select()
   })
+  let memberKey, beaconKey
   function team() {
     const { latitude, longitude, radiusM } = current.planet
-    $('coordinates').textContent = 'Raio ' + num(radiusM / 1000) + ' km · Lat. ' + latitude.toFixed(6) +
-      '° · Long. ' + longitude.toFixed(6) + '°'
-    $('members').textContent = current.team.map((o) =>
-      orb(o.player) + (o.player === current.player ? ' · Você' : ' · ' + num(o.distance) + ' m') +
-      (o.ended ? ' · Inoperante' : o.body.inside ? ' · Abrigado' : '')).join('\n')
-    $('findings').textContent = current.beacons.map((b) => {
+    text('coordinates', 'Latitude ' + latitude.toFixed(6) + '°\nLongitude ' + longitude.toFixed(6) +
+      '°\nRaio ' + num(radiusM / 1000) + ' km')
+    text('roster', current.team.length + (current.team.length === 1 ? ' orbe' : ' orbes'))
+    const members = current.team.map((o) => [
+      'orbe', orb(o.player) + (o.ended ? ' · Inoperante' : o.body.inside ? ' · Abrigado' : ''),
+      o.player === current.player ? 'Você' : num(o.distance) + ' m',
+    ])
+    const beacons = current.beacons.map((b) => {
       const angle = Math.round((450 + Math.atan2(b.y - current.body.y, b.x - current.body.x) * 180 / Math.PI) % 360)
-      return label[b.type] + ' · ' + orb(b.player) + ' · ' +
-        num(distanceOnSphere(current.body, b) / UNIT) + ' m · ' + angle + '°'
-    }).join('\n') || 'Nenhum sinal raro registrado.'
+      return ['flag', label[b.type] + ' · ' + orb(b.player), num(distanceOnSphere(current.body, b) / UNIT) + ' m · ' + angle + '°']
+    })
+    text('beacon-count', String(beacons.length))
+    const ids = JSON.stringify(members)
+    if (memberKey !== ids) {
+      memberKey = ids
+      $('members').replaceChildren(...members.map((m) => row(...m)))
+    }
+    const key = JSON.stringify(beacons)
+    if (beaconKey !== key) {
+      beaconKey = key
+      $('findings').replaceChildren(...beacons.map((m) => row(...m)))
+      if (!beacons.length) text('findings', 'Nenhum sinal raro registrado.')
+    }
   }
   function update(s) {
     current = s
     const guest = s.player !== 1
-    $('cmd').hidden = $('crew').hidden = !s.id
+    drive.update(s)
+    $('crew').hidden = !s.id
     $('invite').hidden = $('pause').hidden = $('runs').hidden = guest
-    $('unit').textContent = s.id ? orb(s.player) + ' · ' + num(s.telemetria.velocidade) + ' m/s · ' + s.telemetria.rumo + '°' : ''
-    $('crew').textContent = 'Equipe · ' + s.team.length
-    $('auto').setAttribute('aria-pressed', String(s.pilot.auto))
-    $('auto').title = 'Velocidade ' + s.pilot.profile.velocidade + '% · Margem de alerta ' +
-      s.pilot.profile.margem + ' s · Dispersão ' + s.pilot.profile.dispersao + '° · Desvio ' + s.pilot.profile.rumo + '°'
-    $('brake').disabled = $('auto').disabled = s.pilot.evacuating || !!s.body.crossing || !!s.ended
-    $('tool').disabled = s.paused || s.body.desligado || s.pilot.evacuating || !!s.body.crossing || !!s.ended
-    $('pulse').disabled = $('tool').disabled || !!s.inside || !!s.probe
-    const key = JSON.stringify(s.options)
-    if (previous !== key) {
-      previous = key
-      $('tool').replaceChildren(new Option('Pinças e carga', ''), ...s.options.map((o) => new Option(o.title, o.code)))
-    }
-    $('sinal').textContent = s.meteo.alert || (s.team.length === 1 ? 'Sem outros orbes na missão.' :
+    text('team-size', 'Equipe · ' + s.team.length)
+    text('weather-alert', s.meteo.alert || '')
+    text('sinal', s.team.length === 1 ? 'Sem outros orbes na missão.' :
       s.team.filter((o) => o.player !== s.player).map((o) => orb(o.player) + ' a ' + num(o.distance) + ' m').join(' · '))
     if ($('team').open) team()
   }
-  return { update, useTool }
+  return { update, useTool, open: drive.open }
 }
