@@ -70,6 +70,12 @@ O segundo comando monta o pacote com `wrangler deploy --dry-run` e o executa no 
 
 ### Ensaio publicado com dois orbes
 
+Na versão `671baa7`, a sala temporária manteve dois jogadores, caiu para um durante a interrupção de rede e voltou a dois. Em 64,6 s de simulação o objeto registrou 1.292 passos físicos, 4.701.822 bytes enviados e 425.984 bytes de banco SQLite. Um perfil novo voltou com o mesmo recibo aos 69,15 s. A reconexão não consumiu uma vaga extra.
+
+Na janela de 26 de dezembro de 2026 entre 11:08:00 e 11:09:59 UTC, a [API de métricas dos Durable Objects](https://developers.cloudflare.com/durable-objects/observability/graphql-analytics/) atribuiu ao objeto com tráfego WebSocket 139 mensagens de entrada, 763 de saída, 8,39 s de CPU, 8,565 GB·s de duração, 86 linhas lidas e 36 gravadas. Não houve erro de limite de memória ou CPU. A memória p95 de 51,68 MiB é a do ambiente de execução, que pode ser compartilhado por mais de um objeto.
+
+Na mesma janela, o Worker registrou 34 requisições, 4 subrequisições e zero erros. O [D1](https://developers.cloudflare.com/d1/observability/metrics-analytics/) registrou 6 consultas de leitura e 4 de escrita, com 15 linhas lidas e 14 gravadas. O [R2](https://developers.cloudflare.com/r2/platform/metrics-analytics/) registrou 16 operações GetObject e 14.108.139 bytes de resposta. Os totais desses serviços abrangem a janela inteira e podem incluir outras verificações. Parte do cadastro começou antes do intervalo. Os números medem consumo e não estabelecem um custo mensal.
+
 Em 26 de dezembro de 2026, entre 02:49:00 e 02:50:59 UTC, duas contas temporárias usaram um objeto separado, no mesmo Worker da estação. A leitura abaixo veio da API de Analytics da Cloudflare, com filtro por serviço e intervalo. A linha do objeto de teste corresponde ao objeto com tráfego WebSocket. O restante mede o serviço inteiro no intervalo e pode incluir verificações administrativas.
 
 | Serviço | Consumo observado |
