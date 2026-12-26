@@ -2,9 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { inflateSync } from 'node:zlib'
 import { render } from '../public/pixels.js'
-import { image, png, recalledForJev } from '../src/png.js'
+import { image, png, restorePicture } from '../src/png.js'
 import { create } from '../src/world.js'
-import { requestDecision } from '../src/mind.js'
+import { visualRecord } from '../src/observation.js'
 
 function decode(url) {
   const b = Buffer.from(url.split(',')[1], 'base64')
@@ -15,10 +15,10 @@ function decode(url) {
   return { width, height, pixel: (x, y) => raw.readUInt32BE((width * 4 + 1) * y + 1 + 4 * x) }
 }
 
-test('O Jev recebe o campo visual inteiro em 320 × 288 sem pixels de fora do campo', () => {
+test('O registro preserva o campo visual inteiro em 320 × 288 sem pixels de fora do campo', () => {
   const s = create(123)
   const source = Buffer.from(render(s, 'sensor', 160, 144).data)
-  const sent = decode(requestDecision(s).body.state[1].image_url.url)
+  const sent = decode(visualRecord(s)[1].image_url.url)
   assert.deepEqual([sent.width, sent.height], [320, 288])
   for (let y = 0; y < sent.height; y++)
     for (let x = 0; x < sent.width; x++) {
@@ -50,9 +50,9 @@ test('Memórias antigas são convertidas no envio sem alterar o original nem red
     const url = 'data:image/png;base64,' + png(render(s, mode, w, h))
     const picture = { type: 'image_url', image_url: { url } }
     s.recalled = { agora: { hora: '08:00:00' }, picture }
-    const current = requestDecision(s).body.state[3]
+    const current = visualRecord(s)[3]
     assert.equal(current.image_url.url, image(s, mode))
     assert.equal(picture.image_url.url, url)
-    assert.equal(recalledForJev(current), current)
+    assert.equal(restorePicture(current), current)
   }
 })

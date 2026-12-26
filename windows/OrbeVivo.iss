@@ -1,7 +1,7 @@
 [Setup]
 AppId=OrbeVivo
 AppName=Orbe Vivo
-AppVersion=0.3.0
+AppVersion=0.4.0
 DefaultDirName={localappdata}\Programs\OrbeVivo
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -20,6 +20,8 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [InstallDelete]
 ; Retire somente módulos que deixaram de integrar o aplicativo.
+Type: files; Name: "{app}\app\src\mind.js"
+Type: files; Name: "{app}\app\src\cognition.js"
 Type: files; Name: "{app}\app\src\expansion.js"
 Type: files; Name: "{app}\app\src\radio.js"
 Type: files; Name: "{app}\app\public\atlas.js"
@@ -44,7 +46,7 @@ Source: "..\public\materials\*.jpg"; DestDir: "{app}\app\public\materials"; Flag
 Source: "..\public\index.html"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\public\expedicao.mp3"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\public\orbe.svg"; DestDir: "{app}\app\public"; Flags: ignoreversion
-Source: "..\public\style.css"; DestDir: "{app}\app\public"; Flags: ignoreversion
+Source: "..\public\*.css"; DestDir: "{app}\app\public"; Flags: ignoreversion
 Source: "..\src\*.js"; DestDir: "{app}\app\src"; Flags: ignoreversion
 Source: "desktop.mjs"; DestDir: "{app}\app\windows"; Flags: ignoreversion
 

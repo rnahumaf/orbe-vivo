@@ -10,7 +10,7 @@ import { escavar, workSite } from './field.js'
 import { tunnel } from './tunnels.js'
 import { scanAgain } from './survey.js'
 import { driveStep, settleObjects, stop, TOP } from './motion.js'
-import { MANUAL } from './mind.js'
+import { completeFieldwork, fieldPlan } from './fieldwork.js'
 import { resistance, turnAside } from './contact.js'
 import { bearings, direction, nextPassage, passage } from './navigation.js'
 
@@ -205,10 +205,7 @@ function executar(s, d, emit, recordar) {
     s.plan = { kind: 'limpeza', until: round(s.t + 1.2) }
     return
   }
-  if (d.ato === 'consultar') {
-    resultado = d.memoria === 'manual' ? MANUAL : recordar(d.memoria)
-    segundos = 3
-  } else if (d.ato === 'esperar') {
+  if (d.ato === 'esperar') {
     kind = 'espera'
     segundos = { breve: 15, media: 60, longa: 180 }[d.pausa] ?? 15
     resultado = 'Motores em espera.'
@@ -226,6 +223,11 @@ export function act(s, d, emit, recordar, consulta) {
   s.wake = ''
   s.lastAction = { ...d }
   emit('decisao', { turno: s.turn, consulta, escolha: d, posicao: position(p) })
+  if (d.ato === 'expedicao') {
+    s.plan = fieldPlan(s, d)
+    note(s, emit, s.plan.label + ' em curso')
+    return
+  }
   if (d.ato === 'pulso') {
     s.plan = { kind: 'pulso', left: d.left, right: d.right, start: s.t, until: round(s.t + 1),
       speed: TOP, terreno: terrain(s, p.x, p.y), weather: s.weather }
@@ -284,6 +286,8 @@ function deslocar(s, dt, emit, carga, ceu) {
   if (!trace(s, emit, crossed, crossed)) look(s, null, emit)
   if (crossed && pt) return interrupt(s, emit, 'Mudança de face do planeta')
   if (!pt && s.t >= plano.until) return interrupt(s, emit, 'Fim do pulso')
+  if (plano.waypoint && dist(p, plano.waypoint) <= plano.waypoint.stopAt * UNIT)
+    return interrupt(s, emit, 'Destino alcançado')
   if (plano.shelter) {
     const shelter = s.items.find((o) => o.id === plano.shelter)
     if (shelter && aoAlcance(p, shelter)) return interrupt(s, emit, 'Porta alcançada')
@@ -361,6 +365,14 @@ function passo(s, dt, emit, trabalhando, tempo) {
     note(s, emit, 'Painel e sensores limpos.')
   }
   if (plano.kind === 'deslocamento' || plano.kind === 'pulso') return deslocar(s, dt, emit, carga, ceu)
+  if (plano.kind === 'pesquisa') {
+    // A bancada e os instrumentos desaceleram se o painel não fornece a potência nominal.
+    plano.work -= dt * Math.min(1, p.solar / p.demanda)
+    if (plano.work > 1e-9) return
+    const result = completeFieldwork(s, plano, emit)
+    note(s, emit, result)
+    return interrupt(s, emit, result)
+  }
   if (s.t < plano.until) return
   if (plano.kind === 'varredura') {
     const result = scanAgain(s, plano.alvo)
@@ -385,7 +397,7 @@ export function advance(s, dt, emit, previousWeather) {
   if (!previousWeather) worldStep(s, dt, emit)
   if (!s.body.desligado) verificarChegada(s, emit)
   const antes = s.distance
-  const trabalhando = Boolean(s.body.grasp) || ['escavação', 'desmontagem'].includes(s.plan?.kind)
+  const trabalhando = Boolean(s.body.grasp) || ['escavação', 'desmontagem', 'pesquisa'].includes(s.plan?.kind)
   passo(s, dt, emit, trabalhando, tempo)
   orientarSensores(s, dt, s.distance - antes, trabalhando)
 }

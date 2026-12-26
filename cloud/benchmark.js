@@ -4,7 +4,9 @@ const fields = ['browser', 'mode', 'orientation', 'viewport_w', 'viewport_h', 'c
   'factor', 'active_ms', 'raf_count', 'draw_count', 'raf_fps', 'draw_fps', 'raf_p95_ms', 'draw_p95_ms',
   'raf_pauses', 'draw_pauses']
 const motion = ['pose_count', 'pose_p95_ms', 'pose_pauses', 'captures', 'render_p95_ms']
-const columns = [...fields, ...motion]
+const tails = ['raf_p99_ms', 'draw_p99_ms']
+const motionTails = ['pose_p99_ms', 'render_p99_ms']
+const columns = [...fields, ...motion, ...tails, ...motionTails]
 const insert = 'INSERT INTO measurements(bucket,' + columns.join(',') + ') VALUES(?' + ',?'.repeat(columns.length) + ')'
 const limit = 768
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
@@ -13,7 +15,9 @@ const decimal = (n, max) => Number.isFinite(n) && n >= 0 && n <= max && Math.rou
 function valid(data) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return false
   const extended = Object.hasOwn(data, 'pose_count')
-  const expected = extended ? columns : fields
+  const withTails = Object.hasOwn(data, 'raf_p99_ms')
+  const expected = [...fields, ...(extended ? motion : []), ...(withTails ? tails : []),
+    ...(extended && withTails ? motionTails : [])]
   if (Object.keys(data).length !== expected.length || !expected.every((key) => Object.hasOwn(data, key)) ||
       !['safari-iphone', 'webkit', 'outro'].includes(data.browser) ||
       !['visor', 'global', 'known'].includes(data.mode) ||
@@ -34,6 +38,13 @@ function valid(data) {
     if (!integer(data.pose_pauses, 0, Math.min(intervals, Math.floor(data.active_ms / 100))) ||
         (intervals ? !decimal(data.pose_p95_ms, data.active_ms + 0.5) : data.pose_p95_ms !== null) ||
         (data.draw_count ? !decimal(data.render_p95_ms, 120000) : data.render_p95_ms !== null)) return false
+  }
+  if (withTails) {
+    for (const key of extended ? [...tails, ...motionTails] : tails) {
+      const p95 = data[key.replace('99', '95')], p99 = data[key]
+      const max = key === 'pose_p99_ms' ? data.active_ms + 0.5 : 120000
+      if (p95 === null ? p99 !== null : !decimal(p99, max) || p99 < p95) return false
+    }
   }
   return true
 }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { act, advance } from '../src/body.js'
 import { create, look, object, restoreEnvironment, sense } from '../src/world.js'
-import { requestDecision } from '../src/mind.js'
+import { commands } from '../src/pilot.js'
 import { workSite } from '../src/field.js'
 import { molhar } from '../src/hydrology.js'
 import { cell, vivo } from '../public/land.js'
@@ -95,7 +95,7 @@ test('Não se consomem recursos em solo intacto, ocupado ou sem todos os insumos
   preparar()
   assert.equal(s.body.items[0].type, 'agua')
   assert.equal(s.soil[chave], 'terra')
-  assert.equal(requestDecision(s).body.questions.ato.criteria.preparar, undefined)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'preparar'))
 })
 
 test('Raízes expostas perdem vigor mais rápido em movimento. O broto seco deixa de ser plantável', () => {
@@ -116,7 +116,7 @@ test('Raízes expostas perdem vigor mais rápido em movimento. O broto seco deix
   assert.ok(a.body.items[0].vigor < b.body.items[0].vigor)
   passar(a, 28)
   assert.equal(a.body.items[0].type, 'residuo')
-  assert.equal(requestDecision(a).body.questions.ato.criteria.plantar, undefined)
+  assert.ok(!commands(a).some(({ action }) => action.ato === 'plantar'))
   act(a, { ato: 'plantar', direcao: 'N' }, ignorar)
   assert.equal(a.missao.plantios, 0)
 })
@@ -153,7 +153,7 @@ test('Uma matriz fraca ou a falta de espaço nas pinças impedem a extração se
   s.body.bagWorn = false
   const o = object(s, 'grama', 171, 171, true)
   const retirar = () => act(s, { ato: 'extrair', alvo: 'v' + o.id }, ignorar)
-  assert.equal(requestDecision(s).body.questions.ato.criteria.extrair, undefined)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'extrair'))
   retirar()
   assert.equal(o.vigor, 100)
   assert.equal(s.body.items.length, 2)

@@ -18,6 +18,11 @@ const assets = new Map(
     'index.html',
     'orbe.svg',
     'app.js',
+    'firmware.js',
+    'lab.js',
+    'lab.css',
+    'mission.js',
+    'mission.css',
     'atlas.js',
     'benchmark.js',
     'link.js',
@@ -66,7 +71,7 @@ function matches(a, b) {
   return Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 const folder = join(process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'OrbeVivo')
-export async function serve({ port = 48576, directory = folder, provider, key, lan, distanceKm = DISTANCE, demonstration = false } = {}) {
+export async function serve({ port = 48576, directory = folder, lan, distanceKm = DISTANCE, demonstration = false } = {}) {
   if (demonstration) directory = ':memory:'
   if (lan && !isIPv4(lan)) throw new Error('Informe o IPv4 da interface de rede.')
   const hash = (value) => createHash('sha256').update(value).digest('hex')
@@ -139,7 +144,6 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
           }
         }
         if (name === 'records') return send(200, orb ? station.records(orb, Number(url.searchParams.get('since') ?? -1)) : [])
-        if (name === 'budget') return send(200, station.budget(orb))
         if (!owner && (name !== 'diary' || id !== app.s.id)) return send(403, { error: 'Acesso restrito.' })
         if (name === 'runs') return send(200, archive.list().map((row) => archived(row) ? row :
           { id: row.id, start: row.start, locked: true }))
@@ -175,7 +179,7 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
       req.setEncoding('utf8')
       for await (const part of req) {
         json += part
-        if (json.length > 4500) return send(413, { error: 'Entrada muito longa.' })
+        if (json.length > 10240) return send(413, { error: 'Entrada muito longa.' })
       }
       const { op, run, args = {}, serial } = JSON.parse(json)
       if (op === 'join') {
@@ -187,7 +191,7 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
         invitation = null
         return send(200, { secret })
       }
-      if (!owner && (!member || !['connect', 'voice', 'auto', 'brake', 'pulse', 'tool'].includes(op)))
+      if (!owner && (!member || !radioOps.has(op)))
         return send(403, { error: 'Acesso restrito.' })
       if (op === 'invite') {
         app.require(run)
@@ -198,9 +202,7 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
         const root = app.require(run)
         if (member && !root.team.includes(member)) throw new Error('Missão alterada.')
         station.send(member ?? root, op, args, serial)
-      } else if (op === 'connect') await app.connect(args.key, member)
-      else if (op === 'settings') app.config(args.limit, args.model, args.autonomous, args.generation)
-      else if (op === 'start') app.start()
+      } else if (op === 'start') app.start()
       else app.action(run, op, args, member)
       return send(200, app.s ? station.view(member ?? app.s) : app.view())
     } catch (error) {
@@ -215,7 +217,7 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
   if (lan) sharedOrigin = 'http://' + lan + ':' + server.address().port
   try {
     archive = new Archive(directory)
-    app = new Life(archive, provider, key, demonstration)
+    app = new Life(archive, { demonstration })
     if (demonstration === 'oficina') app.create = oficina
     station = app.station = new Station(app, distanceKm)
     archive.background(() => {
@@ -238,7 +240,6 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
     try {
       if (!app.s || app.s.pause) {
         lag = 0
-        if (app.busy()) app.tick(0)
         return
       }
       lag += gap
@@ -255,7 +256,6 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
   }, 10)
   async function close() {
     clearInterval(timer)
-    await app.disconnect()
     if (app.s) {
       app.s.pause = true
       app.flush()
@@ -269,9 +269,11 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const demonstration = process.argv.includes('--estacao') ? 'oficina' : process.argv.includes('--demonstracao')
-    const service = await serve({ lan: process.env.ORBE_LAN, demonstration })
+    const temporary = process.argv.includes('--nival')
+    const service = await serve({ lan: process.env.ORBE_LAN, demonstration, directory: temporary ? ':memory:' : folder })
     console.log('Orbe Vivo em ' + service.origin)
-    console.log(demonstration ? 'Encosta temporária em memória.' : 'Missões e histórico em ' + folder)
+    console.log(demonstration ? 'Encosta temporária em memória.' :
+      temporary ? 'Nival em memória. Esta sessão termina ao fechar o servidor.' : 'Missões e histórico em ' + folder)
     for (const name of ['SIGINT', 'SIGTERM'])
       process.once(name, () => service.close().then(() => process.exit()))
   } catch (e) {

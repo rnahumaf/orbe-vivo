@@ -1,3 +1,5 @@
+import { laboratory } from './lab.js'
+import { mission } from './mission.js'
 import { connectStation } from './link.js'
 import { memoryWindow } from './atlas.js'
 import { measureFrames } from './benchmark.js'
@@ -28,14 +30,10 @@ const token = document.querySelector('meta[name="orbe"]').content
 const canvas = $('view'),
   viewport = camera(canvas),
   sound = createSoundscape()
-const cash = (n, precision = 2) =>
-  'US$ ' +
-  Number(n).toLocaleString('pt-BR', { minimumFractionDigits: precision, maximumFractionDigits: precision })
 const num = (n) => n.toLocaleString('pt-BR')
 let state,
   scene,
   lastMap,
-  budget,
   tab = 'global',
   scale = 1,
   rotation = 0,
@@ -44,13 +42,11 @@ let state,
   gesture,
   peekMode = false,
   peek = null,
-  showDay = false,
   cinema = false
 let lastScene = '',
   lastPanel = '',
   lastError = '',
   lastDiary = '',
-  lastUsage = '',
   lastSpokenN = 0,
   ultimoRadio = null,
   next = 1,
@@ -71,22 +67,11 @@ const atlas = memoryWindow(api, paint)
 const transmittedMode = (mode) => mode === 'known' ? 'global' : mode
 document.body.classList.toggle('cloud', !!network)
 let credential = network ? null : sessionStorage.getItem('orbe-player')
-let range
 const compact = matchMedia('(max-width: 780px)')
 function updateText(id, text) {
   const el = $(id)
   if (el.textContent !== text) el.textContent = text
 }
-function showControls(open) {
-  $('controls').open = open
-  document.body.classList.toggle('driving', open)
-  $('show-controls').classList.toggle('primary', open)
-  $('show-radio').classList.toggle('primary', !open)
-}
-$('show-controls').onclick = () => showControls(true)
-$('show-radio').onclick = () => showControls(false)
-compact.onchange = () => showControls(compact.matches)
-showControls(compact.matches)
 function connection(text) {
   $('signal').textContent = text
   notify(text)
@@ -95,15 +80,11 @@ function connection(text) {
 function signal(now) {
   document.body.classList.toggle('waiting', !!now.waiting)
   $('waiting').hidden = !now.waiting
-  $('controls').hidden = !now.id || now.waiting
   $('observatory').disabled = !now.link || !!now.waiting
-  updateText('signal', now.link ? now.link.signal +
-    (now.link.age == null ? '' : ' · imagem há ' + Math.floor(now.link.age) + ' s') : '')
-  updateText('range-info', now.link ? num(now.link.distance / 1e6) + ' milhões de km · ' +
-    Math.round(now.link.seconds) + ' s por trecho' : '')
-  updateText('model-state', now.ready ? range ? 'Intervalo selecionado' : '' : 'Sem modelo conectado')
+  deck.link(now.link)
   receipt(now.link)
   if (!now.waiting) return
+  deck.wait()
   $('welcome').textContent = ''
   $('cover').hidden = true
   $('status').textContent = now.paused ? 'Pausado' : 'Aguardando sinal'
@@ -117,17 +98,16 @@ function signal(now) {
 }
 function receipt(link) {
   const recent = link?.receipts.at(-1)
-  const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', voice: 'Mensagem', tool: 'Pinças' }
-  const format = (r) => labels[r.op] + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
-  updateText('receipt', recent ? format(recent) : '')
-  $('receipt').title = link?.receipts.map(format).join('\n') || ''
+  const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', firmware: 'Firmware', tool: 'Comando' }
+  const format = (r) => (labels[r.op] ?? 'Envio') + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
+  const text = recent ? format(recent) : ''
+  updateText('receipt', text)
+  updateText('manual-receipt', text)
+  updateText('receipts', link?.receipts.map(format).reverse().join('\n') || 'Nenhum comando enviado.')
 }
-observeHistory(api, (selection) => {
-  range = selection
-  if (compact.matches) showControls(false)
-  $('voice').focus()
-  $('voice').placeholder = 'Pergunte sobre o intervalo'
-})
+observeHistory(api)
+const lab = laboratory({ command, lock, modal })
+const deck = mission({ command, lock, modal, lab, viewport })
 const renderControls = controls(command, api, lock, modal)
 function estadoBroto(o) {
   const segundos = Math.ceil(protecaoRestante(o, state.t))
@@ -185,8 +165,8 @@ async function updateStream(name, query = '') {
 }
 function notify(text = '') {
   lastError = text
-  const dialog = document.querySelector('dialog[open]')
-  if (dialog && dialog.id !== 'entry') dialog.querySelector('.error').textContent = text
+  const output = document.querySelector('dialog[open]:not(#entry, #lab) > p.error[role=status]')
+  if (output) output.textContent = text
   const meteo = state?.meteo
   const warning = meteo?.alert ? meteo.alert + (meteo.eta ? ' em cerca de ' + meteo.eta + ' s' : '') +
     (state.inside ? ' · Sob cobertura' : state.body.desligado ? ' · Sem potência solar' : ' · ' + state.status) : ''
@@ -202,8 +182,11 @@ function failure(error) {
 }
 async function command(op, args = {}, redraw = true) {
   const serial = (state?.link?.cursor ?? 0) + 1
-  const transmitted = ['pulse', 'tool', 'voice', 'brake', 'auto'].includes(op)
-  if (transmitted) $('receipt').textContent = 'Enviando à estação…'
+  const transmitted = ['pulse', 'tool', 'firmware', 'brake', 'auto'].includes(op)
+  if (transmitted) {
+    updateText('receipt', 'Enviando à estação…')
+    updateText('manual-receipt', 'Enviando à estação…')
+  }
   let response
   try {
     response = await api('command', { op, args, run: state?.id, serial,
@@ -222,7 +205,7 @@ async function command(op, args = {}, redraw = true) {
     return state
   }
   epoch++
-  state = response
+  state = received(response)
   notify()
   if (redraw) {
     signal(response)
@@ -249,28 +232,6 @@ function modal(id) {
   dialog.showModal()
 }
 all('[data-close]').forEach((b) => (b.onclick = () => b.closest('dialog').close()))
-$('settings').onclose = () => {
-  $('secret').value = ''
-  notify()
-}
-const keyInfo = () => {
-  $('connection').textContent = state.ready
-    ? 'Conexão verificada. A chave fica apenas na memória local.'
-    : state.hasKey
-      ? 'Há uma chave no Windows. Deixe em branco para verificá-la ou informe outra.'
-      : 'Informe uma chave. Ela não será incluída no histórico.'
-}
-async function openBudget() {
-  budget = await api('budget')
-  $('limit').value = budget.limit
-  $('model').value = budget.model
-  $('autonomous').checked = !!budget.autonomous
-  $('generation').checked = !!budget.generation
-  keyInfo()
-  drawBudget()
-  modal('settings')
-}
-$('budget').onclick = () => lock(openBudget)
 $('sound').onclick = () => {
   const on = sound.toggle()
   $('sound').setAttribute('aria-pressed', String(on))
@@ -286,76 +247,6 @@ $('cinema').onclick = () => setCinema(!cinema)
 window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && cinema && !document.querySelector('dialog[open]')) setCinema(false)
 })
-
-$('model-access').onsubmit = (e) => {
-  e.preventDefault()
-  lock(async () => {
-    $('connection').textContent = 'Conferindo com o OpenRouter…'
-    const key = $('secret').value
-    $('secret').value = ''
-    try {
-      await command('connect', { key })
-    } finally {
-      keyInfo()
-    }
-  })
-}
-$('prefs').onsubmit = (e) => {
-  e.preventDefault()
-  lock(async () => {
-    await command('settings', { limit: $('limit').valueAsNumber, model: $('model').value,
-      autonomous: $('autonomous').checked, generation: $('generation').checked })
-    notify('Preferências salvas.')
-  })
-}
-function drawBudget() {
-  const { today, limit, used, groups, held } = budget
-  const [year, month, day] = today.split('-').map(Number)
-  const days = new Date(Date.UTC(year, month, 0)).getUTCDate()
-  const rows = groups.filter((g) => !showDay || g.day === today)
-  const daily = groups.reduce((a, g) => a + (g.day === today ? g.cost : 0), 0)
-  $('day').setAttribute('aria-pressed', String(showDay))
-  $('month').setAttribute('aria-pressed', String(!showDay))
-  $('total').textContent = cash(used, 4)
-  $('today').textContent = cash(daily, 4)
-  $('forecast').textContent = cash((used / day) * days)
-  $('meter').max = limit
-  $('meter').value = used + held
-  $('balance').textContent =
-    'Restam ' +
-    cash(Math.max(0, limit - used - held), 4) +
-    ' de ' +
-    cash(limit) +
-    (held ? ' · ' + cash(held, 4) + ' em reserva ou sem confirmação' : '')
-  const totals = new Map()
-  for (const g of rows) {
-    const key = g.model + g.cause
-    const group = totals.get(key) || { ...g, cost: 0, calls: 0 }
-    group.cost += g.cost
-    group.calls += g.calls
-    totals.set(key, group)
-  }
-  const body = $('charges')
-  body.replaceChildren()
-  for (const r of totals.values()) {
-    const tr = body.insertRow()
-    for (const value of [r.cause, r.model.split('/')[1], num(r.calls), cash(r.cost, 6)])
-      tr.insertCell().textContent = value
-  }
-  if (!body.children.length) {
-    const td = body.insertRow().insertCell()
-    td.colSpan = 4
-    td.textContent = 'Nenhuma chamada no período.'
-  }
-}
-$('day').onclick = () => {
-  showDay = true
-  drawBudget()
-}
-$('month').onclick = () => {
-  showDay = false
-  drawBudget()
-}
 
 async function download(id) {
   const response = await fetch('/export?id=' + id, { headers: { 'X-Orbe': token } })
@@ -389,8 +280,7 @@ $('runs').onclick = () =>
             r.decisions +
             ' decisões · ' +
             r.distance.toFixed(1).replace('.', ',') +
-            ' m · ' +
-            cash(r.usd, 5),
+            ' m',
         ),
       )
       const btn = node('button', 'Exportar JSON')
@@ -417,7 +307,7 @@ $('reset').onclick = () =>
     $('warning').textContent =
       'A missão ' +
       state.id +
-      ' será encerrada de forma definitiva. O histórico e o resumo ficarão preservados. O orçamento mensal continuará o mesmo.'
+      ' será encerrada de forma definitiva. O histórico e o resumo ficarão preservados.'
     modal('confirm')
   })
 $('restart').onclick = () =>
@@ -427,21 +317,6 @@ $('restart').onclick = () =>
     $('confirm').close()
     selectTab('global')
   })
-$('chat').onsubmit = (e) => {
-  e.preventDefault()
-  lock(async () => {
-    const text = $('voice').value
-    if (!text.trim()) return
-    await command('voice', { text, mode: $('intent').value, range })
-    range = null
-    $('voice').placeholder = 'Mensagem'
-    if ($('voice').value === text) $('voice').value = ''
-    if (tab === 'path') selectTab('global')
-    log.select('conversa')
-    await sync(true)
-  })
-}
-
 const pageOf = (id, key, before = 0, after = 0) =>
   api('diary?id=' + id + '&channel=' + key + '&before=' + before + '&after=' + after)
 const log = diary(
@@ -490,7 +365,8 @@ function selectTab(mode) {
   $('details').hidden = mode !== 'path'
   $('side-title').hidden = mode !== 'path'
   $('world').classList.toggle('sensor', sensory(mode))
-  $('zoom').hidden = sensory(mode) || mode === 'visor'
+  $('orbit').hidden = sensory(mode) || mode === 'visor'
+  if (mode !== 'global') $('marker').hidden = true
   const showRealHud = mode === 'global' || mode === 'known'
   $('atmo-hud').hidden = !showRealHud
   $('scale-hud').hidden = !showRealHud
@@ -529,6 +405,7 @@ function side() {
 viewport.setOverlay({
   onFrame(info, ponto) {
     if (!info || !scene || !state?.body) return
+    deck.mark(tab)
     const now = performance.now()
     if (now - lastHudTick < 140 && ponto?.x === ultimoPonto?.x && ponto?.y === ultimoPonto?.y) return
     ultimoPonto = ponto
@@ -542,7 +419,8 @@ viewport.setOverlay({
       return
     }
 
-    updateText('atmo-icon', info.atmo.chuva ? '☂' : info.atmo.dia < 0.1 ? '☾' : state.vento >= 50 ? '≋' : '☀')
+    const biome = state.expedition?.science?.biome
+    updateText('atmo-icon', biome && biome !== 'Sem leitura' ? biome : '')
     updateText('atmo-text', (tab === 'known' ? 'Memória' : info.atmo.periodo) +
       ` · ${state.vento} km/h · O₂ ${num(state.oxigenio)}%`)
     if (tab === 'visor') return
@@ -586,26 +464,16 @@ function refresh() {
     p = state.body
   const local = tab === 'global'
   document.body.classList.toggle('previa', !alive)
-  updateText('time', network && compact.matches ? 'Orbe ' + String(state.player).padStart(2, '0') :
-    (state.sceneId ? 'Orbe ' + String(state.player).padStart(2, '0') : 'Prévia') +
-    ' · Dia ' +
-    state.day +
-    ' ' +
-    stamp(state.clock) +
-    ' · ' +
-    state.weather)
-  updateText('status', state.status)
+  updateText('time', (state.sceneId ? 'Orbe ' + String(state.player).padStart(2, '0') : 'Nival') +
+    ' · ' + stamp(state.clock) + (compact.matches ? '' : ' · ' + state.weather))
   $('pause').disabled = !alive
   $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
-  $('progresso').hidden = !state.sceneId
   renderControls(state)
+  deck.update(state)
+  lab.update(state)
   if (state.meteo.alert && !ultimoRadio) sound.radio()
   ultimoRadio = state.meteo.alert
-  $('especies').textContent = state.missao.descobertas.length
-  $('especies').title = state.missao.descobertas.map((k) => especies[k]).join(', ')
-  $('plantios').textContent = state.missao.plantios
-  $('descendentes').textContent = state.missao.descendentes.length
   const brotos = p.items.filter((o) => o.type === 'broto')
   $('transporte').hidden = !brotos.length
   if (brotos.length) {
@@ -616,10 +484,10 @@ function refresh() {
   }
   $('welcome').textContent = state.ended
     ? 'Missão ' + state.sceneId + ' encerrada'
-    : 'Vida entre as ruínas'
+    : 'Primeiro pouso em Nival'
   $('help').textContent = state.ended
     ? 'A missão terminou por ' + state.ended + '. Consulte o histórico para rever o diário.'
-    : 'Explore o planeta com um orbe solar. Procure água, platina e sinais de vida. Convide outros jogadores pela opção Equipe.'
+    : 'A nave Aurora está em órbita no sistema. Envie o orbe antes dos colonos, investigue a superfície e construa sua primeira ferramenta.'
   $('start').textContent = 'Iniciar missão ' + next
 
   indicador('solar', 'Solar', p.solar / 36 * 100, p.solar < 2)
@@ -640,10 +508,6 @@ function refresh() {
     : `Pinças · ${p.items.length}/${HAND_MAX_ITEMS} itens`
   $('bag').title = listaCarga(p.items) || 'Ver carga e guia de montagem'
   if ($('carga').open) atualizarCarga()
-  if (budget) $('spend').textContent = 'OpenRouter · ' + cash(budget.used, 4) + ' de ' + cash(budget.limit)
-  for (const el of all('#chat input,#chat button')) el.disabled = !alive
-  $('voice').disabled = !alive
-  $('chat').querySelector('button').disabled = $('voice').disabled
   if (p.inside) {
     peekMode = false
     peek = null
@@ -676,7 +540,7 @@ function refresh() {
   canvas.title = $('hint').hidden ? $('hint').textContent : ''
   viewport.setOverlay({ peek: local ? peek : null })
   if (!lastError) notify()
-  sound.update(state, focus())
+  sound.update(state, focus(), tab === 'visor' ? state.body.angle + Math.PI / 2 : viewport.yaw ?? rotation)
   side()
   paint()
 }
@@ -810,8 +674,9 @@ canvas.onpointermove = (e) => {
   if (!gesture) return
   {
     const dx = ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth
-    const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / (tab === 'path' ? 1 : Math.sin(gesture.pitch))
-    const shift = rotateToWorld(-dx, -dy, gesture.rotation)
+    const compression = tab === 'path' ? 1 : viewport.dragScale ?? Math.sin(gesture.pitch)
+    const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / compression
+    const shift = rotateToWorld(-dx, -dy, viewport.yaw ?? gesture.rotation)
     const x = gesture.center.x + shift.x, y = gesture.center.y + shift.y
     center = tab === 'known' ? fold(x, y) : {
       x: clamp(x, state.body.x - 520, state.body.x + 520),
@@ -847,6 +712,11 @@ async function finishDrag(e, cancel) {
 canvas.onpointerup = (e) => finishDrag(e, false)
 canvas.onpointercancel = (e) => finishDrag(e, true)
 
+// O renderer usa a textura pública. Não altere a base dos deltas do rádio.
+function received(view) {
+  return view.texture == null ? view : { ...view, seed: view.texture }
+}
+
 let previousId = -1
 async function sync(force = false, after) {
   if (syncing && !force) return
@@ -860,9 +730,9 @@ async function sync(force = false, after) {
     if (run !== epoch) return
     if (!now) return
     const metadata = network && !force && now.playback && now.playback === state?.playback && network.scene === lastMap
-    state = now
+    state = received(now)
     signal(now)
-    if (metadata) return
+    if (metadata) return lab.update(state)
     if (now.waiting) {
       if (previousId !== now.sceneId) {
         log.reset(now.sceneId)
@@ -879,10 +749,9 @@ async function sync(force = false, after) {
     if (changed) {
       previousId = state.sceneId
       atlas.reset()
-      if (network && state.body) measureFrames()
+      if (state.id && state.body) measureFrames()
       lastSpokenN = 0
       ultimoRadio = null
-      $('radio').open = !state.sceneId
       peek = null
       peekMode = false
       log.reset(state.sceneId)
@@ -916,13 +785,11 @@ async function sync(force = false, after) {
       if (state.sceneId) void readRadio(channel, diaryKey)
       return
     }
-    const usageKey = state.usageRevision + ':' + new Date().toISOString().slice(0, 10)
     const newScene = key !== lastScene || force
-    if (newScene || lastDiary !== diaryKey || lastUsage !== usageKey) {
-      const [map, page, usage, rows] = await Promise.all([
+    if (newScene || lastDiary !== diaryKey) {
+      const [map, page, rows] = await Promise.all([
         newScene ? updateStream('scene', '&mode=' + transmittedMode(tab) + (state.link ? '&at=' + state.t : '')) : scene,
         state.sceneId && lastDiary !== diaryKey ? pageOf(state.sceneId, channel, 0, log.newest) : null,
-        lastUsage !== usageKey ? api('budget') : null,
         !state.id && newScene ? api('runs') : null,
       ])
       if (run !== epoch) return
@@ -933,13 +800,8 @@ async function sync(force = false, after) {
       }
       if (rows) next = (rows[0]?.id ?? 0) + 1
       if (page) showPage(channel, page)
-      if (usage) {
-        budget = usage
-        if ($('settings').open) drawBudget()
-      }
       lastScene = key
       lastDiary = page?.after ? '' : diaryKey
-      lastUsage = usageKey
     }
     refresh()
   } catch (error) {

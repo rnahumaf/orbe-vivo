@@ -8,10 +8,11 @@ import { buildWorldMeshes, emitirObjeto, MeshBatch, rememberedCell, VERTEX_STRID
 import { altitude, contact, heightAt } from './relief.js'
 import { Montagem } from './geometria.js'
 import { headTurn, robo3D } from './robo3d.js'
+import { afloramento } from './parts3d.js'
 import { medidasConteiner } from './geometria.js'
 import { focal, project3D, viewBounds3D } from './view.js'
 import { CEU_FS, CEU_VS, MESH3D_FS, MESH3D_VS, SOMBRA_FS, SOMBRA_VS } from './shaders.js'
-import { paisagemLocal } from './landscape.js'
+import { escarpas, paisagemLocal } from './landscape.js'
 
 function programa(gl, vs, fs) {
   const p = gl.createProgram()
@@ -116,7 +117,7 @@ function paisagemGL(gl, requestScene) {
   // A decodificação assíncrona envia os pixels pela unidade livre.
   // As unidades usadas no desenho continuam ligadas às mesmas texturas.
   gl.activeTexture(gl.TEXTURE0 + texturas.length)
-  let ultimaSombra
+  let ultimaSombra, atlas
   return (quadro, estaticos, dinamicos, mudou) => {
     const { centro, largura, altura, camera, atmosfera: a, memoria, piso } = quadro
     if (mudou) {
@@ -125,7 +126,8 @@ function paisagemGL(gl, requestScene) {
     }
     if (quadro.peers.changed) grupo.carregar(quadro.peers.batch)
     if (quadro.moveisMudaram) moveis.carregar(dinamicos)
-    const alcance = quadro.lente[2] ? Math.hypot(largura, altura / camera[2]) / 2 + 39 : 195
+    const alcance = quadro.panorama ? clamp(largura * 0.87, 78, 180) :
+      quadro.lente[2] ? Math.hypot(largura, altura / camera[2]) / 2 + 39 : 195
     // O giro em torno do mesmo ponto não altera a projeção do sol.
     // Refaça a sombra também no quadro que conclui uma interpolação.
     const projecao = [centro.x, centro.y, alcance, ...a.sol, dinamicos.count, quadro.peers.batch.count]
@@ -158,6 +160,7 @@ function paisagemGL(gl, requestScene) {
         gl.uniform1f(u.dia, a.dia)
         gl.uniform1f(u.neblina, a.neblina)
         gl.uniform1f(u.memoria, memoria ? 1 : 0)
+        gl.uniform1i(u.panorama, quadro.panorama ? 1 : 0)
       }
       fixos.desenhar(sombras ? piso : 0)
       pedras.desenhar()
@@ -183,9 +186,23 @@ function paisagemGL(gl, requestScene) {
         gl.depthFunc(gl.LEQUAL)
       }
       moveis.desenhar()
-      if (!sombras && quadro.lente[2] === 0) {
+      if (!sombras && (quadro.lente[2] === 0 || quadro.panorama)) {
         gl.useProgram(sky.p)
         gl.bindVertexArray(null)
+        if (quadro.panorama) {
+          if (!atlas) {
+            atlas = gl.createTexture()
+            gl.activeTexture(gl.TEXTURE0 + texturas.length + 1)
+            gl.bindTexture(gl.TEXTURE_2D, atlas)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, escarpas(gl.canvas.ownerDocument))
+            gl.uniform1i(sky.u.cordilheiras, texturas.length + 1)
+            gl.activeTexture(gl.TEXTURE0 + texturas.length)
+          }
+          gl.uniform3fv(sky.u.estrela, a.estrela)
+        }
+        gl.uniform1f(sky.u.abertura, quadro.panorama ? largura / (2 * quadro.lente[0]) : 0)
         gl.uniform4fv(sky.u.camera, camera)
         gl.uniform2fv(sky.u.sol, a.sol)
         gl.uniform3fv(sky.u.atmosfera, a.atmosfera)
@@ -206,7 +223,7 @@ export function atmosfera(s) {
   const hora = (s.clock / 3600) % 24
   const dia = clamp(ceu.sol * 3, 0, 1) * (0.4 + 0.6 * ceu.luz)
   const po = s.weather === 'Poeira em suspensão'
-  return {
+  const colors = {
     sol: [1.22 * Math.cos(hora * Math.PI / 12), -0.67 + 0.24 * ceu.sol],
     luz: [1.12, 0.91 + 0.1 * ceu.sol, 0.77 + 0.18 * ceu.sol],
     atmosfera: ceu.chuva ? [0.58, 0.72, 0.8] : dia < 0.1 ? [0.19, 0.27, 0.41] : ceu.areia ? [0.85, 0.58, 0.35] : [0.92, 0.76, 0.58],
@@ -215,6 +232,15 @@ export function atmosfera(s) {
     chuva: ceu.chuva, areia: ceu.areia, vento: ceu.vento,
     periodo: !ceu.sol ? 'Noite' : hora < 9 ? 'Amanhecer' : hora < 12 ? 'Manhã' : hora < 16 ? 'Tarde' : 'Entardecer',
   }
+  if (s.expedition?.science) {
+    const az = (hora - 8) * Math.PI / 12 - 0.07
+    const elevation = ceu.sol * 0.23
+    colors.estrela = [Math.sin(az), -Math.cos(az), elevation]
+    colors.sol = colors.estrela.slice(0, 2).map((v) => v / Math.max(0.22, elevation))
+    colors.luz = [1.49, 1.08, 0.78]
+    if (!ceu.chuva && !ceu.areia) colors.atmosfera = [0.125 + dia * 0.605, 0.15 + dia * 0.362, 0.205 + dia * 0.2]
+  }
+  return colors
 }
 const alturas = { ruina: 26, conteiner: medidasConteiner.altura, carcaca: 7, turbina_eolica: 31, painel_solar: 7, condensador: 9 }
 const vision = (cena, s) => s.visionRadius ?? cena.visionRadius ?? alcanceVisual(s)
@@ -338,6 +364,14 @@ function inspecionar(x, y, cena, s, modo, inclinacao, angulo) {
       detail: descricao.join(' · '), enterable: o.type === 'conteiner' && !past(o),
     }
   }
+  if (modo === 'global' && !s.body.inside && !s.body.desligado) {
+    const sign = s.expedition?.science?.signals.find((q) => dist(q, s.body) <= view.visionRadius && dist(q, p) < 5)
+    if (sign) return {
+      title: sign.composition ?? 'Sinal mineral',
+      detail: sign.advanced ? `Resistência à compressão de ${sign.strength} MPa` :
+        sign.density ? `Densidade de ${sign.density} g/cm³` : 'Aproxime-se para medir a densidade.',
+    }
+  }
   if (dist(p, s.body) < 8) return { title: 'Orbe', detail: `Robô explorador · Solar ${s.body.solar} W` }
   const registro = soloAntigo && cena.known?.[cell(x, y)]
   if (soloAntigo ? !registro : !cena.tiles[tile(x, y)]) return null
@@ -377,7 +411,7 @@ function updatePeers(peers, s, origin, center, memory, now, rangeLimit) {
       const target = member.body
       const range = dist(member, center)
       if (member.player === s.player || target.inside || range > 275 || dist(s.body, target) > rangeLimit) continue
-      const model = { body: target, t: s.t, other: true, distant: range > 52, ended: member.ended }
+      const model = { body: target, t: s.t, other: true, distant: range > 52, ended: member.ended, expedition: s.expedition }
       models.push({ player: member.player, model })
       key.push(member.player, robotPose(model, target))
     }
@@ -420,6 +454,13 @@ function accessories(cena, s, corpo, rotores, vento, memoria, rangeLimit) {
     for (const o of rotores) props.rotors.push([o, altitude(cena, o.x, o.y)])
   }
   if (!memoria) {
+    if (s.expedition?.science && !s.body.inside && !s.body.desligado) {
+      props.signals = []
+      for (const o of s.expedition.science.signals) {
+        if (dist(s.body, o) > vision(cena, s)) continue
+        props.signals.push([o.x, o.y, heightAt(cena, o), o.available, o.composition])
+      }
+    }
     for (const scout of s.scouts ?? []) {
       if (dist(s.body, scout) <= rangeLimit) props.scouts.push(scout)
     }
@@ -441,9 +482,12 @@ function montarMoveis(lote, s, corpo, fase, props, vista) {
   for (const [o, z] of props.rotors)
     emitirObjeto(lote, o, { seed: s.seed, tempo: props.time, vento: props.wind, z })
   if (!memoria) {
+    for (const [x, y, z, available, composition] of props.signals ?? [])
+      afloramento(new Montagem(lote, x, y, z), available, composition)
     if (local) for (const member of s.team ?? []) {
       if (member.player === s.player || member.body.inside || dist(member, centro) > alcance || dist(s.body, member.body) > rangeLimit) continue
-      robo3D(lote, { body: member.body, t: s.t, other: true, distant: dist(member, centro) > 52, ended: member.ended }, member.body)
+      robo3D(lote, { body: member.body, t: s.t, other: true, distant: dist(member, centro) > 52, ended: member.ended,
+        expedition: s.expedition }, member.body)
     }
     for (const scout of props.scouts) emitirObjeto(lote, scout, { z: scout.z })
     for (const [x, y, z, dx, dy, base] of props.cables) {
@@ -586,7 +630,8 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
           estaticos.origin = dinamicos.origin = { x: Math.floor(centro.x / 512) * 512, y: Math.floor(centro.y / 512) * 512 }
         }
         if (local) {
-          const view = { ...cena, seed: s.seed, body: s.body, ambienteEm: s.ambienteEm, t: s.t, visionRadius, visor }
+          const view = { ...cena, seed: s.seed, body: s.body, ambienteEm: s.ambienteEm, t: s.t, visionRadius, visor,
+            exoplanet: Boolean(s.expedition?.science) }
           cenario = buildWorldMeshes(view, limites, memoria, aberto, estaticos)
           mudou = true
         } else {
@@ -597,7 +642,7 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
           const { id, items, tiles, tracks, drift, soil, wear, moisture, known, seen } = cena
           const view = {
             id, items, tiles, tracks, drift, soil, wear, moisture, seed: s.seed, ambienteEm: s.ambienteEm,
-            t: s.t, visionRadius, visor, body: { x, y, inside, crossing, desligado, dust },
+            t: s.t, visionRadius, visor, exoplanet: Boolean(s.expedition?.science), body: { x, y, inside, crossing, desligado, dust },
             known: visor ? undefined : known, seen: visor ? undefined : seen,
           }
           const request = { view, limits: limites, open: aberto, memory: memoria, origin: estaticos.origin, version }
@@ -632,6 +677,8 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
       const lens = focal(largura, visor)
       const origin = estaticos.origin
       const quadro = {
+        panorama: Boolean(atmo.estrela && !memoria && !s.body.inside && !aberto),
+        solo: corpo.z,
         camera, peers, origin, lente: [lens, centro.z ?? 0, visor ? 0 : lens],
         centro: { x: centro.x - origin.x, y: centro.y - origin.y },
         sensor: [corpo.x - origin.x, corpo.y - origin.y, visionRadius], tempo: s.t,

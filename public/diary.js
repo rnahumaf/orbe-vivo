@@ -4,7 +4,11 @@ const labels = {
   piloto: 'Piloto automático',
   explorador: 'Rádio de exploração',
   alerta: 'Alerta meteorológico',
-  aviso: 'Planejamento',
+  aviso: 'Aviso',
+  afloramento: 'Sinal mineral',
+  medida: 'Medição',
+  amostra: 'Amostra',
+  firmware: 'Firmware',
   tunel: 'Subsolo',
   sinal: 'Sinal da equipe',
   reparo: 'Reparo',
@@ -36,7 +40,7 @@ const labels = {
   receita_aprendida: 'Descoberta',
 }
 const empty = {
-  conversa: 'Mensagens, planos e sinais da equipe aparecerão aqui.',
+  conversa: 'As transmissões do orbe aparecerão aqui.',
   decisoes: 'As decisões locais aparecerão aqui.',
   percepcoes: 'Nenhuma percepção registrada.',
 }

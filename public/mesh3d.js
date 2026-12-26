@@ -122,6 +122,22 @@ function chao(lote, s, limites, memoria, history) {
         lote.ponto(d, normal, 0, p, cd, material.solo, ao)
       }
       if (deposits) continue
+      if (s.exoplanet && !memoria && !especial && (past || !s.tracks?.[cell(x, y)])) {
+        // Lajes rasas, da mesma textura pública do chão. As amostras
+        // coletáveis só entram na malha após o sinal do instrumento.
+        const n = noise(x, y, s.seed + 718)
+        if (n < (tipo === 'cascalho' ? 0.14 : 0.046)) {
+          const m = new Montagem(lote, x + 4, y + 4, base(x + 4, y + 4), n * 91)
+          const r = 1.25 + 2.8 * noise(y, x, s.seed + 574)
+          const a = m.ponto(-r, -r * 0.6, -0.57), b = m.ponto(r, -r * 0.48, -0.57)
+          const c = m.ponto(r * 0.76, r * 0.58, -0.57), d = m.ponto(-r * 0.72, r * 0.5, -0.57)
+          const e = m.ponto(-r * 0.59, 0, r * 0.36), f = m.ponto(r * 0.26, 0, r * 0.51)
+          lote.face(a, b, f, e, 0x755454, material.concreto)
+          lote.face(b, c, f, null, 0x997164, material.concreto)
+          lote.face(c, d, e, f, 0x594657, material.concreto)
+          lote.face(d, a, e, null, 0x493947, material.concreto)
+        }
+      }
       if (especial) {
         const m = new Montagem(lote, x + 4, y + 4, base(x + 4, y + 4))
         for (let i = -3; i <= 3; i += 2)
@@ -169,7 +185,7 @@ function terrainBlocks(lote, s, limites, history) {
   const span = 48, previous = lote.blocks
   const current = new Map()
   if (lote.pebbles) lote.pebbles.length = 0
-  const tag = JSON.stringify([lote.origin.x, lote.origin.y, s.seed, s.id, s.visor, pads(history),
+  const tag = JSON.stringify([lote.origin.x, lote.origin.y, s.seed, s.id, s.visor, s.exoplanet, pads(history),
     s.items.filter((o) => o.type === 'conteiner' || o.type === 'monte')
       .map((o) => [o.type, o.x, o.y, o.camadas, o.height, o.radius]), Object.keys(s.tiles)])
   for (let y = Math.floor(limites.y / span) * span; y < limites.y + limites.height; y += span) {
@@ -337,6 +353,43 @@ function ruina(m, o, rng, semente) {
   emitRock3D(m.lote, { id: o.id, composition: (o.id % 2) ? 1 : 3, x, y, z: m.z, size: 4.1 }, semente)
 }
 
+// O módulo de pouso ocupa o mesmo envelope físico e usa a mesma porta do
+// contêiner. A vista em corte continua mostrando os objetos armazenados.
+function moduloDePouso(m) {
+  const { lateral: w, frente: l, altura: h } = medidasConteiner
+  const shell = 0xe5d6b8, blue = 0x37616c, edge = 0x273943, paint = material.tinta
+  const plate = (x, y, z, a, b, c, color) => m.caixa(x, y, z, a, b, c, color, paint)
+  plate(0, 0, 2.2, 2 * l, 2 * w, 4.4, edge)
+  plate(0, 0, 20, 2 * l - 1, 2 * w - 1, 32, blue)
+  plate(0, 0, h - 3, 2 * l - 2, 2 * w - 9, 6, shell)
+  for (const k of [-1, 1]) {
+    const y = k * (w - 0.45)
+    m.caixa(0, k * (w - 2.55), h - 3.2, 2 * l - 2, 1, 7.1, shell, paint, k * 0.61)
+    plate(0, y, 8, 2 * l - 2, 0.84, 6.4, edge)
+    plate(0, y, 12.4, 2 * l - 2, 0.89, 1.36, 0xf0a44d)
+    for (const x of [-32, 0, 32]) {
+      plate(x, y, 24.65, 30.4, 0.93, 21.9, shell)
+      plate(x, k * w, 26.9, 22, 0.41, 9.8, edge)
+      m.caixa(x, k * (w + 0.24), 27, 20.6, 0.27, 8.1, 0x163542, material.vidro)
+      for (const dx of [-6.7, 0, 6.7]) plate(x + dx, k * (w + 0.47), 27, 0.39, 0.43, 8.1, blue)
+      plate(x, k * w, 18.5, 13.7, 0.63, 0.41, blue)
+      m.caixa(x + 9.75, k * w, 18.5, 2.5, 0.53, 0.64, 0x81e3c4, material.luz)
+    }
+    for (const x of [-46.8, -16, 16, 46.8]) {
+      plate(x, y, 20.4, 1.46, 1.55, 33.1, blue)
+      plate(x, y, 6.4, 3.7, 1.77, 6.5, aco)
+    }
+    plate(k * (l - 0.4), 0, 20, 0.9, w * 2 - 2, 33, shell)
+    plate(k * l, 0, 17, 0.47, 28, 31.8, edge)
+    for (const side of [-1, 1]) {
+      plate(k * (l + 0.27), side * 6.5, 17, 0.4, 12.6, 28.5, blue)
+      plate(k * (l + 0.54), side * 7, 15.2, 0.22, 10.22, 0.86, amarelo)
+    }
+    m.caixa(k * (l + 0.37), 0, 34, 0.64, 10.9, 0.72, 0x9df1cb, material.luz)
+    m.caixa(k * 30, 0, h + 0.34, 23, 22, 0.66, 0x294c6e, material.vidro)
+  }
+}
+
 function conteiner(m, o, corte) {
   const { lateral: w, frente: l, altura: h, piso } = medidasConteiner
   const tinta = 0x2e6a78
@@ -445,7 +498,7 @@ function avulso(m, o, rng) {
     case 'mala': mala3D(m, o.items, true)
   }
 }
-export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 0, vento = 0, surface } = {}) {
+export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 0, vento = 0, surface, exoplanet } = {}) {
   const rng = geradorLocal(o, seed)
   const giro = o.type === 'conteiner' ? medidasConteiner.giro : (rng() - 0.5) * (o.type === 'ruina' ? 1.86 : 0.85)
   const m = new Montagem(lote, o.x, o.y, z, giro)
@@ -453,6 +506,7 @@ export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 
   else if (portable(o) && !vivo(o)) part3D(m, o)
   else if (o.type === 'monte') morro(m, o, rng, surface)
   else if (o.type === 'ruina') ruina(m, o, rng, seed)
+  else if (o.type === 'conteiner' && exoplanet && !corte && surface?.body.crossing !== o.id) moduloDePouso(m)
   else if (o.type === 'conteiner') conteiner(m, surface?.body.crossing === o.id ? { ...o, open: true } : o, corte)
   else if (vivo(o)) vegetal(m, o, rng)
   else if (['condensador', 'turbina_eolica', 'painel_solar', 'estufa'].includes(o.type)) equipamento(m, o, tempo, vento)
@@ -505,7 +559,7 @@ function emitPart(lote, o, options, ranges) {
   const old = lote.previous && lote.ranges.get(o.id)
   // O relógio da observação só move o rotor de uma turbina lembrada.
   const { observedAt, observedWind, ...shape } = o
-  const key = JSON.stringify([lote.origin.x, lote.origin.y, seed, z, corte, surface?.body.crossing === o.id,
+  const key = JSON.stringify([lote.origin.x, lote.origin.y, seed, z, corte, options.exoplanet, surface?.body.crossing === o.id,
     shape, o.type === 'turbina_eolica' && [observedAt, observedWind]])
   if (old?.key === key) appendRange(lote, old.start, old.count)
   else emitirObjeto(lote, o, options)
@@ -536,7 +590,7 @@ export function buildWorldMeshes(s, limites, memoria = false, aberto, lote = new
     const past = remembered(o)
     if (o.type === 'turbina_eolica' && !past) rotores.push(o)
     else emitPart(lote, o, {
-      seed: s.seed, surface: past ? null : s, corte: !s.visor && (aberto === o.id || s.body.inside?.id === o.id),
+      seed: s.seed, exoplanet: s.exoplanet, surface: past ? null : s, corte: !s.visor && (aberto === o.id || s.body.inside?.id === o.id),
       tempo: o.observedAt, vento: o.observedWind,
       z: o.z ?? ((past || o.type === 'monte' ? level(o) : heightAt(s, o)) - (o.sand ?? 0) * 2),
     }, ranges)

@@ -44,6 +44,7 @@ export function desmontar(s, d, emit) {
   if (!it || !desmontavel(it) || (!naCarga && (p.inside || !aoAlcance(p, it))))
     return 'Não há objeto desmontável ao alcance.'
   if (it.type === 'conteiner' && s.others.some((o) => o.inside?.id === it.id || o.crossing === it.id)) return 'Abrigo ocupado.'
+  if (s.root.exoplanet && it.type === 'conteiner' && it.x === 100 && it.y === 180) return 'A bancada de pouso é compartilhada.'
   const produtos = rendimento(it)
   const restantes = p.items.filter((o) => o !== it)
   const carga = [...restantes]

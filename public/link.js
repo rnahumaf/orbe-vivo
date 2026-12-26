@@ -29,7 +29,7 @@ export function personalLink(raw, origin) {
 
 // A estação só envia os segredos no corpo do POST. Remova o fragmento
 // antes de abrir o rádio e nunca guarde credenciais no localStorage.
-function access(enter) {
+function access(enter, world) {
   const input = $('personal'), name = $('username'), form = $('account')
   const here = location.href, params = new URLSearchParams(location.hash.slice(1))
   let invite = params.get('convite')
@@ -59,7 +59,7 @@ function access(enter) {
   function showLink(user, code) {
     form.hidden = true
     $('created').hidden = false
-    $('new-link').value = location.origin + '/#orbe=' + user + '.' + code
+    $('new-link').value = location.origin + '/' + world + '#orbe=' + user + '.' + code
     title.textContent = 'Guarde seu link'
     intro.textContent = 'Salve este link em um lugar seguro. Quem tiver o link poderá controlar seu orbe.'
     error.textContent = ''
@@ -128,6 +128,8 @@ function access(enter) {
 }
 
 export function connectStation(refresh, status) {
+  // Fixe o destino da aba inclusive para reenvios após suspensão no Safari.
+  const world = new URLSearchParams(location.search).get('mundo') === 'nival' ? '?mundo=nival' : ''
   let socket, reconnect, attempts = 0, counter = 0, active = false, watchdog, last = 0, generation = 0, gate
   let binding, confirmed, previous, atlas
   const pending = new Map()
@@ -234,7 +236,7 @@ export function connectStation(refresh, status) {
     // Base de transporte privada. A tela e os comandos só leem a
     // apresentação sincronizada, nunca a ponta mais nova dos deltas.
     let state, scene
-    const url = new URL('/api/radio', location.href)
+    const url = new URL('/api/radio' + world, location.href)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     let ws
     try { ws = socket = new WebSocket(url, binding ? ['orbe.' + binding] : []) } catch { return retry() }
@@ -296,7 +298,7 @@ export function connectStation(refresh, status) {
     connect()
   }
   async function start() {
-    gate = access(enter)
+    gate = access(enter, world)
     $('logout').hidden = false
     $('logout').onclick = async () => {
       try {

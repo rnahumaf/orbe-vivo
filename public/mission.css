@@ -1,0 +1,268 @@
+body {
+  --margin: 18px;
+  --glass: rgba(9, 26, 33, 0.94);
+  min-height: min(490px, 100dvh);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+body.opening > :is(header, main, .notice, #destinations) { visibility: hidden }
+header { grid-template-columns: auto 1fr auto; padding-inline: var(--margin); background: #101d23 }
+header nav { flex-wrap: nowrap; gap: 8px }
+button { min-height: 36px; font-size: 13px }
+[data-icon] { display: inline-flex; align-items: center; justify-content: center; gap: 7px }
+[data-icon] svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#clock { display: flex; align-items: center; flex-wrap: wrap; gap: 0 16px }
+#signal { font-size: 13px }
+#radio-button, #vitals svg { color: var(--action-hi) }
+#radio-button.degraded, #receipt, #manual-receipt { color: var(--copper) }
+.flyout {
+  position: fixed;
+  top: calc(56px + env(safe-area-inset-top));
+  right: calc(var(--margin) + env(safe-area-inset-right));
+  left: auto;
+  bottom: auto;
+  margin: 0;
+  padding: 6px;
+  max-width: calc(100vw - 2 * var(--margin));
+  max-height: 68dvh;
+  border: 1px solid var(--line-strong);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #070f1488;
+}
+#station-menu:popover-open { display: grid; gap: 3px; width: 188px }
+#station-menu button { text-align: left }
+#orbit-tools { top: calc(116px + env(safe-area-inset-top)) }
+#zoom { justify-content: center }
+#orbit-tools button { min-width: 40px }
+main { position: relative; flex: 1; min-height: 0; isolation: isolate }
+#map, .world { position: absolute; inset: 0 }
+.world { min-height: 0; border: 0; border-radius: 0; box-shadow: none }
+#waiting {
+  background: radial-gradient(ellipse at 36% 157%, #d2996c 6%, #7d4c39 23%, #203036 41%, #0a181f 58%);
+  text-align: center;
+}
+#waiting h2 { font-size: clamp(19px, 3vw, 27px); margin-top: 10px }
+#waiting p { margin: 8px 0; font-variant-numeric: tabular-nums }
+#arrival { color: var(--action-hi) }
+#flight { height: 2px; background: #354849; margin: 34px 10px 22px; position: relative }
+#flight span { display: block; background: var(--action-hi); width: var(--traveled); height: 100%; position: relative }
+#flight::before, #flight::after, #flight span::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  transform: translate(50%, -50%);
+  border-radius: 50%;
+  right: 0;
+  background: #354849;
+}
+#flight::before { right: 100%; width: 22px; height: 22px; background: linear-gradient(130deg, #ffcb8a, #8d4b38 62%, #11232a) }
+#flight span::after { z-index: 1; width: 7px; height: 7px; background: var(--action-hi); box-shadow: 0 0 12px var(--action-hi) }
+@media (prefers-reduced-motion: no-preference) {
+  #flight span { transition: width 180ms linear }
+}
+.waiting #world > :not(#waiting), .waiting .tools, .waiting #vitals, .previa #vitals, .waiting #actions,
+.cinema :is(#actions, #destinations, #vitals, #status, #marker, .tools, .hud-pill) { display: none }
+.tools, #vitals, #status, #actions, #hint {
+  position: absolute;
+  z-index: 1;
+  font-variant-numeric: tabular-nums;
+}
+#vitals, #status, .tools button, .tools select, #hint {
+  background: var(--glass);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  backdrop-filter: blur(8px);
+}
+.tools { top: 16px; right: var(--margin); gap: 7px }
+.tools label { position: relative }
+.tools label svg { position: absolute; left: 10px; z-index: 1; pointer-events: none }
+.tools select { padding-left: 34px; min-height: 36px; font-size: 13px }
+.tools button { padding-inline: 10px }
+#vitals {
+  top: 16px;
+  left: var(--margin);
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  font-size: 13px;
+  padding: 8px 12px;
+}
+#status {
+  bottom: 16px;
+  right: var(--margin);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+#status::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--action-hi);
+  box-shadow: 0 0 8px #68dabb66;
+}
+#atmo-hud { top: 62px; left: var(--margin); border-radius: 5px }
+#abrigo { top: 62px; right: var(--margin) }
+#inspect-hud { top: 100px; left: var(--margin); bottom: auto; max-width: min(355px, 75%) }
+#scale-hud { right: var(--margin); bottom: 62px; border-radius: 5px }
+#hint { max-width: min(320px, 50%); top: 106px; right: var(--margin); padding: 5px 9px }
+.previa #atmo-hud, .previa #hint { display: none }
+#actions {
+  bottom: 16px;
+  left: var(--margin);
+  width: min(375px, 100% - 2 * var(--margin));
+  max-height: calc(100% - 102px);
+  overflow: auto;
+  scrollbar-width: thin;
+  padding: 15px 18px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 5px 28px rgba(0, 0, 0, 0.2);
+}
+#actions h2 { font-size: 21px; letter-spacing: -0.5px; line-height: 1.28; margin: 5px 0 8px }
+#guidance { color: #c2d4d8 }
+.eyebrow { font-size: 11px; letter-spacing: 1.65px; text-transform: uppercase; color: var(--copper); font-weight: 650 }
+.task-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px }
+#steer { margin: -8px -6px -8px 0; min-width: 38px; padding: 5px; color: var(--action-hi) }
+.task-buttons { display: flex; gap: 8px; margin-top: 12px }
+.task-buttons button { min-height: 40px }
+#order { flex: 1 }
+#order:disabled { opacity: 1; background: #1d413e; color: #b5f4d8; cursor: default }
+#receipt:not(:empty) { display: block; margin-top: 7px; overflow-wrap: anywhere; font-size: 12px }
+#marker {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+}
+#marker span {
+  background: #111c21f5;
+  color: #ffd597;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 4px;
+  border: 1px solid #eec58d6a;
+  white-space: nowrap;
+}
+#marker:hover span { border-color: var(--copper) }
+#marker::before { content: ''; height: 15px; width: 1px; background: var(--copper); grid-row: 2 }
+#marker::after {
+  content: '';
+  grid-row: 3;
+  width: 12px;
+  height: 12px;
+  transform: rotate(45deg);
+  border: 2px solid #ffcf94;
+  box-shadow: 0 1px 5px #402716;
+  background: #683c2266;
+}
+#destinations {
+  display: flex;
+  justify-content: center;
+  flex: none;
+  border-top: 1px solid var(--line);
+  background: #0f1d24;
+  gap: 6px;
+}
+#destinations button {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  padding: 0 18px;
+  min-height: 56px;
+  color: #bfced3;
+  font-size: 14px;
+}
+#destinations button:hover, #destinations [aria-pressed="true"] { color: var(--action-hi); background: #7edebc0e }
+#destinations [aria-pressed="true"] { box-shadow: inset 0 2px var(--action-hi) }
+#destinations button:focus-visible { outline-offset: -3px }
+#controls, #uplink { width: min(94vw, 460px) }
+#cmd b, #receipts { color: var(--action-hi) }
+#cmd b { margin-right: auto }
+#records summary { padding: 10px 0; cursor: pointer; color: var(--action-hi) }
+#records .log, #details { max-height: 32dvh }
+#records #latest { position: static; margin-top: 6px }
+#records #feed { margin-top: 8px }
+#receipts, #counts, #samples p, #recognition { white-space: pre-line; overflow-wrap: anywhere }
+#samples { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 238px), 1fr)); margin-bottom: 14px }
+#samples section { padding-top: 12px; border-top: 1px solid var(--line) }
+#samples p, #recognition { color: var(--muted); font-size: 13px; line-height: 1.65 }
+#research h3 { color: var(--action-hi) }
+.disconnected :is(#cmd, #stop, #order) { opacity: 0.55; pointer-events: none }
+@media (max-width: 990px) {
+  #destinations button { padding-inline: 10px; font-size: 13px }
+  #time { padding-left: 10px }
+}
+@media (max-width: 780px) {
+  body { --margin: 10px }
+  header { grid-template-columns: 1fr auto; padding-block: 5px; gap: 3px 6px }
+  h1 { font-size: 16px }
+  .brand { gap: 5px }
+  .brand img { width: 27px; height: 27px }
+  #clock { grid-area: 2 / 1 / 3 / -1; justify-content: space-between; gap: 4px }
+  #clock span { font-size: 12px; border: 0; padding: 0 }
+  #observatory span, #status, #atmo-hud, #scale-hud { display: none }
+  header nav { gap: 5px }
+  header nav button { min-height: 42px; min-width: 42px; padding: 5px; font-size: 12px }
+  .tools { top: 10px; gap: 4px }
+  .tools select { max-width: 44px; width: 44px; height: 44px; color: transparent; appearance: none; padding: 0 }
+  .tools label svg { left: 12px }
+  .tools button { min-width: 44px; min-height: 44px; padding: 0 }
+  #vitals { top: 10px; padding: 11px 9px; gap: 10px; font-size: 12px }
+  #vitals span { gap: 4px }
+  #orbit-tools { top: calc(132px + env(safe-area-inset-top)) }
+  #actions { bottom: 10px; padding: 13px 14px; max-height: min(52%, 100% - 62px) }
+  #actions h2 { font-size: 19px; margin: 5px 0 }
+  #guidance { font-size: 13.5px }
+  #steer { margin-block: -10px; min-width: 44px }
+  #destinations { gap: 0; padding-inline: 2px }
+  #destinations button { flex: 1; flex-direction: column; min-height: 62px; padding: 5px 1px; gap: 4px; font-size: 10.5px }
+  #destinations svg { width: 20px; height: 20px }
+  #hint { top: 61px; max-width: calc(100% - 20px); font-size: 11px }
+  #inspect-hud { top: 62px; max-width: calc(100% - 20px) }
+  #observations .hd, #team .hd, #research .hd { position: sticky; top: -15px; padding-block: 6px; background: var(--surface); z-index: 1 }
+  #observations .hd #period { order: 3 }
+  #observations .actions { justify-content: flex-start }
+  #tool { font-size: 16px }
+  #cmd input { min-height: 44px }
+}
+@media (pointer: coarse) {
+  input, button, select, dialog form input, dialog form select, .task-buttons button, #orbit-tools button { min-height: 44px }
+  #graph { height: min(20dvh, 170px) }
+}
+@media (max-width: 375px) {
+  #heat { display: none }
+  #destinations button { font-size: 9.5px }
+  #radio-button svg { display: none }
+  #vitals { gap: 7px }
+}
+@media (max-height: 530px) {
+  #actions { width: min(310px, 100% - 20px); max-height: calc(100% - 66px); padding: 10px 13px; bottom: 8px }
+  #actions h2 { font-size: 17px; margin-block: 2px }
+  #actions p { font-size: 12px }
+  #destinations button { min-height: 44px }
+  #atmo-hud, #inspect-hud, #scale-hud, #status, #hint { display: none }
+  header { padding-block: 2px; display: flex; gap: 6px }
+  #time { display: none }
+  #vitals, .tools { top: 6px }
+}
+@media (max-height: 350px) { body { min-height: 350px; overflow: auto } }

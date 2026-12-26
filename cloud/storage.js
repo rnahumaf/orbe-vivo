@@ -6,6 +6,7 @@ const visible = new Set(Object.values(channels).flat())
 const chunk = 512 * 1024
 const encode = (value) => gzipSync(JSON.stringify(value), { level: 1 })
 export const codec = { encode, decode: (data) => JSON.parse(gunzipSync(data)) }
+const radioVersion = 2
 
 // Os pacotes já estão em gzip. Evite transformar cada byte em um número
 // no JSON do checkpoint. A estação limita o conjunto a dois por jogador.
@@ -15,6 +16,19 @@ function saveRadio(station) {
       arrival, data: data.toString('base64'), memory: memory.toString('base64'),
     })),
   }))
+}
+
+// O pacote em trânsito mantém a imagem e a hora originais. Nunca complete
+// uma captura antiga com campos atuais do mundo ou do novo controlador.
+function restorePacket({ arrival, data, memory }, version) {
+  let bytes = Buffer.from(data, 'base64')
+  if (version == null) {
+    const packet = codec.decode(bytes)
+    const { seed, ready, hasKey, inFlight, usageRevision, ...view } = packet.view
+    if (seed != null) view.texture = seed
+    bytes = encode({ ...packet, view })
+  }
+  return { arrival, data: bytes, memory: Buffer.from(memory, 'base64') }
 }
 
 // Um setor de 8 × 8 regiões costuma caber em uma linha. A coordenada y do
@@ -107,11 +121,11 @@ export class PlanetStore {
     this.parts = parts.length
     this.state = data.state
     this.radio = data.radio
+    this.radioVersion = data.radioVersion
     this.trialUntil = data.trialUntil
     this.through = data.through ?? Date.now()
     this.events = data.events ?? []
     this.sequence = data.sequence ?? 0
-    this.usageRevision = 0
     this.priority = false
     this.bytes = 0
     this.writes = 0
@@ -125,13 +139,9 @@ export class PlanetStore {
     const radio = this.radio
     this.radio = undefined
     return radio?.map(({ packets, ...owner }) => ({
-      ...owner, packets: packets.map(({ arrival, data, memory }) => ({
-        arrival, data: Buffer.from(data, 'base64'), memory: Buffer.from(memory, 'base64'),
-      })),
+      ...owner, packets: packets.map((packet) => restorePacket(packet, this.radioVersion)),
     }))
   }
-  preferences() { return { limit: 0, autonomous: false, generation: false } }
-  budget() { return { limit: 0, groups: [], used: 0, held: 0 } }
   delivered() { this.priority = true }
 
   save(state, events) {
@@ -160,7 +170,7 @@ export class PlanetStore {
     this.storage.transactionSync(() => {
       this.db.save(app.s)
       const data = encode({ state: app.s, through, events: this.events, sequence: this.sequence,
-        trialUntil: this.trialUntil, radio: saveRadio(app.station) })
+        trialUntil: this.trialUntil, radioVersion, radio: saveRadio(app.station) })
       const parts = Math.ceil(data.length / chunk)
       for (let i = 0; i < parts; i++) {
         const bytes = data.subarray(i * chunk, (i + 1) * chunk)

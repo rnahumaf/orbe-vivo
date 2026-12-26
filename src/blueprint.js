@@ -97,21 +97,3 @@ export function candidate(s, x, y) {
   return !central(x, y) && y % 3 !== 0 &&
     draw(s, 'usina', x, y) < 0.036 * geology(s, x, y).industry
 }
-
-// Esta entrada não recebe a memória do piloto, chaves ou o inventário dos jogadores.
-export function designRequest(s, x, y, model) {
-  const { basalt, basin, industry } = geology(s, x, y)
-  const example = blueprint(s, x, y)
-  const damping = example.version === 2 ?
-    'Use damping de 0 a 1 nos giros e de 0 a 60 nas guias. Só nas guias inclua stroke em metros, ' +
-    'de 0.08 a 0.65 na vertical e de 0.08 a 0.36 na horizontal. ' : ''
-  return { endpoint: 'responses', body: {
-    model, store: false, max_output_tokens: 900,
-    instructions: 'Projete um conjunto industrial abandonado conforme a geologia. Só JSON. Use o esquema do exemplo, ' +
-      '3 a 6 peças, três eixos distintos, primeiro giro. Ligue as demais a giros anteriores por parent. ' +
-      'Material aco, aluminio ou cobre. Largura e altura de 0.22 a 0.62 m, iguais no disco. Espessura de 0.001 a 0.008 m. ' +
-      'Razão de 0.01 a 0.09 m/rad nas guias, 0.2 a 1.36 nos giros. Mola de 0 a 60. Vela de 0 a 1 só em giro. ' + damping +
-      'Até 20 kg por peça e 45 kg ao todo. Em history use até 240 caracteres em português com a história geológica e industrial.',
-    input: JSON.stringify({ basalt, basin, industry, example }),
-  } }
-}

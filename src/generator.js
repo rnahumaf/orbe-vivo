@@ -1,5 +1,4 @@
-import { blueprint, candidate, compile, designRequest } from './blueprint.js'
-import { expression } from './mind.js'
+import { blueprint, candidate } from './blueprint.js'
 import { TILE, tile } from '../public/land.js'
 
 // Leitura antecipada do setor. Um resultado tardio nunca edita uma região
@@ -40,42 +39,8 @@ export class Generator {
       if (!free(key) || plans[key]) continue
       const [x, y] = key.split(',').map(Number)
       if (!candidate(s, x, y)) continue
-      const local = plans[key] = blueprint(s, x, y)
+      plans[key] = blueprint(s, x, y)
       count++
-      if (!this.job && this.app.preferences.generation && this.app.verified && s.t >= (s.designAt ?? 0)) {
-        s.designAt = s.t + 600
-        const controller = new AbortController()
-        this.job = { controller, promise: this.create(s, x, y, controller.signal).then((result) => {
-          if (result && s === this.app.s && free(key) && plans[key] === local) plans[key] = result
-        }).catch(() => {
-          this.app.emit('aviso', { texto: 'Geração externa indisponível. A geração local continua.' })
-        }).finally(() => { this.job = null }) }
-      }
     }
-  }
-  async create(s, x, y, signal) {
-    const app = this.app
-    const request = designRequest(s, x, y, app.preferences.model)
-    app.flush()
-    const id = await app.archive.reserve(s, request.body.model, 'Geração regional', 0.01,
-      { endpoint: 'responses', entrada: request.body, origem: 'gerador' })
-    if (!id) throw new Error('Sem orçamento')
-    const flight = { request, ready: s.t }
-    try {
-      flight.data = await app.provider(request, app.key, signal)
-      const value = JSON.parse(expression(flight.data))
-      compile(value)
-      return value
-    } catch (error) {
-      flight.error = error
-      throw error
-    } finally {
-      app.archive.finishCall(s, id, app.receipt(flight), app.pendingEvents)
-      app.pendingEvents = []
-    }
-  }
-  async close() {
-    this.job?.controller.abort()
-    await this.job?.promise
   }
 }

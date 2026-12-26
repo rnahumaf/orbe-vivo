@@ -10,6 +10,23 @@ export function visibleSize(width, height, zoom) {
   return { width: Math.max(1, width) / unit, height: Math.max(1, height) / unit }
 }
 
+// Na panorâmica, o plano central da lente fica acima do chassi. Isso deixa
+// céu e solo na mesma projeção usada pela inspeção e pelos alvos de toque.
+function panorama(width, height, zoom, pitch) {
+  const aspect = height / width
+  const w = clamp(78 / aspect, 67, 152) / zoom
+  const h = w * aspect
+  const portrait = clamp((aspect - 0.75) * 1.6, 0, 1)
+  const horizon = Math.atan((0.086 + 0.086 * portrait) * aspect / 0.96)
+  const delta = pitch - DEFAULT_PITCH
+  const tilt = delta < 0 ? horizon * (1 + delta * 1.7) : horizon + delta * (1.44 - horizon) / (1.44 - DEFAULT_PITCH)
+  // Reserve a altura da ficha de missão também quando o Safari recolhe
+  // ou exibe a barra de endereço no retrato.
+  const top = width <= 780 && height > width ? clamp(0.5 - 248 / height, 0.01, 0.19) : 1
+  const lift = Math.min(h * top, Math.max(h * (0.255 - 0.066 * portrait), 6)) * Math.cos(tilt)
+  return { width: w, height: h, tilt, lift }
+}
+
 const point = (p) => ({ x: p.x, y: p.y, z: p.z || 0, angle: p.angle ?? 0, spinL: p.spinL ?? 0, spinR: p.spinR ?? 0, pitch: p.pitch ?? 0, roll: p.roll ?? 0 })
 const margin = 11
 const cover = 18
@@ -329,6 +346,12 @@ export function camera(canvas) {
     realistic: Boolean(realistic),
     update,
     locate,
+    project(p) {
+      if (!realistic || !view.center || !state || mode !== 'global') return null
+      const z = surfaceElevation(scene, state, mode, p) + 3
+      const q = projectSurface(p.x, p.y, z, view.center, orientation, tilt, view.width)
+      return { x: 0.5 + q.x / view.width, y: 0.5 + q.y / view.height }
+    },
     setOverlay(patch) {
       Object.assign(overlay, patch)
       if ('whisper' in patch) clearTimeout(fadeTimer)
@@ -373,6 +396,8 @@ export function camera(canvas) {
     lastInfo,
     redraw = false,
     orientation = 0,
+    yawControl = 0,
+    pitchControl = DEFAULT_PITCH,
     tilt = DEFAULT_PITCH,
     perfFrames = 0,
     perfRebuilds = 0,
@@ -411,8 +436,8 @@ export function camera(canvas) {
     mode = tab
     scale = zoom
     manual = pan
-    orientation = sensory(tab) ? 0 : rotation
-    tilt = pitch
+    yawControl = sensory(tab) ? 0 : rotation
+    pitchControl = pitch
     const useReal = Boolean(realistic) && (mode === 'global' || mode === 'known' || mode === 'visor')
     // Vários eventos da pinça, do giro e do rádio podem chegar no mesmo
     // intervalo de tela. Desenhe só a última posição confirmada.
@@ -497,12 +522,26 @@ export function camera(canvas) {
     view.clientWidth = clientWidth
     const sensor = sensory(mode)
     const start = performance.now()
-    const { body, center, phase, active } = track.frame(start, state, sensor ? 3 : margin)
+    const wideView = realistic && mode === 'global' && state.expedition?.science &&
+      !state.body.inside && !state.body.crossing && !overlay.peek
+    const framing = wideView && panorama(clientWidth, clientHeight, scale, pitchControl)
+    const { body, center, phase, active } = track.frame(start, state, sensor ? 3 :
+      framing ? Math.min(margin, framing.width * 0.04) : margin)
     const focus = sensor ? { x: Math.round(state.body.x), y: Math.round(state.body.y) } : { ...(manual || center), z: body.z }
     view.center = focus
-    const { width: w, height: h } = sensor
+    const { width: w, height: h } = framing || (sensor
       ? { width: 160, height: 144 }
-      : visibleSize(clientWidth, clientHeight, scale)
+      : visibleSize(clientWidth, clientHeight, scale))
+    tilt = framing ? framing.tilt : pitchControl
+    orientation = view.yaw = framing ? yawControl - 0.26 : yawControl
+    if (framing) {
+      focus.z += framing.lift
+      if (!manual) {
+        focus.x += Math.cos(orientation) * w * 0.038
+        focus.y += Math.sin(orientation) * w * 0.038
+      }
+    }
+    view.dragScale = framing ? Math.sin(tilt) + framing.lift * Math.cos(tilt) / (0.96 * w) : null
     view.width = w
     view.height = h
     const dpi = Math.min(touch ? 1.15 : 1.5, window.devicePixelRatio || 1)
@@ -515,7 +554,8 @@ export function camera(canvas) {
     const wide = (window.innerWidth || clientWidth) > (window.innerHeight || clientHeight)
     if (landscape !== undefined && landscape !== wide) resized = true
     landscape = wide
-    const compose = webkit && (resized || document.body?.classList.contains('cloud') === true)
+    const compose = webkit && (resized || Boolean(state.expedition?.science) ||
+      document.body?.classList.contains('cloud') === true)
     const useRealistic = Boolean(realistic) && (mode === 'global' || mode === 'known' || mode === 'visor')
     if (sensor) {
       const density = clamp(Math.ceil(Math.min(clientWidth / w, clientHeight / h) * dpi), 1, 12)

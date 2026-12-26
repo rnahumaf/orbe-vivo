@@ -4,7 +4,7 @@ import { create, expand, look, object, restoreEnvironment, sense } from '../src/
 import { act, advance, interrupt } from '../src/body.js'
 import { compact, layer } from '../src/piles.js'
 import { heightAt } from '../public/relief.js'
-import { requestDecision } from '../src/mind.js'
+import { commands } from '../src/pilot.js'
 import { alturaMonte, aoAlcance, blocked, catalogo, cell, dist, radius, SIGHT, tile, vivo } from '../public/land.js'
 import { render } from '../public/pixels.js'
 import { molhar } from '../src/hydrology.js'
@@ -110,7 +110,7 @@ test('As rodas sobem o morro e a escavação reduz a altura, camada por camada, 
     assert.ok(dist(o, s.body) >= radius(o) + 6)
     for (const outro of s.items.slice(i + 1)) assert.ok(dist(o, outro) >= radius(o) + radius(outro))
   }
-  assert.equal(requestDecision(s).body.questions.ato.criteria.vasculhar, undefined)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'vasculhar'))
   act(s, acao, emitir)
   advance(s, 6, emitir)
   assert.equal(eventos.filter(([tipo]) => tipo === 'achado').length, outcomes.length)
@@ -166,14 +166,14 @@ test('Uma barreira esconde o cultivo em todas as camadas. Tempestades reduzem o 
   const parede = object(s, 'ruina', 188, 171)
   look(s)
   const camadas = () => ['terreno', 'termica', 'objetos'].map((k) => render(s, k, 160, 144).data)
-  const antes = requestDecision(s), pixels = camadas()
+  const antes = [sense(s), commands(s)], pixels = camadas()
   const broto = object(s, 'broto', 216, 171)
   s.soil[cell(broto.x, broto.y)] = 'canteiro'
   molhar(s, broto, 0.5)
   s.lastLook = null
   look(s)
   assert.deepEqual(camadas(), pixels)
-  assert.deepEqual(requestDecision(s), antes)
+  assert.deepEqual([sense(s), commands(s)], antes)
   assert.ok(!s.seen[broto.id])
   s.items.splice(s.items.indexOf(parede), 1)
   s.weather = 'Tempestade de areia'

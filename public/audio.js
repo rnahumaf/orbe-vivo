@@ -1,4 +1,4 @@
-import { clamp, dist, UNIT } from './land.js'
+import { clamp, dist, noise, UNIT } from './land.js'
 
 // Efeitos originais pré-renderizados, em segundos de expedicao.mp3.
 const cues = {
@@ -93,14 +93,20 @@ export function createSoundscape() {
   let audio, buffer, output, enabled = false, last, freeze, nextThunder = 0
   const loops = new Map()
   const playing = new Set()
-  function start(name, volume, rate = 1, continuous = false) {
+  function start(name, volume, rate = 1, continuous = false, pan = 0) {
     if (!enabled || !buffer) return
     const [first, length] = cues[name]
     const node = audio.createBufferSource(), gain = audio.createGain()
     node.buffer = buffer
-    node.playbackRate.value = rate * (0.96 + Math.random() * 0.08)
+    const variation = noise(first * 100, Math.round((last?.t ?? 0) * 20), 7)
+    node.playbackRate.value = rate * (0.96 + variation * 0.08)
     gain.gain.value = continuous ? 0 : volume
-    node.connect(gain).connect(output)
+    node.connect(gain)
+    if (pan && audio.createStereoPanner) {
+      const stereo = audio.createStereoPanner()
+      stereo.pan.value = clamp(pan, -1, 1)
+      gain.connect(stereo).connect(output)
+    } else gain.connect(output)
     playing.add(node)
     node.onended = () => playing.delete(node)
     const loop = { node, gain: gain.gain }
@@ -109,7 +115,7 @@ export function createSoundscape() {
       node.loop = true
       node.loopStart = first
       node.loopEnd = first + length
-      node.start(0, first + Math.random() * length * 0.65)
+      node.start(0, first + variation * length * 0.65)
     } else node.start(0, first, length)
     return loop
   }
@@ -133,7 +139,26 @@ export function createSoundscape() {
     loops.clear()
     last = null
   }
-  function update(s, center) {
+  // Os sinais sonoros usam os mesmos recortes originais do rádio e das
+  // pinças. A direção vem do pacote exibido, nunca da posição futura.
+  function instruments(s, heading, near) {
+    if (!last || !s.expedition?.science || s.t - last.t > 2.5) return
+    const signals = s.expedition.science.signals
+    const previous = last.expedition?.science?.signals ?? []
+    const found = signals.find((o) => !previous.some((p) => p.id === o.id))
+    const plan = s.plan
+    const scanning = plan?.kind === 'pesquisa' && plan.start > last.t
+    if (!scanning && !found) return
+    const point = scanning ? signals.find((o) => o.id === plan.signal) : found
+    const ratio = point ? ((point.x - s.body.x) * Math.cos(heading) + (point.y - s.body.y) * Math.sin(heading)) / 36 : 0
+    if (found) start('radio', 0.14 * near, 1.65, false, ratio)
+    if (scanning) {
+      if (plan.op === 'probe') start('gravel', 0.16 * near, 2.6, false, ratio)
+      else if (plan.op === 'craft') start('loaded', 0.16 * near, 1.8)
+      else start('servo', 0.2 * near, plan.op === 'measure' ? 1.7 : 1.1, false, ratio)
+    }
+  }
+  function update(s, center, heading = 0) {
     if (!enabled || !buffer || !s.acoustic || s.paused || s.ended) return silence()
     if (s.link.signal === 'Sinal interrompido') {
       if (last) {
@@ -169,8 +194,9 @@ export function createSoundscape() {
     layer('drag', p.tow ? speed * near * clamp(0.1 + p.tow.kg / 12, 0, 0.4) : 0, speedRate)
     if (rain && s.t > nextThunder) {
       start('thunder', 0.3 * outside)
-      nextThunder = s.t + 22 + Math.random() * 40
+      nextThunder = s.t + 22 + noise(Math.floor(s.t), s.player, 57) * 40
     }
+    instruments(s, heading, near)
     if (last && p.impactAt > last.t) start('hit', 0.5 * near)
     if (last && p.servoAt > last.t) start('servo', 0.25 * near, speedRate)
     if (last && p.items.length !== last.body.items.length) start('clamp', 0.38 * near)

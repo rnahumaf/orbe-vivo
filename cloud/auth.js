@@ -5,6 +5,23 @@ const digest = (s) => createHash('sha256').update(s).digest('hex')
 export const radioBinding = (player) => digest('radio/' + player)
 const week = 7 * 86400
 const mainRoom = 'aurora-v1'
+const nivalRoom = 'nival-v1'
+
+// A mesma conta permanente pode visitar os dois mundos. O nome do
+// Durable Object nunca vem da URL. Ensaios continuam na sala com prazo.
+export function planetRoom(room, world) {
+  if (world == null) return room
+  if (world !== 'nival') return null
+  return room === mainRoom ? nivalRoom : room
+}
+
+async function revoke(env, room, path, headers) {
+  const rooms = room === mainRoom ? [mainRoom, nivalRoom] : [room]
+  await Promise.all(rooms.map((key) => env.PLANET.getByName(key).fetch('https://planet/' + path, {
+    method: 'POST', headers,
+  })))
+}
+
 const cookie = (req, token, age = 0) => 'orbe=' + token + '; Path=/; HttpOnly; SameSite=Strict; Max-Age=' +
   age + (req.url.startsWith('https:') ? '; Secure' : '')
 export const respond = (data, status = 200, headers = {}) => Response.json(data, {
@@ -80,9 +97,7 @@ async function recover(req, env, value) {
   ])
   if (!writes[0].meta.changes) return denied()
   try {
-    await env.PLANET.getByName(room).fetch('https://planet/revoke-player', {
-      method: 'POST', headers: { player: id, keep },
-    })
+    await revoke(env, room, 'revoke-player', { player: id, keep })
   } catch {
     // O D1 já invalidou os links e cookies anteriores. A reconexão também
     // encerra o socket antigo. Entregue o novo código mesmo se o objeto cair.
@@ -156,11 +171,11 @@ export async function enter(req, env, register) {
     { binding: radioBinding(id), ...(register ? { code } : { ok: true }) })
 }
 
-export async function leave(req, env, session, planet) {
+export async function leave(req, env, session) {
   const headers = { 'Set-Cookie': cookie(req, '') }
   if (session) {
     const removal = await env.ACCOUNTS.prepare('DELETE FROM sessions WHERE digest=?').bind(session.digest).run()
-    await planet.fetch('https://planet/revoke', { method: 'POST', headers: { session: session.digest } })
+    await revoke(env, session.room, 'revoke', { session: session.digest })
     if (session.readMeta) headers['Server-Timing'] = timing([{ meta: session.readMeta }, removal])
   }
   return respond({ ok: true }, 200, headers)

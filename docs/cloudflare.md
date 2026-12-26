@@ -2,6 +2,10 @@
 
 O mesmo núcleo de simulação atende o servidor local e o Worker. Cada ambiente cria seu próprio planeta. O teste local não modifica as missões do Windows nem provisiona serviços remotos.
 
+A versão 0.4.0 separa [Nival](https://orbe-vivo.rnahumaf.workers.dev/?mundo=nival) da [missão original](https://orbe-vivo.rnahumaf.workers.dev/). Abra o endereço do mundo desejado e use o mesmo link pessoal da conta permanente. A estação usa o parâmetro `mundo=nival` também nas reconexões do rádio. O endereço sem o parâmetro continua abrindo a sala original.
+
+O D1 mantém as duas vagas permanentes em `aurora-v1`. Para essas contas, o Worker encaminha o rádio de Nival ao Durable Object `nival-v1`, com armazenamento e alarmes próprios. O primeiro acesso autenticado pelo rádio cria o mundo. Nenhum personagem é transferido e nenhum estado é copiado. As contas temporárias permanecem no seu próprio ensaio. Sair encerra os dois rádios da sessão. A recuperação de conta revoga as sessões anteriores nos dois mundos.
+
 ## Estação de teste
 
 A [estação publicada](https://orbe-vivo.rnahumaf.workers.dev/) exige um link de convite para criar cada uma das duas contas. O Worker compara o resumo SHA-256 do convite com o segredo de implantação `REGISTRATION_SHA256`. O link pessoal dá controle do orbe e deve ser guardado como uma senha. A página remove o fragmento da barra de endereço e envia o segredo por POST. O D1 guarda apenas o resumo. A estação reconhece o mesmo navegador por sete dias.
@@ -29,7 +33,7 @@ Os dois primeiros cadastros ocupam as vagas de forma permanente. Sair encerra a 
 
 Para ensaios isolados, configure `TRIAL_SHA256` com o resumo de um convite independente e `TRIAL_UNTIL` com um prazo Unix em milissegundos de até três horas. O Worker deriva a sala de teste apenas da sessão verificada. O prazo não se renova nas reconexões. O administrador pode medir os contadores do objeto pela requisição de rádio `metrics` nessa sala. Ao terminar, remova as contas de ensaio pelo identificador exato da sala.
 
-O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A tabela `measurements` guarda agregados, modo, classe de navegador, dimensões e orientação. Uma nova gravação expurga amostras de seis horas ou mais. A migração `0004_motion.sql` acrescenta contagens de poses distintas e capturas, o intervalo p95 entre mudanças de pose, as pausas a partir de 100 ms e o p95 do trabalho síncrono de desenho. O aparelho não envia posições, imagens nem o relógio da missão. Interprete as pausas apenas em trechos de movimento contínuo. A câmera parada economiza desenhos.
+O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A tabela `measurements` guarda agregados, modo, classe de navegador, dimensões e orientação. Uma nova gravação expurga amostras de seis horas ou mais. Aplique as migrações em ordem, inclusive `0005_percentiles.sql`. As amostras anteriores mantêm p99 nulo. A estação mede p95 e p99 dos intervalos entre chamadas do navegador, desenhos e mudanças de pose, além do tempo síncrono de desenho. O aparelho não envia posições, imagens nem o relógio da missão. Compare as pausas de 100 ms ou mais durante movimento contínuo. A câmera parada economiza desenhos. Com menos de 100 intervalos, o p99 corresponde ao maior intervalo observado.
 
 ## Como a sala funciona
 
@@ -45,17 +49,17 @@ O planeta começa com a primeira conexão. A física avança em passos de 50 ms.
 
 O Durable Object associa ao pacote as poses intermediárias do próprio orbe. A conexão só recebe o trecho depois da chegada da captura final. A estação mostra a primeira imagem, guarda dois segundos de capturas já recebidas e interpola o movimento no relógio do navegador. A fila tem limite de 24 capturas. A tela, o áudio, o diário, os recibos do orbe e as consultas ao atlas e ao observatório seguem a reprodução. O registro local do envio e os controles de câmera continuam imediatos. Em uma reconexão a nova base substitui a fila. As poses intermediárias ficam na memória e não aumentam o tamanho do salvamento.
 
-O Worker mantém o piloto de fábrica e a geração procedural. O orçamento externo é zero. Mensagens viajam pelo rádio e recebem um aviso explícito da falta de modelo. Não envie chaves de API por esse canal.
+O Worker executa o piloto de fábrica e o [firmware do jogador](sdk.md) no próprio motor. O comando `firmware` admite um único campo em `args`. Use `source` para enviar até 4.096 bytes UTF-8, `version` para reativar uma versão relatada pelo orbe ou `factory: true` para restaurar o piloto. O servidor recusa erros de sintaxe antes de avançar a fila. Uma transmissão aceita só altera o controlador quando chega ao orbe. A versão ativa e o recibo chegam à estação na viagem de volta. A fonte e a memória pertencem ao jogador. A estação só recebe a fonte do próprio programa ativo.
 
 ## Recuperação
 
 O SQLite agrupa até 8 × 8 regiões inativas por setor e utiliza linhas individuais em setores muito densos. A leitura aceita o formato anterior. O objeto salva em uma transação as regiões descarregadas, a chave do mundo, o instante simulado, os dois orbes, os comandos pendentes e os recibos. O estado ativo usa gzip em partes de até 512 KiB. O diário conserva os 512 eventos visíveis mais recentes da sala e filtra o acesso por jogador. Cada orbe tem sua série de telemetria.
 
-O servidor salva a cada 15 s simulados e também ao admitir um jogador, registrar ou executar uma transmissão e fechar a última conexão. O cliente tenta se reconectar com espera progressiva. Se perdeu a confirmação, a aba reenvia o mesmo número e identificador. O servidor recusa a reutilização do número por outro comando. Um envio que nunca chegou ao servidor pode se perder ao fechar a aba.
+Com jogadores conectados, o servidor salva a cada 15 s simulados e também ao admitir um jogador, registrar ou executar uma transmissão e fechar a última conexão. O cliente tenta se reconectar com espera progressiva. Se perdeu a confirmação, a aba reenvia o mesmo número e identificador. O servidor recusa a reutilização do número por outro comando. Um envio que nunca chegou ao servidor pode se perder ao fechar a aba.
 
-Sem clientes, o temporizador de alta frequência para e um [alarme do Durable Object](https://developers.cloudflare.com/durable-objects/api/alarms/) acorda a sala a cada 15 s aproximadamente. Após interrupção, a simulação parte do último instante gravado. Ela processa até 320 passos por lote sem jogadores e até 32 com jogadores conectados. Uma interrupção longa pode exigir vários lotes.
+Sem clientes, o temporizador de alta frequência para. O primeiro [alarme do Durable Object](https://developers.cloudflare.com/durable-objects/api/alarms/) ainda segue o agendamento de 15 s. Cada alarme seguinte agrupa um minuto de simulação e grava uma vez. O motor mantém o passo de 50 ms, testa o rádio em cada passo e limita o lote a 1.220 passos sem clientes e 32 durante a sessão. Se houver atraso maior, a recuperação continua em lotes. Os comandos enviados durante a recuperação levam em conta esse atraso e uma nova expedição só desembarca quando a sala alcança o instante de entrada.
 
-O servidor preserva a última amostra entregue e a próxima em trânsito por orbe. Ao reiniciar, só entrega o que já completou a viagem. As amostras intermediárias podem se perder. Um salvamento anterior a essa mudança precisa receber o primeiro quadro. O atlas consulta os dados pessoais do último sinal e as observações arquivadas até aquele instante. Consultar uma região antiga mantém a região inativa. Uma consulta lê no máximo oito regiões ainda fora do cache.
+O servidor preserva a última amostra entregue e a próxima em trânsito por orbe. Ao reiniciar, só entrega o que já completou a viagem. As amostras intermediárias podem se perder. A migração de pacotes antigos remove informações do provedor descontinuado e conserva a textura pública e o instante original de cada imagem. O atlas consulta os dados pessoais do último sinal e as observações arquivadas até aquele instante. Consultar uma região antiga mantém a região inativa. Uma consulta lê no máximo oito regiões ainda fora do cache.
 
 ## Validação local
 
@@ -66,7 +70,67 @@ npm run test:cloud
 
 O segundo comando monta o pacote com `wrangler deploy --dry-run` e o executa no workerd via Miniflare. Usa armazenamento temporário independente. O teste abre dois WebSockets, recusa uma terceira conta e uma origem indevida, interrompe o processo de simulação com ações em trânsito, reabre os bancos, repete um envio e verifica recibos, isolamento, revogação e atraso. Para observar contadores locais sem conteúdo das mensagens, use `npm run dev:cloud -- --var LOCAL_METRICS:1`. Compare duas linhas para calcular diferenças de passos, bytes e gravações. Veja [as medições de interface e os limites do ensaio](validacao.md).
 
+Para incluir um minuto completo sem clientes, ative a medição opcional no processo de teste.
+
+```powershell
+$env:ORBE_OFFLINE_MINUTE = '1'
+try {
+  node --test test/qa-expedition.test.js
+  npm run test:cloud
+} finally {
+  Remove-Item Env:ORBE_OFFLINE_MINUTE
+}
+```
+
+O primeiro teste usa banco em memória, relógio controlado e dois orbes em uma superfície fixa. Compara o resultado do alarme com 1.200 passos individuais, incluindo posição, energia, desgaste, leituras, memória do controlador e recibos. A CPU local é a soma dos tempos de usuário e sistema do processo Node durante o alarme. O Miniflare usa outro mundo e tempo real. Ele mede o intervalo entre a entrada no alarme e o fim da gravação pelos dois registros recebidos no processo de teste. Essa medida inclui a execução do emulador e pode variar com a carga da máquina.
+
 ## Capacidade e custos
+
+### Expedição mineral em ambiente local
+
+Em 26 de dezembro de 2026, o teste com Miniflare 4.20260710.0 abriu dois WebSockets e reiniciou a estação com o freio de um orbe e um programa de 4.096 bytes do outro em trânsito. O orbe ativou o programa aos 15,70 s da missão. Só o titular recebeu a fonte na viagem de volta. Até a confirmação e as consultas de isolamento, os clientes reabertos receberam respectivamente 330.331 e 303.414 bytes, com 122 quadros de estado cada. Esses totais incluem respostas de consultas e excluem os cabeçalhos de rede.
+
+Após os comandos de retorno ao automático e ao firmware de fábrica, ambos os clientes saíram. O primeiro alarme recuperou 218 passos. O seguinte avançou **60 s em 1.200 passos**, sem conexões e sem enviar nenhum quadro.
+
+| Medição local do minuto completo | Resultado |
+| --- | ---: |
+| Tempo entre registros do alarme | 1.268 ms |
+| Linhas SQLite gravadas pelo jogo | 1 de estado e 4 de regiões |
+| Estado ativo compactado | 246.416 bytes |
+| Setores gravados, antes e depois de gzip | 131.155 e 33.840 bytes |
+| Banco SQLite, antes e depois do minuto | 147.456 e 307.200 bytes |
+
+Uma segunda rodada com dois clientes e novo mundo recuperou primeiro 217 passos. No minuto completo sem clientes, o alarme levou 934 ms para 1.200 passos e voltou a gravar cinco linhas. Somar o agendamento dá seis linhas nas duas rodadas. O pacote final do Worker no ensaio local ocupou 111,85 KiB com gzip. Essas durações são medições locais de tempo decorrido, sujeitas à carga da máquina.
+
+### Duas horas simuladas e retomada
+
+O teste abaixo reproduz o mundo 52 em SQLite em memória com o núcleo do Durable Object. O relógio avança em lotes de 60 s. O teste recria a sala a cada 30 minutos, sem anexar clientes. O primeiro orbe usa o piloto de fábrica. O segundo recebe o programa Reserva solar por rádio.
+
+```powershell
+$env:ORBE_OFFLINE_HOURS = '1'
+try {
+  node --test --test-name-pattern 'duas horas' test/qa-expedition.test.js
+} finally {
+  Remove-Item Env:ORBE_OFFLINE_HOURS
+}
+```
+
+O motor completou 144.000 passos e quatro retomadas em 83,44 s de tempo decorrido e 85,97 s de CPU do processo Node. O último estado compactado ocupou 580.542 bytes. Foram 345 linhas de estado e regiões. Com os 120 agendamentos, o total projetado é 465 linhas. O adaptador de teste registra os agendamentos em memória. A [tabela de preços do Cloudflare](https://developers.cloudflare.com/durable-objects/platform/pricing/) contabiliza uma linha por chamada a `setAlarm()`.
+
+| Orbe | Percurso | Espera acumulada | Integridade final | Descobertas |
+| --- | ---: | ---: | ---: | ---: |
+| Fábrica | 1.093,70 m | 6.137,20 s | 87% | 6 |
+| Reserva solar | 460,43 m | 6.746,15 s | 95% | 6 |
+
+Na primeira simulação, o piloto repetia leituras até a falha de ambos os chassis entre 90 e 100 min. As 1.056 linhas gravadas nessa rodada incluíam deslocamentos desnecessários. Na segunda, os dois orbes concluíram a campanha e aguardaram sob cobertura. Esse resultado depende das rotas, do clima e do programa escolhido. Uma expedição que siga em movimento pode exigir mais gravações.
+
+### Interpretação das medições
+
+O processo local do workerd usou cerca de 1,36 s de CPU na janela final de 50 s que incluiu o alarme, a infraestrutura do emulador e o encerramento. No ensaio independente com Node.js 25, um piloto de fábrica e um programa de espera, os mesmos 1.200 passos levaram 835 ms corridos e 1.000 ms de CPU do processo. O estado ocupou 192.976 bytes. Os dois ensaios usaram mundos e trajetos distintos.
+
+Um alarme por minuto corresponde a 1.440 invocações por dia ou 43.200 em 30 dias de uma sala sem jogadores. A cadência anterior de 15 s correspondia a 172.800 invocações em 30 dias. Cada novo agendamento também conta como uma linha escrita, além das gravações do estado e dos setores. A [tabela de preços dos Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/) considera o consumo agregado da conta. Uma conexão WebSocket convencional mantém a duração faturável enquanto estiver aberta. O intervalo sem clientes permite hibernação entre alarmes. O [limite padrão de CPU](https://developers.cloudflare.com/durable-objects/platform/limits/) é 30 s por invocação. Uma sala com mais regiões ativas ou trajetos mais longos precisa de nova medição.
+
+Se todos os minutos repetissem as cinco linhas do ensaio mais o agendamento, seriam 8.640 linhas por dia de sala vazia. O volume varia com o percurso e com as regiões carregadas. A projeção é por mundo iniciado. A duração faturável, o consumo remoto desta versão e o custo efetivo na conta ainda precisam ser apurados.
 
 ### Ensaio publicado com dois orbes
 

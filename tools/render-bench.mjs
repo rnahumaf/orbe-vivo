@@ -16,7 +16,7 @@ const folder = process.env.ORBE_EVIDENCE
 if (folder) mkdirSync(folder, { recursive: true })
 
 async function route() {
-  const service = await serve({ port: 0, key: '', demonstration: 'oficina' })
+  const service = await serve({ port: 0, demonstration: 'oficina' })
   const life = service.app, send = streams(), packets = []
   try {
     life.start()
@@ -98,7 +98,8 @@ try {
         last = body
       } })
       function present(state, map) {
-        view.update({ ...map, seed: state.seed }, state, mode, 1, null)
+        const seed = state.texture
+        view.update({ ...map, seed }, { ...state, seed }, mode, 1, null)
       }
       const queue = playback && new playback.Playback(present)
       function update({ state, scene, motion }) {
@@ -127,9 +128,10 @@ try {
           const draws = log.filter((f) => inRange(f.at))
           const motion = draws.filter((f) => f.moved)
           const intervals = motion.slice(1).map((f, i) => f.at - motion[i].at)
-          const p95 = (a) => a.sort((a, b) => a - b)[Math.ceil(a.length * 0.95) - 1]
+          const percentile = (a, p) => a.sort((a, b) => a - b)[Math.ceil(a.length * p) - 1]
+          const p95 = (a) => percentile(a, 0.95)
           const fps = (l) => Math.round(l.length * 1e5 / (to - from)) / 100
-          return { fps: fps(draws), moving: fps(motion), p95: p95(intervals), pauses: intervals.filter((d) => d >= 100).length,
+          return { fps: fps(draws), moving: fps(motion), p95: p95(intervals), p99: percentile(intervals, 0.99), pauses: intervals.filter((d) => d >= 100).length,
             cpu95: p95(draws.map((f) => f.cpu)), dpi: [...new Set(draws.map((d) => d.factor))],
             vertices: p95(draws.map((f) => f.verts)), jobs: workers.filter(inRange).length,
             mb: Math.round(buffers.reduce((n, [t, size]) => n + (inRange(t) ? size : 0), 0) / 1e4) / 100 }

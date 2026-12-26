@@ -1,3 +1,4 @@
+import { bearing } from '../public/planet.js'
 import { around } from './spatial.js'
 import { cell, clearance, dist, round, SIGHT, solid, UNIT, visible } from '../public/land.js'
 
@@ -131,6 +132,7 @@ export function nextPassage(s, emit) {
     ? (plan.reflex.at + plan.reflex.limit - s.distance) * UNIT
     : plan.explore - (s.distance - leg.distance) * UNIT
   if (left < 0.05) return false
+  if (plan.waypoint) plan.heading = direction(bearing(s.body, plan.waypoint))
   const next = passage(s, plan.reflex ? null : plan.heading, left)
   if (!next.length) return false
   plan.points.push(...next)

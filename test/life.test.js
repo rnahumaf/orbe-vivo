@@ -8,32 +8,16 @@ import { digest, audit } from '../src/audit.js'
 import { Life } from '../src/life.js'
 import { act, advance } from '../src/body.js'
 import { create, object, sense, expand, restoreEnvironment } from '../src/world.js'
-import { openRouter, openRouterKey, requestDecision } from '../src/mind.js'
+import { visualRecord } from '../src/observation.js'
 import { groups } from '../public/pixels.js'
 import { readouts } from '../public/diary.js'
 
 const key = 'chave-sintetica-para-teste'
-const usage = { cost: 0.00011, input_tokens: 3900, output_tokens: 0 }
-function response(request, override = {}) {
-  if (request.endpoint === 'responses')
-    return {
-      usage,
-      output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify({ texto: 'Plano local.', acao: 'manter', ajustes: {}, ...override }) }] }],
-    }
-  const answers = {}
-  for (const [name, q] of Object.entries(request.body.questions)) {
-    const choice =
-      override[name] ??
-      { ato: 'andar', direcao: 'L', metros: 'media', marcha: 'rapida', acordar: 'nada' }[name] ??
-      Object.keys(q.criteria ?? {})[0]
-    answers[name] = q.type === 'choice' ? { type: 'choice', choice } : { type: 'noul', noul: 0.08 }
-  }
-  return { usage, answers }
-}
-async function setup(t, provider = (r) => response(r)) {
+async function setup(t) {
   const base = resolve(tmpdir()),
     folder = mkdtempSync(join(base, 'orbe-teste-'))
-  const data = { requests: [] }
+  const data = {}
+  t.mock.method(globalThis, 'fetch', () => assert.fail('Sem acesso externo durante a simulação'))
   t.after(() => {
     data.db.close()
     if (dirname(folder) === base && folder.startsWith(join(base, 'orbe-teste-')))
@@ -42,25 +26,11 @@ async function setup(t, provider = (r) => response(r)) {
   data.open = async () => {
     data.db?.close()
     data.db = new Archive(folder)
-    data.life = new Life(
-      data.db,
-      (r) => {
-        data.requests.push(r)
-        return provider(r)
-      },
-      key,
-    )
-    await data.life.connect()
+    data.life = new Life(data.db)
     return data.life
   }
   await data.open()
   return data
-}
-async function step(life) {
-  if (!life.flight) life.action(life.s.id, 'voice', { text: 'Avalie o terreno.' })
-  assert.ok(life.flight)
-  await life.flight.promise
-  life.tick(0)
 }
 function walk(life) {
   act(life.s, { ato: 'andar', direcao: 'L', metros: 'media', marcha: 'rapida' }, life.emit)
@@ -84,18 +54,16 @@ function read(db, id) {
   return { resumo, eventos }
 }
 
-test('A primeira missão tem contexto auditável, rota interrompida, falha do robô e arquivo recuperável', async (t) => {
+test('A primeira missão tem decisões auditáveis, rota interrompida, falha do robô e arquivo recuperável', async (t) => {
   const run = await setup(t)
-  const { life, db, requests } = run
+  const { life, db } = run
   assert.equal(life.start(), 1)
-  life.s.attempts = 3
-  await step(life)
-  await step(life)
+  life.action(life.s.id, 'firmware', { source: 'orbe 1\nelse -> factory' })
   walk(life)
   assert.equal(life.s.turn, 1)
   const start = life.s.body.x
   for (let n = 0; n < 5; n++) life.tick(0.1)
-  assert.equal(requests.length, 2)
+  assert.equal(life.s.firmware.version, 1)
   assert.ok(life.s.body.x > start)
   life.s.body.integridade = 0.001
   life.s.body.oxidacao = 95
@@ -109,13 +77,9 @@ test('A primeira missão tem contexto auditável, rota interrompida, falha do ro
   assert.equal(resumo.decisoes, 1)
   assert.ok(resumo.distanciaMetros > 0 && resumo.distanciaMetros < 3)
   const find = (type) => eventos.find((e) => e.tipo === type).dados
-  const context = find('contexto')
-  assert.deepEqual(context.entrada, JSON.parse(JSON.stringify(requests[0].body)))
-  assert.equal(context.endpoint, 'decisions')
-  assert.equal(context.id, find('uso').id)
+  assert.ok(!eventos.some((e) => e.tipo === 'contexto' || e.tipo === 'uso'))
+  assert.ok(eventos.some((e) => e.tipo === 'piloto' && e.dados.texto.includes('v1')))
   assert.equal(find('decisao').consulta, undefined)
-  assert.equal(eventos.filter((e) => e.tipo === 'contexto')[1].dados.id, find('planejar').consulta)
-  assert.ok(context.entrada.state[1].image_url.url.startsWith('data:image/png;base64,iVBOR'))
   assert.equal(find('decisao').escolha.ato, 'andar')
   assert.equal(find('decisao').escolha.tema, undefined)
   assert.equal(find('percurso_planejado').pontos.at(-1).x, start + 48)
@@ -132,26 +96,27 @@ test('A primeira missão tem contexto auditável, rota interrompida, falha do ro
 
 test('O piloto explora sem chave, sem chamadas e sem aceitar contato físico externo', async (t) => {
   const { db } = await setup(t)
-  const life = new Life(db, () => assert.fail('Sem consulta automática'), '')
+  const life = new Life(db)
   life.start()
-  assert.equal(life.verified, false)
+  assert.ok(!('provider' in life) && !('key' in life))
   for (const op of ['carinho', 'cocegas', 'pilha', 'care', 'place', 'hold', 'drop', 'recarregar'])
     assert.throws(() => life.action(1, op, { x: 10, y: 0, item: 'agua' }))
-  assert.throws(() => life.action(1, 'voice', { text: 'Analise o terreno.' }), /chave/)
+  for (const op of ['settings', 'connect']) assert.throws(() => life.action(1, op, {}))
   life.s.items = []
   life.s.seen = {}
   life.tick(3)
   assert.ok(life.s.distance > 0)
-  assert.equal(life.flight, null)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
   assert.equal(db.budget().used, 0)
   assert.equal(db.budget().held, 0)
   assert.ok(!('joy' in life.s || 'bateria' in life.s.body))
 })
 
-test('O piloto executa a aproximação e guarda a própria sucata da região', async (t) => {
-  const { life, requests } = await setup(t)
+test('O piloto da missão anterior executa a aproximação e guarda a própria sucata da região', async (t) => {
+  const { life } = await setup(t)
   life.start()
   life.s.items = []
+  delete life.s.exoplanet
   const item = object(life.s, 'circuito', 205, 171)
   life.tick(0.05)
   assert.equal(life.s.plan.interaction.id, item.id)
@@ -161,13 +126,13 @@ test('O piloto executa a aproximação e guarda a própria sucata da região', a
   assert.ok(!life.s.items.includes(item))
   life.tick(1)
   assert.equal(life.s.body.items[0].pinca, undefined)
-  assert.equal(requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })
 
-test('Retomar preserva a vida e o orçamento. Zerar preserva o JSON anterior e cria o próximo número', async (t) => {
+test('Retomar preserva a vida e o firmware. Zerar preserva o JSON anterior e cria o próximo número', async (t) => {
   const run = await setup(t)
   run.life.start()
-  await step(run.life)
+  run.life.action(1, 'firmware', { source: 'orbe 1\nelse -> wait' })
   run.life.tick(0.1)
   run.life.action(1, 'pause')
   const snapshot = run.db.current()
@@ -176,10 +141,13 @@ test('Retomar preserva a vida e o orçamento. Zerar preserva o JSON anterior e c
   assert.equal(life.s.id, 1)
   assert.deepEqual(life.s.body, snapshot.body)
   assert.deepEqual(life.s.plan, snapshot.plan)
+  assert.deepEqual(life.s.firmware, snapshot.firmware)
   assert.equal(life.action(1, 'reset'), 2)
   const old = read(run.db, 1)
   assert.equal(old.resumo.encerramento, 'reinício solicitado')
-  assert.equal(run.db.budget().used, usage.cost)
+  assert.equal(run.db.budget().used, 0)
+  assert.deepEqual(life.view().expedition.firmware.versions, [])
+  assert.equal(snapshot.firmware.version, 1)
   assert.throws(() => life.action(1, 'reset'))
   assert.equal(life.action(2, 'reset'), 3)
   assert.equal(read(run.db, 2).resumo.decisoes, 0)
@@ -210,11 +178,11 @@ test('O foco em um broto visível sobrevive à retomada e cessa com a suspensão
   assert.equal(restored.view().attention, null)
   assert.equal(sense(restored.s).visao.foco, undefined)
   assert.equal(restored.s.body.esforco, 0)
-  assert.equal(run.requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })
 
 test('As percepções acompanham as rodas e o prazo das raízes entre duas atualizações do solo', async (t) => {
-  const { life, requests } = await setup(t)
+  const { life } = await setup(t)
   const id = life.start()
   const s = life.s
   s.items = []
@@ -236,7 +204,7 @@ test('As percepções acompanham as rodas e o prazo das raízes entre duas atual
   const linhas = Object.fromEntries(readouts(agora.percepcoes))
   assert.match(linhas['Transporte v' + broto.id], /Proteção: 179 s/)
   assert.match(linhas.Motor, new RegExp('^' + agora.telemetria.motorRPM + ' rpm'))
-  assert.equal(requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })
 
 test('A primeira conexão de uma vida antiga arquiva a superfície anterior uma só vez e preserva a memória', async (t) => {
@@ -268,7 +236,7 @@ test('A primeira conexão de uma vida antiga arquiva a superfície anterior uma 
   assert.ok(life.s.items.every((o) => o.id > anterior.serial))
   const segunda = await run.open()
   assert.equal(segunda.s.serial, life.s.serial)
-  assert.equal(run.requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
   segunda.end('reinício solicitado')
   const { eventos, resumo } = read(run.db, anterior.id)
   const migracoes = eventos.filter((e) => e.tipo === 'transicao_mundo')
@@ -279,82 +247,14 @@ test('A primeira conexão de uma vida antiga arquiva a superfície anterior uma 
   assert.throws(() => restoreEnvironment({ versaoMundo: 999 }), /incompatível/)
 })
 
-test('O modelo ajusta parâmetros dentro dos limites e pode restaurar o perfil de fábrica', async (t) => {
-  let result = { acao: 'ajustar', ajustes: { velocidade: 95, rumo: -8 } }
-  const { life, requests } = await setup(t, (r) => response(r, result))
-  life.start()
-  const original = { ...life.s.pilot.profile }
-  life.action(1, 'voice', { text: 'Evite o obstáculo.' })
-  assert.throws(() => life.action(1, 'voice', { text: 'Outra consulta.' }), /curso/)
-  assert.throws(() => life.action(1, 'reset'), /planejamento/)
-  life.tick(0.25)
-  assert.ok(life.s.t > 0)
-  await step(life)
-  assert.deepEqual(life.s.pilot.profile, { ...original, velocidade: 95, rumo: -8 })
-  assert.equal(requests[0].endpoint, 'responses')
-  assert.equal(JSON.parse(requests[0].body.input).observacoes.voz[0], 'Evite o obstáculo.')
-  for (const ajustes of [{ velocidade: 110 }, { rumo: 0, margem: 90 }, { auto: 0 }, { dispersao: 7.2 }]) {
-    result = { acao: 'ajustar', ajustes }
-    await step(life)
-    assert.deepEqual(life.s.pilot.profile, { ...original, velocidade: 95, rumo: -8 })
-  }
-  assert.equal(life.journal(1).rows.filter((e) => e.tipo === 'aviso').length, 4)
-  result = { acao: 'restaurar' }
-  await step(life)
-  assert.deepEqual(life.s.pilot.profile, original)
-  assert.equal(life.s.pilot.auto, true)
-  assert.equal(life.flight, null)
-})
-
-test('Uma falha de autenticação desativa o planejamento sem interromper o piloto nem repetir a consulta', async (t) => {
-  const { life, db, requests } = await setup(t, () => { throw Object.assign(new Error('Credencial recusada'), { http: 401 }) })
-  life.start()
-  await step(life)
-  assert.equal(life.verified, false)
-  assert.equal(life.s.pause, false)
-  life.tick(3)
-  assert.ok(life.s.t >= 3 && life.s.turn > 0)
-  assert.equal(db.budget().held, 0)
-  assert.equal(db.budget().used, 0)
-  assert.equal(requests.length, 1)
-  assert.equal(life.s.messages.length, 0)
-  assert.throws(() => life.action(1, 'voice', { text: 'Replaneje' }), /chave/)
-})
-
-test('Uma cobrança incerta continua reservada e a falta de saldo preserva o piloto', async (t) => {
-  const { life, requests, db } = await setup(t, () => ({}))
-  life.config(0.01, db.preferences().model)
-  life.start()
-  life.s.attempts = 3
-  await step(life)
-  assert.equal(db.budget().held, 0.006)
-  assert.equal(db.budget().used, 0)
-  life.action(1, 'voice', { text: 'Diagnóstico de falha' })
-  assert.equal(life.flight, null)
-  assert.equal(requests.length, 1)
-  assert.equal(life.s.pause, false)
-  assert.match(life.journal(1).rows.at(-1).texto, /Orçamento/)
-  life.tick(0.1)
-  assert.ok(life.s.turn > 0)
-})
-
-test('O percurso usa uma imagem e a consulta voluntária recupera a original sem alterar o diário', async (t) => {
-  const { life, db, requests } = await setup(t, (r) => response(r, { ato: 'consultar', memoria: 'inicio' }))
-  life.start()
-  life.s.attempts = 3
-  await step(life)
-  await step(life)
-  life.s.recalled = db.sensory(1, true)
-  assert.equal(life.s.recalled.picture.image_url.url, requests[0].body.state[1].image_url.url)
-  assert.equal(requestDecision(life.s).body.state[3].image_url.url, requests[0].body.state[1].image_url.url)
-  assert.equal(db.sensory(1, true).agora.hora, '08:00:00')
+test('O percurso preserva os registros originais da célula e uma imagem', () => {
   const s = create(93)
   s.items = []
   // Toda a volta dentro da mesma célula, sem uma transição de terreno.
   Object.assign(s.body, { x: 164, y: 209 })
   act(s, { ato: 'andar', direcao: 'L', metros: 'curta', marcha: 'rapida', forma: 'volta' }, () => {})
   for (let i = 0; i < 150 && s.plan; i++) advance(s, 0.1, () => {})
-  const state = requestDecision(s).body.state
+  const state = visualRecord(s)
   assert.equal(state.length, 2)
   assert.equal(JSON.parse(state[0]).percurso.locais[0].registros.length, 2)
   assert.equal(groups(s.notes).length, 1)
@@ -369,7 +269,7 @@ test('A passagem por areia e trilha inclui os contatos intermediários ordenados
   s.wear = { '20,21': 850, '19,21': 850 }
   act(s, { ato: 'andar', direcao: 'L', metros: 'curta', marcha: 'rapida', forma: 'volta' }, () => {})
   for (let i = 0; i < 150 && s.plan; i++) advance(s, 0.1, () => {})
-  const leg = JSON.parse(requestDecision(s).body.state[0]).percurso
+  const leg = JSON.parse(visualRecord(s)[0]).percurso
   const records = leg.locais.flatMap((place) => place.registros).sort((a, b) => a[1] - b[1])
   assert.equal(leg.locais.length, 2)
   assert.deepEqual(
@@ -390,10 +290,10 @@ test('O mundo oculto não aparece nas percepções. O orbe só retoma a operaç�
   const hidden = object(s, 'peca', 195, 171)
   const far = object(s, 'ruina', 260, 186)
   assert.equal(sense(s).objetos.length, 1)
-  const before = requestDecision(s).body.state
+  const before = visualRecord(s)
   hidden.type = 'sucata'
   far.type = 'conteiner'
-  assert.deepEqual(requestDecision(s).body.state, before)
+  assert.deepEqual(visualRecord(s), before)
   assert.equal(before[0].includes('"seed"'), false)
   s.t = 16 * 3600
   advance(s, 0.1, () => {})
@@ -408,19 +308,6 @@ test('O mundo oculto não aparece nas percepções. O orbe só retoma a operaç�
   assert.equal(s.body.desligado, false)
   assert.equal(pilha.carga, carga)
   assert.ok(s.items.includes(pilha))
-})
-
-test('Pausar durante uma consulta liquida o gasto uma só vez e permite reiniciar', async (t) => {
-  const { life, db } = await setup(t)
-  life.start()
-  life.action(1, 'voice', { text: 'Próximo passo?' })
-  life.action(1, 'pause')
-  await life.flight.promise
-  life.tick(0.1)
-  assert.equal(life.s.t, 0)
-  assert.equal(db.budget().held, 0)
-  assert.equal(db.budget().used, usage.cost)
-  assert.equal(life.action(1, 'reset'), 2)
 })
 
 test('O relatório recusa uma cadeia alterada e o banco mantém as páginas em ordem', async (t) => {
@@ -447,7 +334,7 @@ test('O verificador sinaliza edições do arquivo em disco inclusive no resumo',
 })
 
 test('Uma colisão aciona um desvio local sem repetir a consulta nem pausar a vida', async (t) => {
-  const { life, requests } = await setup(t)
+  const { life } = await setup(t)
   life.start()
   life.s.items = []
   object(life.s, 'carcaca', 172, 171)
@@ -461,7 +348,7 @@ test('Uma colisão aciona um desvio local sem repetir a consulta nem pausar a vi
   assert.ok(life.s.body.energiaUsadaJ > energia)
   assert.equal(life.s.pause, false)
   assert.ok(Math.abs(life.s.distance - 1) < 0.001)
-  assert.equal(requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
   assert.equal(life.s.turn, 1)
   life.flush()
   assert.equal(life.archive.history(1).filter((e) => e.tipo === 'reflexo_motor').length, 1)
@@ -470,7 +357,7 @@ test('Uma colisão aciona um desvio local sem repetir a consulta nem pausar a vi
 })
 
 test('Mesmo após três bloqueios totais o relógio avança e a frequência de consultas fica limitada', async (t) => {
-  const { life, requests } = await setup(t)
+  const { life } = await setup(t)
   life.start()
   life.s.items = []
   for (const [dx, dy] of [
@@ -488,14 +375,14 @@ test('Mesmo após três bloqueios totais o relógio avança e a frequência de c
     assert.equal(life.s.wake, 'Nova tentativa após contato')
     assert.ok(life.s.t - start >= 5 * 2 ** (attempt - 1))
     assert.equal(life.s.pause, false)
-    assert.equal(requests.length, 0)
+    assert.equal(globalThis.fetch.mock.callCount(), 0)
   }
   assert.equal(life.s.distance, 0)
   life.s.items.pop()
   walk(life)
   for (let i = 0; i < 160 && life.s.plan; i++) life.tick(0.05)
   assert.ok(life.s.distance > 0.5)
-  assert.equal(requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })
 
 test('Ao retomar um percurso salvo com destino coincidente, o corpo desperta sem andar nem repetir a decisão', async (t) => {
@@ -514,14 +401,14 @@ test('Ao retomar um percurso salvo com destino coincidente, o corpo desperta sem
   assert.equal(again.s.wake, 'Destino alcançado')
   assert.equal(again.s.distance, 0)
   assert.equal(again.s.turn, turn)
-  assert.equal(run.requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
   again.flush()
   const ends = again.archive.history(1).filter((e) => e.tipo === 'fim_percurso')
   assert.equal(ends.length, 1)
   assert.equal(ends[0].dados.metros, 0)
   again.tick(0.05)
   assert.equal(again.s.turn, turn + 1)
-  assert.equal(run.requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })
 
 test('A retomada de uma vida já parada junto a uma carcaça resolve o contato sem nova decisão', async (t) => {
@@ -550,7 +437,7 @@ test('A retomada de uma vida já parada junto a uma carcaça resolve o contato s
   for (let i = 0; i < 150 && again.s.plan; i++) again.tick(0.05)
   assert.ok(again.s.body.x > 169 && again.s.body.y > 180)
   assert.equal(again.s.turn, 23)
-  assert.equal(run.requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
   assert.equal(again.s.pause, false)
   again.flush()
   assert.equal(again.archive.history(1).filter((e) => e.tipo === 'fim_reflexo').length, 1)
@@ -579,7 +466,7 @@ test('Regiões descarregadas preservam a coleta e as observações após reabrir
   for (const [key, record] of Object.entries(known)) assert.deepEqual(again.s.known[key], record)
   again.flush()
   assert.equal(run.db.budget().used, 0)
-  assert.equal(run.requests.length, 0)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })
 
 test('A paginação separa vozes e reflexões, decisões e percepções em históricos independentes', async (t) => {
@@ -603,75 +490,5 @@ test('A paginação separa vozes e reflexões, decisões e percepções em hist�
   assert.ok(life.journal(1, undefined, 'decisoes').rows.every((o) => o.tipo === 'decisao'))
   assert.ok(life.journal(1, undefined, 'percepcoes').rows.every((o) => o.tipo === 'percepcao'))
   assert.throws(() => life.journal(1, undefined, 'contexto'), /inválida/)
-  await step(life)
-})
-
-test('O servidor prioriza a chave do bichinho e usa a geral apenas se a específica estiver ausente ou vazia', () => {
-  const env = { OPENROUTER_API_KEY: ' geral ', OPENROUTER_API_KEY_bichinho_virtual: ' ' + key + ' ' }
-  assert.equal(openRouterKey(env), key)
-  assert.equal(openRouterKey({ ...env, OPENROUTER_API_KEY_bichinho_virtual: '  ' }), 'geral')
-  assert.equal(openRouterKey({ OPENROUTER_API_KEY: ' geral ' }), 'geral')
-  assert.equal(openRouterKey({}), '')
-})
-
-test('O transporte usa somente as três rotas do OpenRouter e exclui a credencial de todos os corpos', async (t) => {
-  const { db } = await setup(t)
-  const paths = []
-  t.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(options.headers.Authorization, 'Bearer ' + key)
-    assert.equal(new URL(url).origin, 'https://openrouter.ai')
-    const endpoint = new URL(url).pathname.slice(8)
-    paths.push(endpoint)
-    if (endpoint === 'key') return Response.json({ data: {} })
-    assert.equal(options.body.includes(key), false)
-    return Response.json(response({ endpoint, body: JSON.parse(options.body) }, { ato: 'falar' }))
-  })
-  const life = new Life(db, undefined, key)
-  await life.connect()
-  life.start()
-  life.s.attempts = 3
-  await step(life)
-  await step(life)
-  assert.deepEqual(paths, ['key', 'decisions', 'responses'])
-  assert.equal(life.s.pause, false)
-  assert.ok(!Array.from(db.report(1)).join('').includes(key))
-})
-
-test('Uma recusa do Jev identifica modelo, status e campo sem divulgar o texto do provedor', async (t) => {
-  const { db } = await setup(t)
-  const privateValue = 'mensagem-nao-publicavel'
-  let denied = true
-  t.mock.method(globalThis, 'fetch', async (url, opts) => {
-    if (url.endsWith('/key')) return Response.json({ data: {} })
-    if (denied)
-      return Response.json(
-        {
-          error: {
-            message: 'Provider returned error',
-            metadata: { raw: 'image width too small ' + privateValue },
-          },
-        },
-        { status: 400 },
-      )
-    return Response.json(response({ endpoint: url.split('/').at(-1), body: JSON.parse(opts.body) }))
-  })
-  const life = new Life(db, openRouter, key)
-  await life.connect()
-  life.start()
-  life.s.attempts = 3
-  await step(life)
-  assert.equal(life.s.pause, false)
-  assert.match(life.journal(1).rows.at(-1).texto, /jev-1\.16.*400.*imagem/)
-  assert.equal(life.s.turn, 0)
-  assert.equal(life.verified, true)
-  assert.equal(db.budget().held, 0)
-  assert.equal(db.history(1).find((e) => e.tipo === 'uso').dados.http, 400)
-  assert.equal(Array.from(db.report(1)).join('').includes(privateValue), false)
-  denied = false
-  await step(life)
-  await step(life)
-  life.tick(0.05)
-  assert.equal(life.s.turn, 1)
-  assert.equal(life.s.id, 1)
-  assert.equal(db.budget().used, 2 * usage.cost)
+  assert.equal(globalThis.fetch.mock.callCount(), 0)
 })

@@ -4,7 +4,7 @@ import { Archive } from './archive.js'
 const { folder, signal } = workerData
 const archive = new Archive(folder, true)
 const region = archive.db.prepare('SELECT data FROM regions WHERE run=? AND region=?')
-parentPort.on('message', ({ state, events, batch, ticket, id, read, keys, billing }) => {
+parentPort.on('message', ({ state, events, batch, ticket, id, read, keys }) => {
   try {
     if (read) {
       const rows = []
@@ -15,11 +15,8 @@ parentPort.on('message', ({ state, events, batch, ticket, id, read, keys, billin
       parentPort.postMessage({ id, read, rows })
       return
     }
-    let charge
-    if (billing?.reserve) charge = archive.reserve(state, ...billing.reserve)
-    else if (billing?.settle) archive.finishCall(state, ...billing.settle, events, batch)
-    else archive.transaction(() => archive.write(state, events, null, batch))
-    parentPort.postMessage({ ticket, id: state.id, seq: archive.sequence, billed: Boolean(billing), charge })
+    archive.transaction(() => archive.write(state, events, null, batch))
+    parentPort.postMessage({ ticket, id: state.id, seq: archive.sequence })
     Atomics.store(signal, 0, ticket)
   } catch (error) {
     Atomics.store(signal, 0, -1)

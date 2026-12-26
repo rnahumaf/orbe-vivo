@@ -1,4 +1,5 @@
 import { survey } from './survey.js'
+import { rechargeTools } from './engineering.js'
 import { solar } from './weather.js'
 import { suspension, WHEEL } from './motion.js'
 import { bagLoad, clamp, gerador, round, UNIT, visible, vivo } from '../public/land.js'
@@ -81,6 +82,7 @@ export function atualizarRobo(s, ceu, dt, trabalhando) {
   p.solar = solar(s, ceu)
   p.demanda = round((trabalhando ? 8 : s.plan?.kind === 'espera' ? 0.03 : 0.12 + velocidade * 0.27) * carga.energyMult)
   p.energiaUsadaJ = (p.energiaUsadaJ ?? 0) + (p.solar < 0.25 ? 0 : Math.min(p.solar, p.demanda) * dt)
+  if (s.root?.exoplanet === 1) rechargeTools(s, dt)
   if (!p.integridade) s.end = 'falha irreversível do robô'
   return carga
 }

@@ -13,12 +13,43 @@ uniform vec4 camera;
 uniform vec2 sol;
 uniform vec3 atmosfera;
 uniform float dia, neblina, aspecto;
+uniform sampler2D cordilheiras;
+uniform vec3 estrela;
+uniform float abertura;
 out vec4 saida;
 void main() {
   vec2 frente = vec2(camera.y, -camera.x);
-  float t = tela.y * aspecto * 1.09131;
-  vec3 raio = normalize(vec3(frente * (camera.w + t * camera.z) + 1.09131 * tela.x * camera.xy,
+  float fov = abertura > 0. ? abertura : 1.09131;
+  float t = tela.y * aspecto * fov;
+  vec3 raio = normalize(vec3(frente * (camera.w + t * camera.z) + fov * tela.x * camera.xy,
                              t * camera.w - camera.z));
+  if (abertura > 0.) {
+    float escala = max(1., aspecto);
+    float altura = raio.z / escala;
+    float azimute = atan(raio.x,-raio.y) / 6.2831853;
+    vec4 rocha = texture(cordilheiras, vec2(azimute, (.18 - altura) / .28));
+    if (altura < 0.) {
+      saida = vec4(mix(atmosfera, rocha.rgb, rocha.a * dia * (1. - neblina)), 1.);
+      return;
+    }
+    vec3 quente = mix(vec3(1.,.77,.54), vec3(.91,.57,.405), smoothstep(.01,.09,altura));
+    vec3 noite = vec3(.045,.083,.136);
+    vec3 ceu = mix(quente, noite, smoothstep(.063,.238,altura));
+    ceu = mix(noite, ceu, dia);
+    vec2 campo = vec2(azimute * 6.2831853, altura) * 92.;
+    vec2 celula = floor(campo);
+    vec3 a = fract(vec3(celula.xyx) * .1031);
+    a += dot(a, a.yzx + 33.33);
+    float estrelaFraca = fract((a.x + a.y) * a.z);
+    float ponto = 1. - smoothstep(.01,.092,length(fract(campo)-vec2(.24,.54)));
+    ceu += vec3(1.,.9,.8) * (.12 + .42 * (1.-dia)) * step(.86,estrelaFraca) * ponto;
+    float d = length(raio - normalize(vec3(estrela.xy,estrela.z*escala))) / escala;
+    ceu += vec3(1.,.65,.34) * dia * (.46*exp(-d*d*167.)+.34*exp(-d*d*790.));
+    ceu = mix(ceu,vec3(1.,.955,.8),dia * (1. - smoothstep(.022,.024,d)));
+    ceu = mix(ceu, rocha.rgb * mix(vec3(.16,.21,.34), vec3(1.), dia), rocha.a);
+    saida = vec4(mix(ceu, atmosfera, neblina * .86), 1.);
+    return;
+  }
   float brilho = max(0., dot(raio, normalize(vec3(sol, 1.))));
   vec3 zenite = mix(vec3(.048,.082,.148),vec3(.27,.52,.68),dia);
   float ar = smoothstep(-.08,.61,raio.z) * (1.-.88*neblina);
@@ -102,7 +133,7 @@ uniform vec4 camera;
 uniform vec3 lente;
 uniform vec2 centro;
 uniform float dia, neblina, memoria;
-uniform bool silhueta;
+uniform bool silhueta, panorama;
 uniform vec3 luz, atmosfera, sensor;
 in vec3 mundo, norm, cor, sombra;
 in vec2 face;
@@ -233,6 +264,24 @@ void main() {
   rgb += brilho*(.24+.76*visivel)*.68;
   rgb = pow(max(vec3(0.),rgb),vec3(1.04));
   vec2 uv = gl_FragCoord.xy / tela;
+  if (panorama) {
+    float frente = dot(mundo.xy-centro,vec2(camera.y,-camera.x));
+    float distancia = max(0.,frente) / (lente.z == 0. ? 190. : 156.);
+    float bruma = smoothstep(.05,1.,distancia) + neblina * .76;
+    if (mat == 0 || mat == 7) {
+      // O solo escurece no primeiro plano. O limite da malha converge para
+      // a mesma névoa da faixa distante, sem divulgar relevo não amostrado.
+      float valor = dot(rgb,vec3(.32,.54,.14));
+      vec3 cinza = mix(vec3(.105,.14,.18), vec3(.49,.33,.32), smoothstep(0.,.42,uv.y));
+      rgb = mix(cinza * (.42 + 1.2*valor), rgb * vec3(1.18,.9,.88), smoothstep(.08,.86,uv.y));
+      rgb *= .87 + .18*dia;
+    } else if (mat == 8) {
+      rgb = mix(rgb, cor * (0.52 + dia * .53), .68);
+    }
+    rgb *= 1.04 - .34 * dot(uv-.5,uv-.5);
+    saida = vec4(mix(rgb,atmosfera,min(1.,bruma)),1.);
+    return;
+  }
   float poeira = (0.038 + neblina*.38) * (0.45 + uv.y);
   float longe = length(mundo.xy-centro)/mix(lente.z==0.?190.:321.,63.,neblina);
   if(lente.z>0.) longe *= .8;

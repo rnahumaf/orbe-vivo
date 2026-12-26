@@ -13,6 +13,8 @@ const payload = {
 }
 const diagnostic = { pose_count: 10, pose_p95_ms: 102.56, pose_pauses: 1, captures: 40, render_p95_ms: 8.71 }
 const legacy = { pose_count: null, pose_p95_ms: null, pose_pauses: null, captures: null, render_p95_ms: null }
+const tails = { raf_p99_ms: 22, draw_p99_ms: 80, pose_p99_ms: 105, render_p99_ms: 10 }
+const noTails = { raf_p99_ms: null, draw_p99_ms: null, pose_p99_ms: null, render_p99_ms: null }
 
 function request(data) {
   return new Request('https://example.invalid/api/measure', {
@@ -40,6 +42,8 @@ test('a migração persiste somente os agregados e remove amostras com seis hora
   const { bucket: previousMinute, ...prior } = db.prepare('SELECT * FROM measurements').get()
   assert.ok(Number.isInteger(previousMinute))
   assert.deepEqual(prior, { ...payload, ...legacy })
+  db.exec(readFileSync(new URL('../migrations/0005_percentiles.sql', import.meta.url), 'utf8'))
+  assert.deepEqual({ ...db.prepare('SELECT * FROM measurements').get() }, { bucket: previousMinute, ...prior, ...noTails })
   db.exec('UPDATE measurements SET bucket = bucket - 360')
   const next = { ...payload, mode: 'known', draw_count: 0, draw_fps: 0, draw_p95_ms: null, draw_pauses: 0 }
   assert.equal((await measure(request(next), env, session)).status, 200)
@@ -47,13 +51,17 @@ test('a migração persiste somente os agregados e remove amostras com seis hora
   assert.equal(rows.length, 1)
   const { bucket, ...saved } = rows[0]
   assert.ok(Number.isInteger(bucket))
-  assert.deepEqual(saved, { ...next, ...legacy })
+  assert.deepEqual(saved, { ...next, ...legacy, ...noTails })
   const extended = { ...payload, ...diagnostic }
   assert.equal((await measure(request(extended), env, session)).status, 200)
   const { bucket: minute, ...stats } = db.prepare('SELECT * FROM measurements WHERE pose_count IS NOT NULL').get()
   assert.ok(Number.isInteger(minute))
-  assert.deepEqual(stats, extended)
+  assert.deepEqual(stats, { ...extended, ...noTails })
   assert.equal((await measure(request(payload), env, session)).status, 200)
+  assert.equal((await measure(request({ ...extended, ...tails }), env, session)).status, 200)
+  const { bucket: latest, ...sample } = db.prepare('SELECT * FROM measurements WHERE pose_p99_ms IS NOT NULL').get()
+  assert.ok(Number.isInteger(latest))
+  assert.deepEqual(sample, { ...extended, ...tails })
 })
 
 test('a rota bloqueia amostras identificadas, incoerentes, grandes ou fora da cota', async () => {
@@ -66,6 +74,9 @@ test('a rota bloqueia amostras identificadas, incoerentes, grandes ou fora da co
     { active_ms: 7999 }, { raf_fps: 70 }, { draw_count: 1.5 }, { draw_p95_ms: null }, { raf_pauses: 481 },
     { draw_pauses: undefined }]) {
     assert.equal((await measure(request({ ...payload, ...changes }), env, session)).status, 400)
+  for (const changes of [{ raf_p99_ms: null }, { draw_p99_ms: 71 }, { pose_p99_ms: 8001 }, { render_p99_ms: -1 },
+    { render_p99_ms: undefined }, { pose_p99_ms: 103.001 }, { raf_p95_ms: null, raf_count: 1, raf_fps: 0.13 }])
+    assert.equal((await measure(request({ ...payload, ...diagnostic, ...tails, ...changes }), env, session)).status, 400)
   }
   for (const changes of [{ pose_count: 1 }, { render_p95_ms: 2 }, { ...diagnostic, captures: undefined },
     { ...diagnostic, x: 2 }, { ...diagnostic, t: 0 }, { ...diagnostic, captures: 120 }, { ...diagnostic, captures: -1 },
@@ -128,7 +139,7 @@ test('o link explícito mede RAF e desenhos separados, ignora entrada, rotação
   assert.equal(first.policy, 'origin')
   assert.equal(first.scope, 'same-origin')
   assert.deepEqual(first.data, { ...payload, mode: 'global', raf_count: 400, draw_count: 81,
-    raf_fps: 50, draw_fps: 10.13, raf_p95_ms: 20, draw_p95_ms: 100, draw_pauses: 79 })
+    raf_fps: 50, draw_fps: 10.13, raf_p95_ms: 20, draw_p95_ms: 100, raf_p99_ms: 20, draw_p99_ms: 100, draw_pauses: 79 })
   page.innerWidth = 800
   page.innerHeight = 390
   page.dispatchEvent(new Event('orientationchange'))
@@ -194,7 +205,7 @@ test('O ensaio distingue movimento, desenhos repetidos e capturas sem enviar pos
   const moving = finish(8000)
   assert.deepEqual(moving, { ...payload, raf_count: 1, raf_fps: 0.13, raf_p95_ms: null,
     draw_count: 20, draw_fps: 2.5, draw_p95_ms: 180, pose_count: 8, pose_p95_ms: 180, pose_pauses: 1,
-    captures: 2, render_p95_ms: 8.71 })
+    captures: 2, render_p95_ms: 8.71, raf_p99_ms: null, draw_p99_ms: 180, pose_p99_ms: 180, render_p99_ms: 50 })
   pose.x++
   capture++
   draw(8020, 1)
@@ -216,7 +227,7 @@ test('O ensaio distingue movimento, desenhos repetidos e capturas sem enviar pos
   assert.equal(page.orbeFrame, undefined)
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
-  for (const migration of ['0003_measurements', '0004_motion'])
+  for (const migration of ['0003_measurements', '0004_motion', '0005_percentiles'])
     db.exec(readFileSync(new URL('../migrations/' + migration + '.sql', import.meta.url), 'utf8'))
   const env = environment(db)
   for (const raw of posts)

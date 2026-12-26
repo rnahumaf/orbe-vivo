@@ -12,6 +12,10 @@ export function mala3D(m, itens, noChao = false) {
   m.caixa(0, 0, altura - 0.25, 5.65, 2.85, 0.65, cobre)
   for (const x of [-1.65, 1.65]) m.caixa(x, 0, altura / 2, 0.45, 2.98, altura + k, grafite)
   m.caixa(0, -1.48, altura / 2, 1.6, 0.1, 0.7, claro)
+  const tool = itens?.find((o) => o.type === 'microssonda' && o.durability)
+  const sample = itens?.find((o) => o.type === 'amostra')
+  if (tool) part3D(m.junta(-2.7, 0, altura - 1.35), tool)
+  if (sample) part3D(m.junta(2.5, 0, altura - 0.4), sample)
 }
 
 export function headTurn(s, giro) {
@@ -33,11 +37,12 @@ export function robo3D(lote, s, corpo, fase = 0) {
   const carga = hands(p)
   const livres = [1, 2].filter((index) => !carga.some((o) => o.pinca === index))
   const low = s.distant
+  const coat = s.expedition?.science ? material.tinta : material.metal
   const work = ['escavação', 'desmontagem'].includes(s.plan?.kind)
   const reach = work ? 1.5 + Math.sin(s.t * 6) : 0
   m.caixa(0, 0, 2.9, 5.45, 6, 2.65, dark)
-  m.caixa(0, 0, 4.45, 6, 6, 1.2, teal)
-  m.caixa(0, 0, 5.18, 5.96, 5.92, 0.34, white)
+  m.caixa(0, 0, 4.45, 6, 6, 1.2, teal, coat)
+  m.caixa(0, 0, 5.18, 5.96, 5.92, 0.34, white, coat)
   if (p.bagWorn) mala3D(m.junta(0, -3.6, 3), p.items.filter((o) => !o.pinca))
   for (const k of [-1, 1]) {
     const phase = k > 0 ? (corpo.spinL ?? p.spinL) : (corpo.spinR ?? p.spinR)
@@ -80,8 +85,16 @@ export function robo3D(lote, s, corpo, fase = 0) {
   m.cilindro(0, 0, 5, 0.95, 3.45, dark, 14)
   m.cilindro(0, 0, 6.25, 1.3, 0.71, gold, 14)
   const head = m.junta(0, 0, 0, headTurn(s, giro))
-  head.caixa(0, 0, 9, 5.8, 4.1, 3.28, white)
-  head.caixa(0, 2.03, 9, 5.3, 1.36, 2.42, dark)
+  head.caixa(0, 0, 9, 5.8, 4.1, 3.28, white, coat)
+  head.caixa(0, 2.03, 9, 5.3, 1.36, 2.42, dark, coat)
+  if (coat === material.tinta && !low) {
+    for (const side of [-1, 1]) {
+      head.caixa(side * 2.91, 0, 9, 0.12, 3.26, 2.58, dark, coat)
+      head.caixa(side * 2.99, 0.37, 9, 0.12, 1.19, 0.42, off ? dark : 0x6fe4c9, off ? coat : material.luz)
+    }
+    m.cilindro(2.44, -4.27, 5.85, 0.095, 6.15, dark, 6, coat)
+    m.cilindro(2.44, -4.27, 12, 0.25, 0.45, gold, 8, off ? coat : material.luz)
+  }
   const dust = p.dust > 0.38
   for (const k of [-1, 1]) {
     const x = k * 1.25
@@ -90,7 +103,7 @@ export function robo3D(lote, s, corpo, fase = 0) {
     head.tubo([x, 2.97, 9], [x, 3, 9], 0.28, off ? dark : 0x82ffff, 10, off ? material.vidro : material.luz)
   }
   m.cilindro(0, -0.45, 10.35, 0.49, 2, dark)
-  m.caixa(0, -0.45, 12.36, 7.8, 5.5, 0.4, white)
+  m.caixa(0, -0.45, 12.36, 7.8, 5.5, 0.4, white, coat)
   for (let i = 0; i < 6; i++)
     for (let j = 0; j < 4; j++) {
       const coberta = (i * 7 + j * 5) % 24 < p.dust * 24

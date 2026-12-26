@@ -31,6 +31,7 @@ async function station(t, hash = '') {
     readyState = 1
     sent = []
     constructor(url, protocols) {
+      this.url = url.href
       this.protocols = protocols
       sockets.push(this)
     }
@@ -71,6 +72,20 @@ async function station(t, hash = '') {
   if (!hash) first.snapshot()
   return { sockets, first, link, element, page, session }
 }
+
+test('Nival usa o mesmo destino no cadastro, no link pessoal e na reconexão do rádio', async (t) => {
+  const { sockets, element } = await station(t, '?mundo=nival&medir=1#convite=cadastro')
+  assert.equal(location.hash, '')
+  element('username').value = 'trilha'
+  await element('account').onsubmit(new Event('submit'))
+  assert.equal(element('new-link').value, origin + '/?mundo=nival#orbe=trilha.' + 'w'.repeat(24))
+  element('continue').onclick()
+  assert.equal(sockets[0].url, 'wss://estacao.test/api/radio?mundo=nival')
+  sockets[0].snapshot()
+  sockets[0].onclose({ code: 1006 })
+  await tick(t, 1000)
+  assert.equal(sockets[1].url, sockets[0].url)
+})
 
 test('o cadastro fixa a conta antes da primeira conexão mesmo com troca do cookie durante a cópia', async (t) => {
   const { sockets, element, session, link } = await station(t, '#convite=cadastro')

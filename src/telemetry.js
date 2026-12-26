@@ -4,10 +4,10 @@ import { instruments } from './weather.js'
 import { telemetria } from './robo.js'
 
 const episodes = new Set(['entrada', 'saida', 'descoberta', 'maturacao_observada', 'perda_observada',
-  'descendente', 'plantio', 'reparo', 'alerta', 'achado', 'explorador', 'ensaio', 'tunel', 'sinal'])
+  'descendente', 'plantio', 'reparo', 'alerta', 'achado', 'explorador', 'ensaio', 'tunel', 'sinal', 'afloramento', 'medida', 'amostra', 'microssonda'])
 
 // A autobiografia contém só episódios observados pelo próprio robô, com data
-// e origem. Uma hipótese do modelo nunca se torna uma leitura instrumental.
+// e origem. Uma hipótese nunca se torna uma leitura instrumental.
 export function witness(s, type, data) {
   if (!s || !episodes.has(type) || (data.orbe ?? data.player ?? s.player) !== s.player) return
   const text = data.texto ?? data.resultado ?? data.label

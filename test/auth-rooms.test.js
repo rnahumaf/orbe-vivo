@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
-import { enter, identify, leave } from '../cloud/auth.js'
+import { enter, identify, leave, planetRoom } from '../cloud/auth.js'
 
 const digest = (s) => createHash('sha256').update(s).digest('hex')
 const migration = (name) => readFileSync(new URL('../migrations/' + name + '.sql', import.meta.url), 'utf8')
@@ -110,7 +110,11 @@ test('Duas vagas e nomes independentes por sala, com métricas apenas no ensaio 
   const login = await post({ name: 'NORTE', code })
   assert.equal(login.headers.get('Server-Timing'), 'd1read;dur=4, d1write;dur=1, d1ms;dur=1')
   assert.equal((await session(login)).player, account.player)
-  const logout = await leave(new Request(address), env, await session(login), env.PLANET.getByName(account.room))
+  assert.equal(planetRoom(account.room, 'nival'), account.room)
+  assert.equal(planetRoom(main.room, 'nival'), 'nival-v1')
+  assert.equal(planetRoom(main.room, null), 'aurora-v1')
+  assert.equal(planetRoom(main.room, account.room), null)
+  const logout = await leave(new Request(address), env, await session(login))
   assert.equal(logout.headers.get('Server-Timing'), 'd1read;dur=3, d1write;dur=1, d1ms;dur=0.75')
   assert.equal(await session(login), null)
   assert.equal((await session(trial)).player, account.player)
@@ -159,8 +163,9 @@ test('Só um lote de recuperação pode trocar o link, revogar os cookies e pres
   assert.equal(await session(second), null)
   assert.equal((await session(other)).room, 'aurora-v1')
   assert.equal(renewed.player, player)
-  assert.deepEqual(revocations, [{ room: 'aurora-v1', url: 'https://planet/revoke-player',
-    method: 'POST', headers: { player, keep: renewed.digest } }])
+  assert.deepEqual(revocations, ['aurora-v1', 'nival-v1'].map((room) => ({
+    room, url: 'https://planet/revoke-player', method: 'POST', headers: { player, keep: renewed.digest },
+  })))
   assert.equal(db.prepare('SELECT COUNT(*) AS n FROM recovery').get().n, 0)
   assert.equal((await post({ recovery })).status, 401)
   assert.equal((await post({ name: 'ponte', code })).status, 401)

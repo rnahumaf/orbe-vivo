@@ -25,7 +25,7 @@ function planet(t) {
     },
   }
   function open() {
-    const app = new Life(new PlanetStore(storage), undefined, '', true)
+    const app = new Life(new PlanetStore(storage), { demonstration: true })
     if (app.s) {
       app.s.pause = false
       app.s.reason = ''
@@ -141,8 +141,8 @@ test('apagão e reinício preservam as duas filas, a autoria e o atraso das obse
     assert.equal(view.player, orb.player)
     assert.ok(view.t <= app.s.t - 1)
     assert.equal(view.acoustic.at, view.t)
-    assert.deepEqual(view.link.receipts.map((r) => r.status), ['recusado', 'recusado'])
-    assert.ok(view.link.receipts.every((r) => r.at <= view.t && /sem modelo/.test(r.error)))
+    assert.deepEqual(view.link.receipts.map((r) => r.status), ['recebido', 'recebido'])
+    assert.ok(view.link.receipts.every((r) => r.at <= view.t && r.error === undefined))
     const rows = radio.journal(orb, Infinity, 'conversa').rows
     assert.ok(rows.every((r) => r.n <= view.sequence))
     assert.deepEqual(rows.filter((r) => r.tipo === 'voz').map((r) => r.texto), [voice(orb, 1), voice(orb, 2)])

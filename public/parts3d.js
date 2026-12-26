@@ -6,9 +6,30 @@ const rubber = 0x253239, silver = 0xb1beb4, copper = 0xf09344
 // Uma única geometria por peça, no chão e na pinça. O raio do encaixe
 // também regula a abertura dos dedos do manipulador.
 export function gripSize(o) {
+  if (o.type === 'amostra') return 0.9
+  if (o.type === 'microssonda') return 0.52
   if (o.type === 'explorador') return 1.9
   if (o.type === 'pilha') return [0.48, 0.88, 0.65, 1.1, 0.6, 1.3, 1.6, 0.8][o.variant ?? 0]
   return (o.type === 'platina' ? 0.54 : 1.56) * (o.scale ?? 1)
+}
+
+// Faces planas de um veio aflorado. A cor da fratura só muda depois da
+// leitura do espectrômetro. A rocha matriz permanece após a extração.
+export function afloramento(m, available, composition) {
+  const mineral = composition?.startsWith('Magnetita') ? 0x9badbf :
+    composition?.startsWith('Calcopirita') ? 0xd79056 : composition ? 0xe5be70 : 0xb79e81
+  for (let i = 0; i < 7; i++) {
+    const a = 2.4 * i
+    const x = Math.cos(a) * (1.1 + i * 0.55), y = Math.sin(a) * (1.1 + i * 0.27)
+    const r = 1.96 - i * 0.15, h = 0.86 + 0.4 * Math.sin(a)
+    m.tubo([x, y, -0.54], [x + 0.47, y - 0.35, h], r, i % 2 ? 0x51414b : 0x65505b, 5, material.concreto, r * 0.7)
+    m.tubo([x + 0.47, y - 0.35, h], [x + 0.6, y - 0.43, h + 0.21], r * 0.7, mineral, 5, material.vidro, r * 0.47)
+  }
+  if (available) for (const k of [-1, 0, 1]) {
+    const end = [k * 1.42, 0.25, k ? 2.05 : 3.2]
+    m.tubo([k * 0.76, 0.56, 0.12], end, 0.67, mineral, 5, material.vidro, 0.58)
+    m.tubo(end, [k * 1.64, 0.1, end[2] + 0.43], 0.58, 0xffdf96, 5, material.vidro, 0.06)
+  }
 }
 
 export function part3D(m, o) {
@@ -17,6 +38,19 @@ export function part3D(m, o) {
   const box = (x, y, z, a, b, c, color, pitch) => m.caixa(x*r, y*r, z*r, a*r, b*r, c*r, color, material.metal, pitch)
   const disk = (z, w, h, color) => m.cilindro(0, 0, z*r, w*r, h*r, color, 14)
   switch (o.type) {
+    case 'amostra':
+      m.cilindro(0, 0, 0, r, 0.25, silver, 8, material.tinta)
+      m.cilindro(0, 0, 0.25, r * 0.84, 1.38, 0xdd9e50, 6, material.vidro)
+      m.cilindro(0, 0, 1.63, r, 0.35, rubber, 8, material.tinta)
+      m.cilindro(0, 0, 1.98, 0.69, 0.065, 0xffc469, 8, material.luz)
+      break
+    case 'microssonda':
+      m.cilindro(0, 0, 0, r, 1.95, silver, 8, material.tinta)
+      m.cilindro(0, 0, 0.52, r + 0.03, 0.8, rubber, 8, material.borracha)
+      m.cilindro(0, 0, 1.26, r + 0.05, 0.2, o.durability ? 0x64eac2 : copper, 8, material.luz)
+      m.cilindro(0, 0, 1.95, r, 0.58, copper, 7, material.tinta, 0.18)
+      if (o.durability) m.cilindro(0, 0, 2.53, 0.18, 1.44, silver, 6, material.vidro, 0.045)
+      break
     case 'explorador':
       m.caixa(0, 0, 1, 2.82, 3.6, 1.44, 0xef9a43)
       m.caixa(0, 0.44, 2.25, 1.81, 1.82, 1.1, silver)

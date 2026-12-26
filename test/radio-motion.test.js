@@ -18,7 +18,7 @@ const { Planet } = await import('../cloud/planet.js').finally(() => hook.deregis
 
 function laboratory() {
   const store = { current: () => null, budget: () => ({}), start(s) { s.id = 1 }, save() {} }
-  const app = new Life(store, undefined, '', true)
+  const app = new Life(store, { demonstration: true })
   const radio = app.station = new Station(app, C, codec)
   app.start()
   app.s.identity = 'azul'
@@ -71,7 +71,7 @@ test('o socket recebe só o próprio pulso e a rotação já propagada entre dua
   assert.deepEqual(opposite.map(([t]) => t), Array.from({ length: steps - 1 }, (_, i) => (i + 1) / 20))
   assert.ok(opposite.every((point) => point[1] !== expected[0][1] && point[5] < 0 && point[6] > 0))
   for (const { packets } of radio.checkpoint()) for (const packet of packets)
-    assert.deepEqual(Object.keys(packet).sort(), ['arrival', 'budget', 'data', 'memory'])
+    assert.deepEqual(Object.keys(packet).sort(), ['arrival', 'data', 'memory'])
 })
 
 test('a pausa conserva os extremos, sem duplicar poses nem inventar movimento por arredondamento', () => {

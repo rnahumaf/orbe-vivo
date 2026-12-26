@@ -140,8 +140,7 @@ header nav,
 .actions,
 form,
 [role='group']:not([hidden]),
-.life-row,
-.money {
+.life-row {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -265,21 +264,8 @@ footer .vital.alerta {
 .entry.photo.expanded img {
   width: 100%;
 }
-#status {
-  color: var(--copper);
-  margin-left: auto;
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: rgba(229, 155, 92, 0.12);
-  border: 1px solid rgba(229, 155, 92, 0.25);
-}
 #bag {
   color: #b6ded5;
-}
-#spend {
-  margin-left: auto;
-  color: var(--muted);
 }
 .notice {
   padding: 5px var(--pad);
@@ -288,46 +274,10 @@ footer .vital.alerta {
   border-bottom: 1px solid rgba(232, 155, 92, 0.34);
   font-size: 12.5px;
 }
-main {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(316px, 27vw, 410px);
-  flex: 1;
-  min-height: 0;
-  transition: grid-template-columns 200ms ease;
-}
-body.cinema main {
-  grid-template-columns: minmax(0, 1fr) 0px;
-}
-body.cinema aside {
-  display: none;
-}
-#map,
-aside {
-  position: relative;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px;
-}
-#map {
-  container-type: inline-size;
-}
 .tools,
 .hd,
 .life-row {
   justify-content: space-between;
-}
-.tools {
-  gap: 7px;
-}
-.tools [role='group'] {
-  gap: 4px;
-  max-width: 100%;
-}
-.tools button, .tools select {
-  padding-inline: 8px;
 }
 #zoom {
   margin-left: auto;
@@ -470,19 +420,6 @@ aside {
   font-size: 11px;
 }
 
-#missao {
-  padding: 6px 3px 8px;
-}
-.identificador {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--action-hi);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 1.3px;
-  text-transform: uppercase;
-}
 #welcome {
   font-size: clamp(21px, 2vw, 30px);
   letter-spacing: -0.03em;
@@ -499,41 +436,6 @@ aside {
   font-size: 14px;
   min-height: 41px;
 }
-#cover small {
-  display: block;
-  margin-top: 8px;
-  text-align: center;
-  font-size: 11.5px;
-}
-#radio {
-  padding: 16px 0 0;
-  border-top: 1px solid var(--line);
-  margin-top: 20px;
-}
-#radio .identificador {
-  color: var(--copper);
-  cursor: pointer;
-  letter-spacing: 0.8px;
-}
-#radio summary::after {
-  content: '+';
-  font-size: 15px;
-  line-height: 1;
-}
-#radio[open] summary::after {
-  content: '−';
-}
-#estado-radio {
-  margin-left: auto;
-  color: var(--muted);
-  font-weight: 400;
-  text-transform: none;
-  letter-spacing: normal;
-}
-body:not(.previa) #radio {
-  padding-top: 11px;
-  margin-top: 13px;
-}
 #transporte {
   margin-top: 12px;
   color: #b4edaa;
@@ -546,22 +448,6 @@ body:not(.previa) #radio {
   margin-top: 9px;
   font-size: 13.5px;
   color: #f9e0bb;
-}
-.contadores {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1.3fr;
-  color: var(--muted);
-  font-size: 12px;
-  margin-top: 12px;
-}
-.contadores span + span {
-  border-left: 1px solid var(--line);
-  padding-left: 16px;
-}
-.contadores b {
-  font-size: 21px;
-  display: block;
-  color: white;
 }
 #montagens small {
   display: block;
@@ -585,12 +471,6 @@ body:not(.previa) #radio {
   text-align: center;
   min-width: 38px;
   color: #c5ded5;
-}
-aside {
-  background: var(--surface);
-  border-left: 1px solid var(--line);
-  padding: 16px;
-  overflow: auto;
 }
 #feed,
 #details,
@@ -762,18 +642,6 @@ aside {
   background: rgba(18, 34, 31, 0.94);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 }
-#chat {
-  flex-wrap: nowrap;
-  gap: 6px;
-}
-#chat input {
-  flex: 1;
-  background: #0c1418;
-  padding: 5px 10px;
-}
-#chat input::placeholder {
-  color: #6f8f85;
-}
 dialog {
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -790,8 +658,7 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 dialog p,
-dialog form,
-dialog .money {
+dialog form {
   margin: 10px 0;
 }
 dialog form {
@@ -837,38 +704,6 @@ dialog .error:empty {
   flex: 1;
   min-width: 170px;
 }
-.money {
-  border-top: 1px solid var(--line);
-  padding-top: 12px;
-  color: var(--muted);
-}
-.money div {
-  flex: 1;
-  min-width: 115px;
-  font-size: 12px;
-}
-.money b {
-  display: block;
-  color: #5cdcb7;
-  font-size: 18px;
-  margin-top: 3px;
-}
-#forecast {
-  color: var(--copper);
-}
-meter {
-  display: block;
-  width: 100%;
-  height: 16px;
-  accent-color: var(--action-hi);
-}
-meter::-webkit-meter-optimum-value {
-  background: linear-gradient(90deg, #299b83, #52d6b1);
-}
-#balance {
-  display: block;
-  margin: 4px 0 16px;
-}
 .tablewrap {
   overflow: auto;
   max-height: 220px;
@@ -898,185 +733,23 @@ th {
   position: sticky;
   top: 0;
 }
-@media (max-width: 1060px) {
-  header {
-    grid-template-columns: auto 1fr auto;
-    row-gap: 2px;
-  }
-  #time {
-    grid-area: 2 / 1 / 3 / 3;
-    border: none;
-    padding: 0;
-    font-size: 12px;
-  }
-  #status {
-    justify-self: start;
-    margin-left: 0;
-  }
-  header nav {
-    grid-area: 1 / 3 / 3 / 4;
-  }
-}
-@container (max-width: 948px) {
-  .tools button, .tools select {
-    padding-inline: 5px;
-  }
-}
-@media (max-height: 509px) {
-  body {
-    overflow: auto;
-  }
-}
-@media (max-width: 780px) {
-  body {
-    height: auto;
-    min-height: 100dvh;
-    overflow: auto;
-  }
-  header {
-    grid-template-columns: 1fr auto;
-    row-gap: 6px;
-  }
-  header nav {
-    grid-area: 3 / 1 / 4 / -1;
-    width: 100%;
-  }
-  header nav button {
-    flex: 1 0 auto;
-    padding-inline: 4px;
-    font-size: 12px;
-  }
-  main {
-    grid-template-columns: 100%;
-    grid-template-rows: minmax(420px, 60vh) minmax(430px, auto);
-  }
-  aside {
-    border: 0;
-    border-top: 1px solid var(--line);
-  }
-  #spend {
-    margin-left: 0;
-  }
-  .log, #details {
-    max-height: 40vh;
-  }
-  body.cinema main {
-    grid-template-rows: 76vh;
-  }
-  #map {
-    padding: 8px;
-  }
-}
-@container (max-width: 480px) {
-  .tools [role='group']:first-child {
-    display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr);
-    width: 100%;
-  }
-  .previa .tools [role='group']:first-child {
-    display: block;
-  }
-  .previa #mode {
-    width: 100%;
-  }
-  .tools select,
-  .tools button {
-    padding-inline: 3px;
-  }
-  #zoom {
-    margin: 0;
-    justify-content: space-between;
-    width: 100%;
-  }
-  .hud-bottom-left {
-    max-width: calc(100% - 20px);
-  }
-  #inspect-hud:not([hidden]) + #scale-hud {
-    display: none;
-  }
-  #hint {
-    font-size: 11px;
-  }
-}
-@container (max-width: 406px) {
-  #zoom {
-    display: grid;
-    grid-template-columns: 1fr minmax(80px, 1.4fr) 1fr minmax(72px, 1.3fr);
-  }
-  #rotate-reset {
-    width: 100%;
-  }
-  #center {
-    grid-area: 2 / 4;
-  }
-}
-@media (pointer: coarse) {
-  #less,
-  #more {
-    min-width: 44px;
-  }
-  #latest {
-    bottom: 64px;
-  }
-  input,
-  button,
-  select,
-  dialog form input,
-  dialog form select {
-    min-height: 44px;
-  }
-}
-
-/* Estação e rádio */
-body.opening > :is(header,main,.notice) { visibility: hidden }
 #entry {
   width: min(94vw, 360px);
   padding: 26px;
 }
 #entry::backdrop { background: #0c1418 }
-#entry b, #missao h2, #chart-title, .metrics label:first-child { color: var(--action-hi) }
+#entry b, #chart-title, .metrics label:first-child { color: var(--action-hi) }
 #entry h2 { margin-top: 12px; font-size: 23px }
 #entry p:not(.error) { font-size: 13px; color: var(--muted) }
 #entry :is(form,#created) { display: grid; gap: 14px }
 #entry :is(button,input) { min-height: 44px; width: 100% }
-#entry input, #voice { font-size: 16px }
+#entry input { font-size: 16px }
 #entry button { font-size: 14px }
 #entry #lost { text-align: left; color: var(--action-hi); background: none; border: 0; padding-inline: 0 }
 #entry small { line-height: 1.55 }
 #entry input[readonly] { font-family: monospace; font-size: 14px }
-#prefs input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--action-hi) }
-body.cloud :is(#budget,#pause,#runs,#invite,#spend),
-body:not(.cloud) #logout,
-#radio, #progresso, aside #channel:not([hidden]), #touch { display: none }
-#clock { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px }
-#clock #time { grid-area: auto }
-#signal, #receipt, .metrics label:nth-child(2) { color: var(--copper) }
-#signal { font-size: 13px }
-#receipt { font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere }
-#receipt:empty { display: none }
-#missao { border: 0; padding: 0 }
-#range-info { display: block; margin-top: 3px }
-#controls summary {
-  border: 1px solid var(--line);
-  background: var(--surface-2);
-  min-height: 36px;
-  text-align: center;
-  padding: 8px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
-#cmd b { margin-right: auto; color: var(--action-hi) }
-#cmd { border-top: 0 }
-#intent-row, .metrics, #extras {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-#intent-row { justify-content: space-between }
-#intent { font-size: 12px; color: var(--muted) }
+body.cloud :is(#pause,#runs,#invite), body:not(.cloud) #logout { display: none }
+.metrics, #extras { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
 #observations { width: min(94vw, 796px) }
 #observations .actions, #extras { margin-block: 10px }
 #observations footer { padding: 10px 0 }
@@ -1100,137 +773,4 @@ body:not(.cloud) #logout,
   padding: 22px;
   background: #101b20;
   color: var(--muted);
-}
-.waiting #world > :not(#waiting), .waiting .tools { visibility: hidden }
-.waiting #feed, .waiting #details { visibility: hidden }
-.waiting #touch, .previa #touch { display: none }
-.disconnected #receipt { color: var(--muted) }
-.disconnected #cmd, .disconnected #chat { opacity: 0.55; pointer-events: none }
-@media(max-width: 1060px) {
-  #clock { grid-area: 2 / 1 / 3 / 3 }
-}
-@media(max-width: 780px) {
-  body {
-    height: 100dvh;
-    min-height: 525px;
-    overflow: auto;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    gap: 3px;
-    padding: 6px 10px;
-  }
-  header nav { width: auto; gap: 5px }
-  header nav button { padding-inline: 10px; min-height: 44px }
-  .cloud :is(.brand,#status) { display: none }
-  #clock { gap: 0; flex-direction: column; align-items: flex-start }
-  #clock #time { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42vw }
-  .cloud #time { width: auto }
-  .cloud:not(.cinema) #time { font-size: 15px; color: var(--action-hi); font-weight: 600; width: auto }
-  #clock #signal {
-    position: absolute;
-    z-index: 5;
-    left: max(11px, env(safe-area-inset-left));
-    top: calc(110px + env(safe-area-inset-top));
-    padding: 3px 7px;
-    border-radius: 5px;
-    font-size: 12px;
-    background: var(--surface-glass);
-    pointer-events: none;
-  }
-  #signal:empty, body:not(.cloud) #clock #signal { display: none }
-  #unit, #hint, .hud-top-left, #scale, #peek-toggle, #rotate-reset, #rotate-right, #rotate-left { display: none }
-  main { grid-template-rows: minmax(216px, 1fr) auto }
-  body.cinema main { grid-template-columns: 100%; grid-template-rows: 1fr }
-  #map { padding: 0; gap: 0 }
-  #map .tools {
-    z-index: 4;
-    position: absolute;
-    top: 5px;
-    left: 6px;
-    right: 6px;
-    display: flex;
-    gap: 4px;
-    pointer-events: none;
-  }
-  #map .tools [role=group] {
-    display: flex;
-    width: auto;
-    padding: 0;
-    gap: 4px;
-    pointer-events: auto;
-    max-width: 100%;
-  }
-  #map .tools button, #map .tools select { font-size: 12px; min-height: 44px; padding: 4px 7px }
-  #map .tools #mode { min-width: 102px; font-size: 14px; max-width: 116px }
-  #map #zoom { display: flex; gap: 4px; width: auto; margin-left: auto }
-  #map #zoom :is(#less,#more) { min-width: 44px; font-size: 19px }
-  #map .world { border-radius: 0 }
-  .hud-top-right { top: 86px }
-  aside { gap: 6px; padding: 8px 12px; height: min(46dvh, 294px); min-height: 265px }
-  aside > * { flex-shrink: 0 }
-  aside #feed { min-height: 52px; flex: 1 }
-  .previa aside { min-height: 310px }
-  .waiting aside { min-height: 128px }
-  #controls summary, body:not(.driving) #controls, body:not(.previa):not(.waiting) #missao,
-  body.driving aside > :not(#controls,#touch,#receipt,#missao) { display: none }
-  #cmd { gap: 3px 8px; padding: 0; border: none }
-  #cmd label { font-size: 14px }
-  #cmd input { min-height: 44px }
-  #cmd :is(button,select), #touch button { min-height: 44px; font-size: 14px }
-  #tool { font-size: 16px }
-  #touch { display: flex; gap: 8px; margin-top: auto }
-  #touch button { flex: 1 }
-  #chat { margin-block: 0 }
-  #chat :is(input,button), #intent { min-height: 44px }
-  #receipt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0 }
-  #observations .actions { justify-content: flex-start }
-  #observations :is(button,select) { min-height: 44px }
-}
-@media(max-width: 384px) {
-  .cloud header nav button { padding-inline: 5px }
-  #map #zoom :is(#less,#more) { display: none }
-  #cmd :is(button,select) { padding-inline: 5px }
-}
-@media(max-height: 520px) and (orientation: landscape) {
-  body { min-height: 335px }
-  header { padding-block: 4px }
-  .cloud header { display: flex; flex-wrap: nowrap }
-  .cloud #time { display: none }
-  .cloud header #clock #signal { position: static; display: block; font-size: 12px }
-  .cloud #status { display: none }
-  main { grid-template-columns: minmax(0,1fr) 300px; grid-template-rows: minmax(0,1fr) }
-  aside { height: auto; min-height: 0; max-height: none; padding: 8px; gap: 6px }
-  #cmd { padding: 4px 0; gap: 4px }
-  #map { padding: 5px }
-  #unit, #scale, #rotate-left, #rotate-right, #rotate-reset, #peek-toggle { display: none }
-  #map .tools [role=group], #map #zoom { display:flex; width:auto }
-}
-
-body.cloud #time { font-variant-numeric: tabular-nums }
-@media (pointer: coarse) {
-  #controls summary { min-height: 44px }
-  #graph { height: min(20dvh, 170px) }
-}
-@media(max-width: 780px) {
-  .cloud header { flex-wrap: nowrap }
-  .cloud #clock { flex-shrink: 0 }
-  .cloud header nav { flex-wrap: nowrap }
-  .cloud header nav button { flex: 0 1 auto; padding-inline: 7px }
-  #observations .hd, #team .hd {
-    position: sticky; top: -16px; padding-block: 6px; background: var(--surface); z-index: 1;
-  }
-  #observations .hd #period { order: 3 }
-  #observations { padding: 12px }
-  #controls #cmd { padding: 0 }
-  #controls #cmd label { height: 44px }
-  .driving aside #receipt { min-height: 18px }
-  .driving:not(.waiting):not(.previa) aside { height: auto; min-height: 262px }
-}
-@media(max-width: 365px) {
-  .cloud header nav button { padding-inline: 4px }
-  .cloud header { padding-inline: 6px }
 }

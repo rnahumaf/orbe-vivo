@@ -2,7 +2,7 @@ import { manipulations, operate } from './machines.js'
 import { aoAlcance, canCarryMore, dist, door, hands, label, portable, UNIT, vivo } from '../public/land.js'
 import { bearing } from '../public/planet.js'
 import { act, interrupt, note } from './body.js'
-import { factory } from './crew.js'
+import { avaliarExtracao } from './cultivo.js'
 import { disponiveis, desmontavel } from './crafting.js'
 import { draw } from './resources.js'
 import { instruments } from './weather.js'
@@ -12,41 +12,10 @@ import { stackOptions, supporting } from './balance.js'
 import { connected, detach, fittings } from './rigging.js'
 import { tunnelOptions } from './tunnels.js'
 import { survey, pileReading } from './survey.js'
+import { expeditionCommands, flyExpedition, issueOrder } from './expedition.js'
 import { launch } from './scouts.js'
 
 const target = (o) => 'v' + o.id
-const limits = {
-  velocidade: [70, 115, 10], margem: [25, 75, 10], dispersao: [0, 50, 8], rumo: [-90, 90, 15],
-}
-export const policy = Object.entries(limits).map(([key, [min, max, step]]) =>
-  key + ' entre ' + min + ' e ' + max + ', passo máximo ' + step).join('. ')
-
-export function tune(s, plan) {
-  const { acao, ajustes, texto } = plan
-  if (!['manter', 'ajustar', 'restaurar'].includes(acao) || typeof texto !== 'string' ||
-      !texto.trim() || texto.length > 600) throw new Error('Plano inválido.')
-  const current = s.pilot.profile
-  const next = acao === 'restaurar' ? { ...factory } : { ...current }
-  if (acao === 'ajustar') {
-    if (!ajustes || !Object.keys(ajustes).length) throw new Error('Ajuste ausente.')
-    for (const [key, value] of Object.entries(ajustes)) {
-      if (!Object.hasOwn(limits, key)) throw new Error('Parâmetro desconhecido.')
-      const [min, max, delta] = limits[key]
-      if (!Number.isInteger(value) || value < min || value > max || Math.abs(current[key] - value) > delta)
-        throw new Error('Ajuste fora dos limites de fábrica.')
-      next[key] = value
-    }
-  }
-  s.goal = texto.trim()
-  s.pilot.profile = next
-  if (acao === 'restaurar') {
-    s.pilot.course = null
-    s.pilot.failures = 0
-    s.alarm = 0
-  }
-  return { texto: s.goal, acao, perfil: next }
-}
-
 function explore(s, course, short = false) {
   return { ato: 'explorar', rumo: course, trecho: short ? 'curta' : 'media', marcha: 'rapida', acordar: 'vida', alerta: true }
 }
@@ -58,7 +27,7 @@ function emergency(s, emit, meteo) {
     if (pilot.evacuating) {
       pilot.evacuating = false
       interrupt(s, emit, 'Alerta encerrado')
-      if (p.inside && !p.desligado) act(s, { ato: 'sair' }, emit)
+      if (p.inside && !p.desligado && !pilot.recovery) act(s, { ato: 'sair' }, emit)
     }
     return false
   }
@@ -155,13 +124,13 @@ export function autopilot(s, emit) {
   const stalled = s.attempts || s.feedback?.deslocamentoM < 0.05 || s.feedback?.desvio
   pilot.failures = stalled ? Math.min(8, pilot.failures + 1) : 0
   if (stalled && s.lastAction?.alvo) pilot.avoid = Number(s.lastAction.alvo.slice(1))
-  act(s, choose(s), emit)
+  if (!flyExpedition(s, meteo, emit, commands, control)) act(s, choose(s), emit)
 }
 
 // O comando só pode referir-se a uma das operações que o próprio orbe
 // oferece neste instante. Nunca aceite posições ou inventário do cliente.
 export function commands(s) {
-  const p = s.body, choices = []
+  const p = s.body, choices = expeditionCommands(s)
   const add = (title, ato, more = {}) => {
     const action = { ato, ...more }
     choices.push({ title, code: Object.values(action).join('/'), action })
@@ -193,17 +162,21 @@ export function commands(s) {
       if (o.type === 'condensador') add('Recolher água', 'coletar', ref)
       if (o.type === 'mala' && !p.bagWorn) add('Acoplar mala', 'pegar_mala', ref)
       if (vivo(o)) {
-        add('Extrair broto · ' + nome, 'extrair', ref)
+        if (!avaliarExtracao(s, o).erro) add('Extrair broto · ' + nome, 'extrair', ref)
         add('Regar ' + nome, 'regar', ref)
       }
-      if (desmontavel(o)) add('Desmontar ' + nome, 'desmontar', ref)
+      const base = s.root.exoplanet === 1 && o.type === 'conteiner' && o.x === 100 && o.y === 180
+      if (!base && desmontavel(o)) add('Desmontar ' + nome, 'desmontar', ref)
     }
   }
   const dir = bearings[Math.round(p.angle * 4 / Math.PI + 10) % 8]
   if (!p.inside) {
     if (p.bagWorn) add('Desacoplar mala', 'deixar_mala', { direcao: dir })
-    for (const [name, ato] of [['Escavar', 'cavar'], ['Preparar canteiro', 'preparar'], ['Plantar', 'plantar']])
-      add(name + ' · ' + dir, ato, { direcao: dir })
+    const have = (type) => p.items.some((o) => o.type === type)
+    const sites = locaisDeTrabalho(s)
+    if (sites.escavar.includes(dir)) add('Escavar · ' + dir, 'cavar', { direcao: dir })
+    if (have('agua') && have('substrato') && sites.preparar.includes(dir)) add('Preparar canteiro · ' + dir, 'preparar', { direcao: dir })
+    if (have('broto') && sites.plantar.includes(dir)) add('Plantar · ' + dir, 'plantar', { direcao: dir })
   }
   for (const obra of disponiveis(p.items, p.inside))
     add('Montar ' + label[obra], 'construir', { obra, direcao: dir })
@@ -246,6 +219,7 @@ export function control(s, op, args, emit) {
   if (action.ato === 'lancar') return launch(s, action.peca, args.program, emit)
   interrupt(s, emit, 'Comando elétrico')
   s.pilot.auto = false
+  if (action.ato === 'expedicao') return issueOrder(s, action, emit)
   if (['acionar', 'lastro', 'retomar'].includes(action.ato)) {
     const part = survey(s).detail.find((o) => 'v' + o.id === action.alvo)
     return operate(s, part, action, emit)

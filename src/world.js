@@ -27,9 +27,10 @@ import { aboveHorizon, altitude, heightAt, scanSurface } from '../public/relief.
 import { coordinates, local as adjacent } from '../public/planet.js'
 export { expand, object } from './ruinas.js'
 
-export function create(seed, t = 0, serial = 0) {
+export function create(seed, t = 0, serial = 0, expedition = false) {
   const s = attach({
     versaoMundo: 3,
+    ...(expedition ? { exoplanet: 1, extractions: {} } : {}),
     worldKey: seed == null ? worldKey() : 'amostra/' + seed,
     seed: seed ?? randomInt(1, 2 ** 32), t, serial,
     clock: 8 * 3600 + t, oxigenio: 4.2, weather: 'Céu aberto', climateAt: t + 240, cultivoEm: t,

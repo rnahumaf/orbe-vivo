@@ -22,16 +22,16 @@ function record(stream, now) {
   stream.count++
 }
 
-function p95(values) {
-  if (!values.length) return null
+function percentiles(data, name, values) {
   values.sort((a, b) => a - b)
-  return round(values[Math.ceil(values.length * 0.95) - 1])
+  for (const p of [95, 99])
+    data[name + '_p' + p + '_ms'] = values.length ? round(values[Math.ceil(values.length * p / 100) - 1]) : null
 }
 
 function summarize(data, name, stream) {
   data[name + '_count'] = stream.count
   data[name + '_fps'] = Math.round(stream.count * 100000 / data.active_ms) / 100
-  data[name + '_p95_ms'] = p95(stream.intervals)
+  percentiles(data, name, stream.intervals)
   data[name + '_pauses'] = stream.pauses
 }
 
@@ -39,7 +39,7 @@ function motionCounter() {
   return { last: {}, poses: counter(), captures: 0, renders: [] }
 }
 
-// O primeiro desenho de cada janela estabelece a referência. Só os cinco
+// O primeiro desenho de cada janela estabelece a referência. Só os
 // agregados entram na amostra, nunca o corpo ou o relógio recebido pelo rádio.
 function motionFrame(motion, now, body, capture, renderMs) {
   const { last, poses, renders } = motion
@@ -101,10 +101,10 @@ export function measureFrames() {
       if (motion) {
         const { poses, captures, renders } = motion
         data.pose_count = poses.count
-        data.pose_p95_ms = p95(poses.intervals)
+        percentiles(data, 'pose', poses.intervals)
         data.pose_pauses = poses.pauses
         data.captures = captures
-        data.render_p95_ms = p95(renders)
+        percentiles(data, 'render', renders)
       }
       window.fetch('/api/measure', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),

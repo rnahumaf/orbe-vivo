@@ -1,5 +1,5 @@
 import { groundMaterials } from '../public/materials.js'
-import { enter, failure, identify, leave, radioBinding, respond } from './auth.js'
+import { enter, failure, identify, leave, planetRoom, radioBinding, respond } from './auth.js'
 import { measure } from './benchmark.js'
 export { Planet } from './planet.js'
 
@@ -33,8 +33,7 @@ async function api(req, env, pathname, origin) {
   if (req.method === 'POST' && ['/api/login', '/api/register'].includes(pathname))
     return enter(req, env, pathname === '/api/register')
   const session = await identify(req, env)
-  const planet = env.PLANET.getByName(session?.room ?? 'aurora-v1')
-  if (req.method === 'POST' && pathname === '/api/logout') return leave(req, env, session, planet)
+  if (req.method === 'POST' && pathname === '/api/logout') return leave(req, env, session)
   if (req.method === 'GET' && pathname === '/api/session')
     return respond({ connected: !!session, binding: session ? radioBinding(session.player) : undefined },
       200, session?.timing ? { 'Server-Timing': session.timing } : {})
@@ -46,6 +45,9 @@ async function api(req, env, pathname, origin) {
   // continua sendo a única autorização e pode mudar em outra janela.
   const protocol = req.headers.get('Sec-WebSocket-Protocol')
   if (protocol && protocol !== 'orbe.' + radioBinding(session.player)) return failure('A conta mudou.', 409)
+  const room = planetRoom(session.room, new URL(req.url).searchParams.get('mundo'))
+  if (!room) return failure('Mundo inválido.', 400)
+  const planet = env.PLANET.getByName(room)
   // Construa o pedido interno do zero. Nenhum cabeçalho de identidade do cliente é aceito.
   return planet.fetch('https://planet/radio', { headers: {
     Upgrade: 'websocket', player: session.player, session: session.digest, expires: String(session.expires),

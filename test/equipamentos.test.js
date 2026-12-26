@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { act, advance, interrupt } from '../src/body.js'
 import { create, look, object, restoreEnvironment, sense } from '../src/world.js'
 import { selecionarInsumos, disponiveis, rendimento, receitas } from '../src/crafting.js'
-import { requestDecision, selectDecision } from '../src/mind.js'
+import { commands } from '../src/pilot.js'
 import {
   aoAlcance, bagLoad, canCarryMore, cell, dist, HAND_MAX_ITEMS, LIMITE_DEPOSITO, position, radius,
 } from '../public/land.js'
@@ -18,16 +18,11 @@ function oficina(...tipos) {
   s.body.items = tipos.map((type) => ({ type, id: ++s.serial, born: 0 }))
   return s
 }
-function escolher(s, respostas) {
-  const pedido = requestDecision(s)
-  const resposta = {}
-  for (const [nome, q] of Object.entries(pedido.body.questions)) {
-    if (q.type === 'choice') {
-      assert.ok(Object.keys(q.criteria).length >= 2)
-      resposta[nome] = { choice: respostas[nome] ?? Object.keys(q.criteria)[0] }
-    } else resposta[nome] = { noul: 0.1 }
-  }
-  return selectDecision(pedido, resposta)
+function escolher(s, { ato, obra, item_depositar }) {
+  const selected = commands(s).find(({ action: a }) => a.ato === ato && (!obra || a.obra === obra) &&
+    (!item_depositar || a.peca === item_depositar))
+  assert.ok(selected, ato)
+  return selected.action
 }
 
 test('A mala distingue peso e volume. As pinças têm limites próprios e não removem raízes', () => {
@@ -177,15 +172,15 @@ test('Um depósito distante não revela o estoque, nem indiretamente pela ação
   const s = oficina()
   const abrigo = object(s, 'conteiner', 80, 180)
   look(s)
-  const vazio = requestDecision(s)
+  const vazio = [sense(s), commands(s)]
   abrigo.estoque.push({ id: ++s.serial, type: 'agua', born: 0 })
-  assert.deepEqual(requestDecision(s), vazio)
+  assert.deepEqual([sense(s), commands(s)], vazio)
   assert.ok(!s.seen[abrigo.id].estoque && !s.seen[abrigo.id].quantidade)
   s.body.x -= 24
   look(s)
   assert.ok(sense(s).objetos[0].deposito[0].tipo === 'agua')
   assert.equal(s.seen[abrigo.id].quantidade, 1)
-  assert.equal(requestDecision(s).body.questions.ato.criteria.desmontar, undefined)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'desmontar'))
   act(s, { ato: 'desmontar', alvo: 'v' + abrigo.id }, ignorar)
   advance(s, 4, ignorar)
   assert.equal(s.items[0], abrigo)
@@ -204,9 +199,9 @@ test('O contêiner permite armazenar, retomar, desmontar carga e montar componen
   assert.equal(abrigo.estoque[0].id, circuito.id)
   const copia = JSON.parse(JSON.stringify(s))
   restoreEnvironment(copia)
-  const menu = requestDecision(copia).body.questions.ato.criteria
+  const menu = commands(copia).map(({ action }) => action.ato)
   for (const proibida of ['andar', 'entrar', 'cavar', 'explorar', 'vasculhar', 'soltar', 'deixar_mala', 'guardar'])
-    assert.equal(menu[proibida], undefined, proibida)
+    assert.ok(!menu.includes(proibida), proibida)
   act(copia, escolher(copia, { ato: 'desmontar' }), ignorar)
   advance(copia, 4, ignorar)
   act(copia, escolher(copia, { ato: 'retirar' }), ignorar)

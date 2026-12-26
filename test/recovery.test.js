@@ -27,7 +27,7 @@ test('o instantâneo e a região fria preservam as juntas, o terreno, a fila e o
   const db = new DatabaseSync(':memory:')
   t.after(() => db.close())
   const storage = sqlite(db)
-  const app = new Life(new PlanetStore(storage), undefined, '')
+  const app = new Life(new PlanetStore(storage))
   app.create = () => {
     const site = oficina()
     // Um painel ativo manteria o setor na simulação mesmo sem jogadores.
@@ -55,7 +55,7 @@ test('o instantâneo e a região fria preservam as juntas, o terreno, a fila e o
   assert.ok(!s.tiles[tile(origin.x, origin.y)])
   assert.equal(s.tracks[key], undefined)
   assert.ok(!s.items.some((o) => o.id === machine.id))
-  const recovered = new Life(new PlanetStore(storage), undefined, '')
+  const recovered = new Life(new PlanetStore(storage))
   const root = recovered.s, player = root.team[0]
   assert.equal(recovered.archive.through, 7777)
   assert.equal(root.worldKey, s.worldKey)
@@ -72,7 +72,7 @@ test('o instantâneo e a região fria preservam as juntas, o terreno, a fila e o
   assert.equal(machines.length, 1)
   assert.equal(machines[0].mechanical.history, history)
   recovered.archive.checkpoint(recovered, 9999)
-  const next = new Life(new PlanetStore(storage), undefined, '')
+  const next = new Life(new PlanetStore(storage))
   assert.equal(next.s.items.filter((o) => o.id === machine.id).length, 1)
   assert.equal(next.s.tracks[key][12], 18)
 })

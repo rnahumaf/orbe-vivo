@@ -57,10 +57,10 @@ internal sealed class Window : Form
                 RedirectStandardOutput = true
             };
             command.ArgumentList.Add("windows/desktop.mjs");
-            server = Process.Start(command) ?? throw new InvalidOperationException();
-            // Apenas o processo do mundo precisa das credenciais.
+            // O piloto local não usa as credenciais de instalações antigas.
             Environment.SetEnvironmentVariable("OPENROUTER_API_KEY_bichinho_virtual", null);
             Environment.SetEnvironmentVariable("OPENROUTER_API_KEY", null);
+            server = Process.Start(command) ?? throw new InvalidOperationException();
             var address = await server.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(20));
             if (closing) return;
             if (address == "occupied")

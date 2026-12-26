@@ -1,5 +1,43 @@
 # Validação de campo
 
+## Nival · versão 0.4.0
+
+Em 26 de dezembro de 2026, os 247 testes de `npm test` passaram em Node.js 25.0.0. A suíte inclui migração de missões, rádio, visibilidade, energia, escavação, desgaste, extração concorrente e isolamento do firmware. A verificação independente do [Worker local](cloudflare.md#capacidade-e-custos) incluiu dois WebSockets no workerd, queda e retomada com firmware em trânsito. O ensaio longo avançou 144.000 passos com duas expedições e quatro retomadas. O instalador x64 foi compilado com .NET e Inno Setup. Não houve instalação sobre dados do usuário.
+
+No ensaio de acesso com uma só conta e dois mundos no workerd, o freio enviado à sala original recebeu confirmação nessa sala. O orbe de Nival permaneceu em automático, com a fila vazia. A saída encerrou os dois rádios e o cadastro ocupou uma única vaga.
+
+### Partida e laboratório
+
+A gravação de 92 s usa o mundo de ensaio 52 e a distância de 4.500.000 km. O Chrome recebeu a primeira imagem aos 15,3 s de simulação. A estação mostrou a fabricação aos 29 s. Após a pesquisa, o jogador simulou o programa Varredura, transmitiu a versão 1, consultou outras câmeras e voltou ao laboratório. A ativação apareceu 30,27 s após o envio. A captura de vídeo não inclui o áudio do jogo.
+
+Em ensaios separados com viagem de 1 s por trecho, o Chrome e o WebKit localizaram uma regra inválida na linha 2, importaram um programa UTF-8, simularam as três pistas e transmitiram o código. O pacote exportado foi lido em memória e conferido para excluir o comentário privado e campos de acesso. Uma recarga preservou o programa. As duas restaurações seguintes alternaram entre fábrica e versão 1. O enquadramento foi conferido em 1366 × 820, 390 × 844, 390 × 664 e 844 × 390.
+
+Outra partida usou o menu Equipe no Chrome e o convite individual no WebKit. A versão 1 do segundo orbe sobreviveu à recarga enquanto o primeiro manteve a fábrica. Ambos confirmaram a composição, fabricaram sua ponta e fizeram a análise avançada. O consumo até essa leitura foi de 202 e 205 J, respectivamente. Os dois clientes mostraram o mesmo pioneiro. Veja também os [confrontos com inversão das vagas](equilibrio.md).
+
+### Fluidez da panorâmica
+
+Cada navegador registrou três janelas consecutivas de cerca de oito segundos, sem gravar vídeo. O servidor Node funcionou em memória com viagem de 1 s por trecho. O navegador enviou os agregados de `?medir=1` a um coletor local temporário. Usamos o programa `orbe 1` com `else -> explore 33` para separar movimento contínuo de paradas planejadas. A coluna de pausas conta intervalos de desenho de pelo menos 100 ms.
+
+| Navegador e tela | Janela | Desenhos | p95 / p99 entre desenhos | p95 / p99 da chamada de renderização | Pausas |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Chrome 1366 × 820 | 1 | 929 | 9,4 / 10,5 ms | 1,9 / 2,8 ms | 1 |
+| Chrome 1366 × 820 | 2 | 961 | 9,0 / 9,8 ms | 1,4 / 2,1 ms | 0 |
+| Chrome 1366 × 820 | 3 | 961 | 8,9 / 9,6 ms | 1,1 / 1,7 ms | 0 |
+| WebKit 390 × 844 | 1 | 148 | 63 / 68 ms | 2 / 3 ms | 0 |
+| WebKit 390 × 844 | 2 | 149 | 64 / 64 ms | 2 / 2 ms | 0 |
+| WebKit 390 × 844 | 3 | 154 | 63 / 65 ms | 2 / 2 ms | 0 |
+| Chrome com toque 390 × 844 | 1 | 930 | 9,9 / 11,4 ms | 2,5 / 3,6 ms | 2 |
+| Chrome com toque 390 × 844 | 2 | 961 | 9,9 / 10,8 ms | 2,3 / 2,9 ms | 0 |
+| Chrome com toque 390 × 844 | 3 | 960 | 8,9 / 10,1 ms | 1,2 / 2,4 ms | 0 |
+
+O Chrome de mesa apresentou diretamente a superfície de 1366 × 706. O ensaio com toque usou a identificação de navegador do perfil iPhone, a GPU do computador e uma cópia para a camada 2D em 448 × 813. O WebKit no Windows usou a cópia e resolução adaptativa de 293 × 530. O p99 de `requestAnimationFrame` neste último ficou entre 64 e 68 ms. A duração da chamada JavaScript sozinha mascara esse intervalo. Na comparação sem a cópia, o WebKit do Windows perdeu a camada de terreno após a primeira transmissão. A fluidez móvel ainda precisa melhorar e ser conferida no Safari de um iPhone físico, que usa apresentação direta. Os resultados de emulação não medem a tela de um aparelho.
+
+Na sequência mista de observação, coleta e montagem, o p99 entre desenhos chegou a 166,1 ms no Chrome e 201 ms no WebKit. A câmera interrompe os desenhos consecutivos durante o repouso e volta a atualizar quando chega uma pose ou uma interação. Esses percentis incluem esperas da missão. O p99 entre mudanças de pose chegou a 1.703 ms em uma janela do WebKit durante a parada.
+
+## Histórico das versões anteriores
+
+Os ensaios a seguir descrevem o produto antes de Nival, inclusive recursos e integrações removidos na versão 0.4.0.
+
 ## Encosta
 
 O ensaio usa a amostra 342 de [src/demonstracao.js](../src/demonstracao.js), com o orbe em (398, 120) apontado para leste. O contêiner está em (335, 130), a chapa em (386, 120), o sensor em (409, 116) e a base em (431, 126). A unidade de posição vale 1/16 m. As imagens comparam a câmera de superfície a 156% e o visor de 95° na mesma posição inicial. Na comparação entre o segundo e o terceiro ciclo, os arquivos das duas vistas iniciais coincidiram byte a byte. As imagens seguintes acompanham o corpo, então a posição final depende da física. Os quatro vídeos são capturas contínuas do aplicativo em 1920 × 1080, VP8 a 25 quadros/s, sem áudio.

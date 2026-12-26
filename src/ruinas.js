@@ -66,6 +66,19 @@ const patio = [
   ['painel_solar', 207, 190],
 ]
 
+// O módulo trouxe um único lote de peças. O terreno ao redor não fornece
+// componentes industriais. Os afloramentos só aparecem na leitura de campo.
+function pouso(s) {
+  const base = object(s, 'conteiner', 100, 180)
+  for (const type of ['chapa', 'peca', 'peca', 'fio', 'circuito', 'pilha'])
+    base.estoque.push(identify(s, { id: ++s.serial, type, born: s.t }))
+  object(s, 'painel_solar', 162, 225)
+  object(s, 'pilha', 175, 168)
+  object(s, 'circuito', 155, 145)
+  object(s, 'fio', 113, 120)
+  object(s, 'sucata', 173, 182, false, 5).name = 'Suporte do módulo de pouso'
+}
+
 function povoar(s, tx, ty) {
   const seed = Math.floor(draw(s, 'regiao', tx, ty) * 2 ** 32)
   const sorteio = (i) => noise(i, ty, seed)
@@ -132,13 +145,15 @@ export function expand(s, inicial = false, emit, origin = s.body) {
       s.tiles[chave] = true
     }
   if (!lista.length) return lista
-  if (inicial) {
-    for (const [tipo, x, y, variante] of patio) {
+  if (s.root.exoplanet === 1) {
+    if (inicial) pouso(s)
+  } else {
+    if (inicial) for (const [tipo, x, y, variante] of patio) {
       const o = object(s, tipo, x, y, true)
       if (variante != null) o.variante = variante
     }
+    for (const chave of lista) povoar(s, ...chave.split(',').map(Number))
   }
-  for (const chave of lista) povoar(s, ...chave.split(',').map(Number))
   prepareGround(s, lista)
   const objetos = s.items.slice(primeiro).map(exterior)
   emit?.('expansao', { regioes: lista, objetos })

@@ -59,8 +59,7 @@ export function controls(command, api, lock, modal) {
     current = s
     const guest = s.player !== 1
     $('cmd').hidden = $('crew').hidden = !s.id
-    $('invite').hidden = $('prefs').hidden = $('pause').hidden = $('runs').hidden = guest
-    $('guest-note').hidden = !guest
+    $('invite').hidden = $('pause').hidden = $('runs').hidden = guest
     $('unit').textContent = s.id ? orb(s.player) + ' · ' + num(s.telemetria.velocidade) + ' m/s · ' + s.telemetria.rumo + '°' : ''
     $('crew').textContent = 'Equipe · ' + s.team.length
     $('auto').setAttribute('aria-pressed', String(s.pilot.auto))
@@ -74,7 +73,6 @@ export function controls(command, api, lock, modal) {
       previous = key
       $('tool').replaceChildren(new Option('Pinças e carga', ''), ...s.options.map((o) => new Option(o.title, o.code)))
     }
-    $('estado-radio').textContent = s.meteo.alert ? 'Alerta' : 'Conectado'
     $('sinal').textContent = s.meteo.alert || (s.team.length === 1 ? 'Sem outros orbes na missão.' :
       s.team.filter((o) => o.player !== s.player).map((o) => orb(o.player) + ' a ' + num(o.distance) + ' m').join(' · '))
     if ($('team').open) team()

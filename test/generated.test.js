@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { TILE } from '../public/land.js'
-import { blueprint, candidate, compile, designRequest } from '../src/blueprint.js'
+import { blueprint, candidate, compile } from '../src/blueprint.js'
 import { attach, newOrb } from '../src/crew.js'
 import { Generator } from '../src/generator.js'
 import { install, instrument, outer, solve } from '../src/machines.js'
@@ -127,17 +127,13 @@ test('o segundo orbe antecipa sem perceber, instala uma vez e recupera o mesmo c
   const key = x + ',1'
   const guest = attach(s, newOrb(2, (x - 4) * TILE, TILE))
   s.team.push(guest)
-  const generator = new Generator({ s, preferences: { generation: false } })
+  const generator = new Generator({ s })
   generator.anticipate(s)
   await new Promise((resolve) => setImmediate(resolve))
   const design = s.designs[key]
   assert.deepEqual(design, blueprint(sample, x, 1))
   assert.deepEqual([guest.known, guest.seen, guest.memory], [{}, {}, []])
   assert.ok(!s.tiles[key])
-  const request = designRequest(s, x, 1, 'local')
-  assert.equal(request.endpoint, 'responses')
-  assert.equal(request.body.store, false)
-  assert.deepEqual(JSON.parse(request.body.input), { ...geology(s, x, 1), example: design })
   design.nodes.at(-1).stroke = 0.09
   const origin = { x: s.body.x, y: s.body.y }
   Object.assign(s.body, { x: (x + 4) * TILE, y: TILE })

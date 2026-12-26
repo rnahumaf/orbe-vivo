@@ -1,7 +1,7 @@
 import { layer, uncover } from './piles.js'
 import { survey } from './survey.js'
-import { draw } from './resources.js'
-import { aoAlcance, blocked, cell, clamp, dist, label, position, radius, visible, vivo } from '../public/land.js'
+import { column, draw } from './resources.js'
+import { aoAlcance, blocked, cell, clamp, dist, label, position, radius, UNIT, visible, vivo } from '../public/land.js'
 import { centro, moisture } from '../public/soil.js'
 import { UMIDADE_PLANTIO } from '../public/nature.js'
 import { bearings, direction, offset } from './navigation.js'
@@ -19,6 +19,7 @@ export function workSite(s, rumo, alcance = 10) {
 function deposito(s, p) {
   const chave = cell(p.x, p.y)
   if (s.dug[chave]) return null
+  if (s.root.exoplanet === 1) return column(s, p).shallow
   const n = draw(s, 'subsolo', p.x, p.y)
   if (n < 0.000002) return 'platina'
   if (n < 0.00002) return 'agua'
@@ -28,6 +29,16 @@ function deposito(s, p) {
   return null
 }
 export const monteEm = (s, p) => s.items.find((o) => o.type === 'monte' && dist(o, p) <= radius(o))
+
+// Uma fração da água sob pressão escapa antes da coleta. A evaporação e
+// o escoamento ficam com a hidrologia e a umidade do chassi afeta a corrosão.
+export function seep(s, outlet, head) {
+  const loss = 0.12 + 0.36 * head
+  molhar(s, outlet, loss)
+  const splash = loss * Math.max(0, 1 - dist(s.body, outlet) / (2 * UNIT))
+  s.body.umidade = clamp(s.body.umidade + 12 * splash, 0, 100)
+}
+
 const livre = (s, p) => s.items.every((o) => dist(o, p) > radius(o) + 1)
 export function locaisDeTrabalho(s) {
   const locais = { escavar: [], preparar: [], plantar: [], regar: [], oco: [] }
@@ -42,7 +53,7 @@ export function locaisDeTrabalho(s) {
     } else if (tipo === 'terra') locais.preparar.push(rumo)
     else {
       locais.escavar.push(rumo)
-      if (deposito(s, p)) locais.oco.push(rumo)
+      if (s.root.exoplanet === 1 ? column(s, p).porous : deposito(s, p)) locais.oco.push(rumo)
     }
   }
   return locais
@@ -70,13 +81,15 @@ export function escavar(s, plano, emit) {
     emit('escavacao', { monte: monte.id, camadas: monte.camadas })
   } else {
     const chave = cell(p.x, p.y)
+    if (s.root.exoplanet === 1 && tipo === 'agua') seep(s, p, column(s, p).head / 2)
     s.dug[chave] = true
     s.soil[chave] = 'terra'
     delete s.wear[chave]
     emit('solo', { celula: chave, tipo: 'terra', posicao: p })
   }
-  if (!tipo) return 'Terra exposta. Preciso de água e substrato para preparar o canteiro.'
-  achado ??= object(s, tipo, local.x, local.y, true)
+  if (!tipo) return s.root.exoplanet === 1 ? 'Regolito exposto. Posso abrir um poço para a sonda.' :
+    'Terra exposta. Preciso de água e substrato para preparar o canteiro.'
+  achado ??= object(s, tipo, local.x, local.y, true, s.root.exoplanet === 1 && tipo === 'substrato' ? 1 : undefined)
   const texto = `Encontrei ${label[tipo].toLowerCase()} ao cavar.`
   emit('achado', { objeto: achado, texto })
   return texto

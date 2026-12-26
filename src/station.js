@@ -1,4 +1,4 @@
-import { message } from './mind.js'
+import { validateFirmware } from './firmware.js'
 import { round } from '../public/land.js'
 import { sky } from '../public/environment.js'
 import { measure, observe, series } from './telemetry.js'
@@ -6,7 +6,11 @@ import { atlas } from './atlas.js'
 
 export const C = 299792.458
 export const DISTANCE = 4500000
-export const radioOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice'])
+export const radioOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice', 'firmware'])
+export function message(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > 600) throw new Error('Use uma mensagem de 1 a 600 caracteres.')
+  return value.trim().replace(/[\x00-\x1f]/g, ' ').replace(/(?:sk-[A-Za-z0-9_-]{12,}|bearer\s+\S+)/gi, '[credencial omitida]')
+}
 const clone = (data) => JSON.parse(JSON.stringify(data))
 const flight = (s) => s.root.distanceKm / C
 const stateOf = (s) => s.transmission ??= { queue: [], receipts: [], cursor: 0 }
@@ -64,9 +68,6 @@ export class Station {
     this.frames = new WeakMap()
     // Os trechos acompanham o pacote em trânsito apenas em memória.
     this.segments = new WeakMap()
-    this.initialBudget = app.archive.budget()
-    this.costs = this.initialBudget
-    this.revision = app.archive.usageRevision
     if (app.s) this.start(app.s)
   }
   start(root) {
@@ -80,7 +81,7 @@ export class Station {
   add(s, packets = []) {
     stateOf(s)
     // Até a última imagem recebida passa pela mesma barreira de chegada.
-    const pending = packets.map((packet) => ({ ...packet, budget: this.costs }))
+    const pending = packets.slice()
     this.frames.set(s, { pending, received: [], next: s.t, activeUntil: s.t + 3,
       history: [], segment: [], poses: [], start: -1 })
     this.capture(s)
@@ -104,12 +105,12 @@ export class Station {
       return
     }
     if (id !== tx.cursor + 1 || tx.queue.length >= 32) throw new Error('Fila de transmissão indisponível. Atualize a estação.')
-    const key = this.app.radio(s).key
-    if (op === 'voice') {
-      const text = message(args.text)
-      if (key && text.includes(key)) throw new Error('Não envie uma chave pelo rádio.')
-      args = { text, mode: args.mode === 'plan' ? 'plan' : 'chat', range: args.range }
-    } else if (op === 'pulse') args = { left: args.left, right: args.right }
+    if (op === 'firmware') {
+      args = validateFirmware(args)
+      if (args.version && !this.packet(s)?.view.expedition?.firmware.versions.some((v) => v.version === args.version))
+        throw new Error('Versão ausente do último relatório recebido.')
+    } else if (op === 'voice') args = { text: message(args.text) }
+    else if (op === 'pulse') args = { left: args.left, right: args.right }
     else if (op === 'tool') args = { code: args.code, program: args.program }
     else args = {}
     this.frames.get(s).activeUntil = s.t + flight(s) + 3
@@ -130,9 +131,7 @@ export class Station {
       tx.nextTx = s.t + 1
       return
     }
-    if (item.op === 'voice' && this.app.radio(s).flight) return
-    // Consuma antes da execução para que até a gravação interna do
-    // planejamento registre a entrada e o recibo uma única vez.
+    // Retire o pacote da fila antes da gravação feita pelo comando.
     tx.queue.shift()
     this.app.archive.delivered?.()
     const receipt = tx.receipts.find((o) => o.id === item.id)
@@ -143,7 +142,6 @@ export class Station {
     } catch (error) {
       receipt.error = error.message
       const emit = this.app.emitter(s)
-      if (item.op === 'voice') emit('voz', { texto: item.args.text })
       emit('aviso', { texto: 'Transmissão ' + item.id + ' · ' + receipt.error })
       this.app.flush()
     }
@@ -176,7 +174,6 @@ export class Station {
       const packet = next.data
       remember(f, next.memory, packet.view.t)
       packet.memory = next.memory
-      packet.budget = next.budget
       f.received.push(packet)
       if (f.received.length > 8) f.received.shift()
     }
@@ -198,13 +195,9 @@ export class Station {
     }
     const acknowledgements = s.transmission.receipts.filter((o) => o.at != null)
     const packet = { view, map, acknowledgements, sound: measure(s), strength }
-    if (this.revision !== this.app.archive.usageRevision) {
-      this.costs = this.app.archive.budget()
-      this.revision = this.app.archive.usageRevision
-    }
     const arrival = Math.max(f.pending.at(-1)?.arrival ?? 0, s.t + flight(s) + (strength === 1 ? 0.6 : 0))
     const data = this.codec ? this.codec.encode(packet) : clone(packet)
-    const next = { data, arrival, memory: f.memory.data, budget: this.costs }
+    const next = { data, arrival, memory: f.memory.data }
     if (this.codec) {
       if (f.lost) f.segment.push(pose(s))
       this.segments.set(next, { at: s.t, poses: f.segment, lost: f.lost })
@@ -220,8 +213,8 @@ export class Station {
     if (!f) return
     const list = f.received
     if (!list.length && f.last) {
-      const { data, memory, budget } = f.last
-      list.push({ ...this.codec.decode(data), memory, budget })
+      const { data, memory } = f.last
+      list.push({ ...this.codec.decode(data), memory })
       // A primeira captura restaurada não possui o trecho intermediário.
       remember(f, memory, list[0].view.t)
     }
@@ -249,7 +242,7 @@ export class Station {
   view(s) {
     const frame = this.frames.get(s)
     if (frame) frame.activeUntil = Math.max(s.t + 3, frame.activeUntil)
-    const packet = this.packet(s), radio = this.app.radio(s)
+    const packet = this.packet(s)
     const tx = stateOf(s)
     const receipts = tx.receipts.slice(-12).map(({ id, op, sent }) => {
       const ack = packet?.acknowledgements.find((o) => o.id === id)
@@ -260,8 +253,9 @@ export class Station {
     const age = packet ? round(s.t - packet.view.t) : null
     return {
       ...packet?.view, waiting: !packet, id: s.id, sceneId: s.id, player: s.player,
-      ready: radio.verified, hasKey: Boolean(radio.key), paused: s.pause,
+      paused: s.pause,
       link: { distance: s.root.distanceKm, seconds: flight(s), cursor: tx.cursor, receipts, age,
+        ...(!packet && { earliest: Math.max(0, round(flight(s) - (s.t - (s.landedAt ?? 0)))) }),
         signal: !packet ? 'Aguardando sinal' : age > flight(s) + 3 ? 'Sinal interrompido' :
           packet.strength === 1 ? 'Sinal fraco' : 'Conectado' },
       acoustic: packet?.sound,
@@ -288,10 +282,6 @@ export class Station {
     const until = cutoff(packet, at)
     const sample = until === packet.view.t ? packet : this.frames.get(s).history.findLast((p) => p.at <= until)
     return atlas(s, area, until, sample && this.memory(s, sample))
-  }
-  budget(s) {
-    const costs = s ? this.packet(s)?.budget ?? this.initialBudget : this.app.archive.budget()
-    return { ...costs, ...this.app.archive.preferences() }
   }
   records(s, since, at) {
     const packet = this.packet(s)

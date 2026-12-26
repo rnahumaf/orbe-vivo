@@ -1,5 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Life } from '../src/life.js'
+import { LIMITS } from '../public/firmware.js'
 import { Station, radioOps } from '../src/station.js'
 import { streams } from '../src/stream.js'
 import { codec, PlanetStore } from './storage.js'
@@ -7,8 +8,11 @@ import { failure, radioBinding } from './auth.js'
 
 const STEP = 50
 const INTERVAL = 15000
-const BATCH = 320
+const OFFLINE = 60000
+const BATCH = (OFFLINE + 1000) / STEP
 const ONLINE_BATCH = 32
+// 4 KiB de fonte podem ocupar seis vezes mais no JSON com escapes Unicode.
+const MAX_FRAME = 6 * LIMITS.bytes + 1024
 const TRIAL_LIMIT = 3 * 3600000
 const crew = (s) => [s, ...s.team]
 // Os sensores usam a superfície e os alvos do pacote. Só a trilha e
@@ -26,20 +30,24 @@ function argumentsFor(op, args) {
   }
   if (op === 'tool') {
     const { code, program } = args
-    if (typeof code !== 'string' || !code) throw new Error('Ferramenta inválida.')
+    if (typeof code !== 'string' || !code || code.length > 256) throw new Error('Ferramenta inválida.')
     if (program == null) return { code }
     const { degrees, meters, interval, pattern } = program
-    if (![degrees, meters, interval].every(Number.isInteger) || typeof pattern !== 'string')
+    if (![degrees, meters, interval].every(Number.isInteger) || typeof pattern !== 'string' || pattern.length > 32)
       throw new Error('Programa inválido.')
     return { code, program: { degrees, meters, interval, pattern } }
   }
-  if (op === 'voice') {
-    const { text, mode, range } = args
-    if (range != null && (!Number.isFinite(range.start) || !Number.isFinite(range.end)))
-      throw new Error('Intervalo inválido.')
-    return { text, mode, range: range && { start: range.start, end: range.end } }
+  if (op === 'firmware') {
+    if (Object.keys(args).length !== 1) throw new Error('Envie um único programa ou uma versão.')
+    if (args.factory === true) return { factory: true }
+    if (Number.isSafeInteger(args.version) && args.version > 0) return { version: args.version }
+    if (typeof args.source !== 'string' || Buffer.byteLength(args.source) > LIMITS.bytes)
+      throw new Error('Envie um programa de até ' + LIMITS.bytes + ' bytes.')
+    // Station valida a linguagem antes de reservar a posição na fila.
+    return { source: args.source }
   }
-  return {}
+  if (op === 'auto' || op === 'brake') return {}
+  throw new Error('Comando indisponível.')
 }
 
 export class Planet extends DurableObject {
@@ -47,7 +55,7 @@ export class Planet extends DurableObject {
     super(ctx, env)
     this.clients = new Map()
     this.store = new PlanetStore(ctx.storage)
-    this.app = new Life(this.store, undefined, '')
+    this.app = new Life(this.store)
     const root = this.app.s
     if (root) {
       root.pause = false
@@ -100,11 +108,15 @@ export class Planet extends DurableObject {
       this.through = Date.now()
       this.save()
     }
-    // A base sai antes de recuperar um atraso longo. A fila de comandos
-    // já inclui o atraso no horário de envio de cada transmissão.
     const root = this.app.s
     if (!find(root, player)) {
       if (root.team.length) return failure('As duas vagas já foram ocupadas.', 409)
+      // Uma chegada não pode retroagir ao último alarme e concorrer por
+      // uma amostra minutos antes de a segunda expedição desembarcar.
+      const entered = Date.now()
+      this.advance()
+      if (entered - this.through >= STEP)
+        return failure('A estação está recuperando a simulação. Tente novamente.', 503)
       this.app.join(player)
       this.save()
     }
@@ -145,6 +157,7 @@ export class Planet extends DurableObject {
   }
 
   save() {
+    const previous = this.store.writes + this.store.regionWrites
     try {
       this.store.checkpoint(this.app, this.through)
     } catch (error) {
@@ -153,7 +166,8 @@ export class Planet extends DurableObject {
       this.ctx.abort('Falha ao gravar o planeta.')
       throw error
     }
-    if (this.metrics) console.log(JSON.stringify(this.counters()))
+    if (this.metrics) console.log(JSON.stringify({ ...this.counters(),
+      checkpointRows: this.store.writes + this.store.regionWrites - previous }))
   }
 
   advance() {
@@ -185,7 +199,11 @@ export class Planet extends DurableObject {
     if (this.expired()) return this.stopTrial()
     const now = Date.now()
     const behind = !this.clients.size && now - this.through > BATCH * STEP + 1000
-    await this.ctx.storage.setAlarm(Math.min(now + (behind ? 250 : INTERVAL), this.store.trialUntil ?? Infinity))
+    // O temporizador de 50 ms só existe enquanto há clientes. Com a sala
+    // vazia, um alarme agrupa um minuto sem aumentar o passo da física.
+    const interval = behind ? 250 : this.clients.size ? INTERVAL : OFFLINE
+    if (this.metrics && !this.clients.size) console.log('alarme sem clientes')
+    await this.ctx.storage.setAlarm(Math.min(now + interval, this.store.trialUntil ?? Infinity))
     if (this.clients.size) return this.run()
     this.advance()
     if (this.through > this.store.through) this.save()
@@ -200,9 +218,20 @@ export class Planet extends DurableObject {
       this.drop(ws, 1011)
     }
   }
+  view(orb) {
+    const view = this.radio.view(orb)
+    // Na reconexão, a primeira imagem pode preceder o processamento dos
+    // lotes. A idade inclui o relógio que falta simular, sem adiantar recibos.
+    const lag = Date.now() - this.through
+    if (lag >= STEP && view.link.age != null) {
+      view.link.age = Math.round((view.link.age + lag / 1000) * 100) / 100
+      if (lag > 1000 && view.link.signal !== 'Sinal interrompido') view.link.signal = 'Recuperando simulação'
+    }
+    return view
+  }
   frame(ws, c) {
     if (c.expires <= Date.now()) return this.drop(ws, 4001)
-    const view = this.radio.view(c.orb)
+    const view = this.view(c.orb)
     const frame = { state: c.stream('state', 0, c.state ?? 0, view) }
     // Outra aba pode trocar o cookie antes da retomada do navegador.
     // O vínculo associa a base ao titular sem expor sua sessão.
@@ -227,7 +256,8 @@ export class Planet extends DurableObject {
     if (this.expired()) return this.ctx.waitUntil(this.stopTrial())
     const c = this.clients.get(ws)
     if (!c || c.expires <= Date.now()) return this.drop(ws, 4001)
-    if (typeof data !== 'string' || data.length > 4500) return this.drop(ws, 1009)
+    if (typeof data !== 'string' || data.length > MAX_FRAME || Buffer.byteLength(data) > MAX_FRAME)
+      return this.drop(ws, 1009)
     if (Date.now() - c.window >= 1000) { c.window = Date.now(); c.requests = 0 }
     if (++c.requests > 20) return this.drop(ws, 1008)
     let id, result
@@ -235,6 +265,7 @@ export class Planet extends DurableObject {
       const req = JSON.parse(data)
       if (!Number.isSafeInteger(req.id) || typeof req.path !== 'string') throw new Error('Pedido inválido.')
       id = req.id
+      if (data.length > 4500 && req.body?.op !== 'firmware') throw new Error('Pedido muito grande.')
       const url = new URL('/' + req.path, 'https://planet')
       const q = url.searchParams
       const at = Math.min(c.at ?? -1, Number(q.get('at') ?? Infinity))
@@ -245,7 +276,7 @@ export class Planet extends DurableObject {
         const cursor = c.orb.transmission.cursor
         this.radio.send(c.orb, op, argumentsFor(op, args), serial, nonce, Math.max(0, Date.now() - this.through) / 1000)
         if (serial > cursor) this.save()
-        result = { link: this.radio.view(c.orb).link }
+        result = { link: this.view(c.orb).link }
       } else if (url.pathname === '/records') {
         result = this.radio.records(c.orb, Number(q.get('since') ?? -1), at)
       } else if (url.pathname === '/atlas') {

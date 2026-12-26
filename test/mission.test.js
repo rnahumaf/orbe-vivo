@@ -16,8 +16,8 @@ import { forecast, instruments, sediment, solar } from '../src/weather.js'
 import { runoff } from '../src/hydrology.js'
 import { deposit } from '../src/resources.js'
 import { compact } from '../src/piles.js'
-import { commands, policy } from '../src/pilot.js'
-import { requestDecision, requestLanguage } from '../src/mind.js'
+import { commands } from '../src/pilot.js'
+import { firmwareContext } from '../public/firmware.js'
 import { scanAgain } from '../src/survey.js'
 import { identify, partAt } from '../src/parts.js'
 import { tunnel, tunnelOptions } from '../src/tunnels.js'
@@ -27,7 +27,7 @@ const noop = () => {}
 function lab() {
   const events = []
   const archive = { current: noop, start(s) { s.id = 1 }, save(s, rows) { events.push(...rows) } }
-  const life = new Life(archive, () => assert.fail('Consulta externa'), '', true)
+  const life = new Life(archive, { demonstration: true })
   life.start()
   const s = life.s
   const tool = (code, program, orb) => life.action(1, 'tool', { code, program }, orb)
@@ -112,7 +112,7 @@ test('Rodas opostas giram no próprio eixo. Outro orbe não duplica a coleta nem
   }
 })
 
-test('O scanner avança em páginas, omite o interior e não vaza os componentes aos modelos', () => {
+test('O scanner avança em páginas, omite o interior e protege a carga da pilha no rádio e na exportação', () => {
   const { life, s, p } = lab()
   s.items = []
   s.seen = {}
@@ -131,7 +131,7 @@ test('O scanner avança em páginas, omite o interior e não vaza os componentes
   look(s)
   scanAgain(s, 'v' + pile.id)
   assert.equal(s.seen[pile.id].leitura, 2)
-  for (const data of [life.scene(), requestLanguage(s, 'teste', policy), requestDecision(s, true)]) {
+  for (const data of [life.scene(), life.view(true), firmwareContext(life.view(true))]) {
     assert.doesNotMatch(JSON.stringify(data), /interior-sigiloso|members|worldKey/)
   }
   assert.throws(() => object(s, 'monte', p.x, p.y))

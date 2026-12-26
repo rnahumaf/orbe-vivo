@@ -19,7 +19,12 @@ test('a instalação converte o esforço nas três juntas e expõe só observaç
     assert.throws(() => compile(bad))
   }
   assert.equal(station.view(s).waiting, true)
-  app.tick(1.15)
+  assert.equal(station.view(s).link.earliest, 1)
+  app.tick(0.75)
+  assert.equal(station.view(s).link.earliest, 0.25)
+  assert.equal(station.view(s).body, undefined)
+  app.tick(0.4)
+  assert.equal(station.view(s).link.earliest, undefined)
   const joints = station.view(s).percepcoes.objetos.filter((o) => o.junta)
   assert.deepEqual(joints.map((o) => o.junta.cursoAparente).sort(), ['giro', 'horizontal', 'vertical'])
   const first = joints.find((o) => o.junta.cursoAparente === 'giro')
@@ -38,18 +43,9 @@ test('a instalação converte o esforço nas três juntas e expõe só observaç
 })
 
 test('o rádio congela na tempestade, o piloto se abriga e as mensagens chegam uma vez em ordem', async (t) => {
-  const calls = []
-  const provider = async ({ body }) => {
-    const input = JSON.parse(body.input)
-    calls.push(input)
-    return { usage: { cost: 0 }, output: [{ type: 'message', content: [{ type: 'output_text',
-      text: JSON.stringify({ texto: 'Resposta de teste', acao: 'ajustar', ajustes: { velocidade: 40 }, passos: ['mover'] }),
-    }] }] }
-  }
-  const server = await serve({ port: 0, key: 'teste-local', provider, demonstration: 'oficina', distanceKm: C })
+  const server = await serve({ port: 0, demonstration: 'oficina', distanceKm: C })
   t.after(() => server.close())
   const { app } = server
-  await app.connect()
   app.start()
   const { station, s } = app
   app.tick(1.1)
@@ -69,15 +65,11 @@ test('o rádio congela na tempestade, o piloto se abriga e as mensagens chegam u
   assert.deepEqual(station.scene(s, 'visor', s.t), { id: 0, waiting: true })
   assert.equal(station.records(s, frozen.t).length, 0)
   assert.ok(station.journal(s, 0, 'conversa').rows.every((e) => e.tipo !== 'voz'))
-  assert.equal(calls.length, 0)
+  assert.equal(s.transmission.queue.length, 2)
   s.weather = 'Céu aberto'
-  for (let i = 0; i < 40; i++) {
-    app.tick(0.25)
-    if (app.flight) await app.flight.promise
-  }
-  assert.deepEqual(calls.map((req) => req.observacoes.voz[0]), ['Entrada 1', 'Entrada 2'])
-  assert.ok(calls[0].episodios.some((e) => e.type === 'alerta'))
-  assert.equal(calls[1].dialogo[0].pergunta, 'Entrada 1')
+  app.tick(10)
+  assert.equal(s.transmission.queue.length, 0)
+  assert.ok(s.episodes.some((e) => e.type === 'alerta'))
   assert.deepEqual(s.pilot.profile, profile)
   assert.equal(s.pilot.auto, false)
   const receipts = station.view(s).link.receipts

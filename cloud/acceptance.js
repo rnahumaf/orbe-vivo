@@ -12,6 +12,8 @@ import { applyDelta } from '../public/delta.js'
 const origin = 'https://estacao.test'
 const radio = origin + '/api/radio'
 const invitation = 'convite-local'
+const measureOffline = process.env.ORBE_OFFLINE_MINUTE === '1'
+const privateMarker = 'controle-exclusivo-zenite'
 const options = (dir, metrics, restricted = false) => ({
   modules: true, scriptPath: '.wrangler/bundle/worker.js', compatibilityDate: '2026-06-15',
   compatibilityFlags: ['nodejs_compat'], d1Databases: ['ACCOUNTS'], d1Persist: join(dir, 'accounts'),
@@ -21,9 +23,15 @@ const options = (dir, metrics, restricted = false) => ({
     REGISTRATION_SHA256: createHash('sha256').update(invitation).digest('hex'),
   }) },
   handleRuntimeStdio(stdout, stderr) {
+    let alarmAt
     for (const input of [stdout, stderr]) createInterface({ input }).on('line', (line) => {
+      if (line === 'alarme sem clientes') alarmAt = performance.now()
       if (line.startsWith('{"steps":')) {
         const reading = JSON.parse(line)
+        if (alarmAt != null) {
+          reading.alarmMs = Math.round(performance.now() - alarmAt)
+          alarmAt = null
+        }
         metrics.push(reading)
         console.log(reading)
       }
@@ -37,8 +45,8 @@ async function waitFor(fn, ms = 6000) {
     await delay(40)
   }
 }
-async function connect(mf, cookie, binding) {
-  const r = await mf.dispatchFetch(radio, { headers: { cookie, origin, Upgrade: 'websocket', player: 'forjado',
+async function connect(mf, cookie, binding, endpoint = radio) {
+  const r = await mf.dispatchFetch(endpoint, { headers: { cookie, origin, Upgrade: 'websocket', player: 'forjado',
     ...(binding && { 'Sec-WebSocket-Protocol': 'orbe.' + binding }) } })
   assert.equal(r.status, 101)
   if (binding) assert.equal(r.headers.get('Sec-WebSocket-Protocol'), 'orbe.' + binding)
@@ -47,12 +55,13 @@ async function connect(mf, cookie, binding) {
   socket.addEventListener('message', ({ data }) => {
     client.bytes += Buffer.byteLength(data)
     const value = JSON.parse(data)
+    if (data.includes(privateMarker)) client.receivedSource = true
+    if (/"(worldKey|code_hash|seed|registers|hasKey|usageRevision)"/.test(data)) client.leak = true
     if (value.state) {
       if (value.state.snapshot) client.binding = value.binding
       client.frames++
       client.state = applyDelta(client.state, value.state)
       if (value.scene) client.map = applyDelta(client.map, value.scene)
-      if (data.includes('worldKey') || data.includes('code_hash')) client.leak = true
     } else client.replies.set(value.id, value)
   })
   socket.addEventListener('close', (event) => {
@@ -71,7 +80,54 @@ async function connect(mf, cookie, binding) {
   return client
 }
 
-test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { timeout: 75000 }, async () => {
+async function migrate(mf) {
+  const db = await mf.getD1Database('ACCOUNTS')
+  for (const file of (await readdir('migrations')).filter((name) => name.endsWith('.sql')).sort())
+    for (const statement of (await readFile('migrations/' + file, 'utf8')).split(';'))
+      if (statement.trim()) await db.prepare(statement).run()
+  return db
+}
+
+test('a conta original acessa Nival sem transferir comandos, vagas ou a missão anterior', { timeout: 50000 }, async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'orbe-poc-'))
+  const mf = new Miniflare(options(folder, [], true))
+  try {
+    const db = await migrate(mf)
+    const entry = await mf.dispatchFetch(origin + '/api/register', {
+      method: 'POST', headers: { origin, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'norte', code: invitation }),
+    })
+    const cookie = entry.headers.get('set-cookie').split(';')[0]
+    const { binding } = await entry.json()
+    const destination = radio + '?mundo=nival'
+    const headers = { origin, Upgrade: 'websocket' }
+    assert.equal((await mf.dispatchFetch(destination, { headers })).status, 401)
+    assert.equal((await mf.dispatchFetch(radio + '?mundo=outra', { headers: { ...headers, cookie } })).status, 400)
+    const home = await connect(mf, cookie, binding)
+    const stop = { run: 1, op: 'brake', args: {}, serial: 1, nonce: crypto.randomUUID() }
+    assert.equal((await home.call('command', stop)).result.link.cursor, 1)
+    const nival = await connect(mf, cookie, binding, destination)
+    assert.equal(nival.state.player, 1)
+    assert.equal(nival.state.link.cursor, 0)
+    assert.equal((await db.prepare('SELECT COUNT(*) AS total FROM players').first()).total, 1)
+    await waitFor(() => nival.state.expedition?.science && home.state.body, 23000)
+    assert.equal(nival.state.team.length, 1)
+    assert.equal(nival.state.pilot.auto, true)
+    assert.equal(home.state.link.cursor, 1)
+    assert.equal(home.socket.readyState, 1)
+    await waitFor(() => home.state.link.receipts[0]?.status === 'recebido', 20000)
+    assert.equal(home.state.pilot.auto, false)
+    assert.equal(nival.state.link.cursor, 0)
+    assert.equal(nival.state.pilot.auto, true)
+    await mf.dispatchFetch(origin + '/api/logout', { method: 'POST', headers: { origin, cookie } })
+    await waitFor(() => home.closed === 4001 && nival.closed === 4001)
+  } finally {
+    await mf.dispose()
+    if (folder.startsWith(join(tmpdir(), 'orbe-poc-'))) await rm(folder, { recursive: true, force: true })
+  }
+})
+
+test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { timeout: measureOffline ? 160000 : 75000 }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'orbe-poc-'))
   const metrics = []
   let mf = new Miniflare(options(folder, metrics, true))
@@ -93,10 +149,7 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.equal(await part.text(), '3456')
     const cached = await mf.dispatchFetch(media, { headers: { 'If-None-Match': meta.headers.get('etag') } })
     assert.equal(cached.status, 304)
-    const db = await mf.getD1Database('ACCOUNTS')
-    for (const file of (await readdir('migrations')).filter((name) => name.endsWith('.sql')).sort())
-      for (const statement of (await readFile('migrations/' + file, 'utf8')).split(';'))
-        if (statement.trim()) await db.prepare(statement).run()
+    const db = await migrate(mf)
     for (const code of [undefined, 'errado', 'a'.repeat(129)])
       assert.equal((await auth('register', { name: 'intruso', code })).status, 403)
     await db.prepare("CREATE TRIGGER falha BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT,'falha local'); END").run()
@@ -132,9 +185,17 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.ok((await first.call('command', { ...stop, serial: 2 })).error)
     assert.ok((await first.call('command', { ...stop, nonce: '' })).error)
     assert.ok((await first.call('command', { ...stop, op: 'tool', args: { code: 'lancar/v1', program: [] } })).error)
-    const voice = { ...stop, op: 'voice', args: { text: 'Leitura de teste do segundo orbe' }, nonce: crypto.randomUUID() }
-    const ack = await Promise.all([first.call('command', stop), second.call('command', voice)])
+    assert.ok((await second.call('command', { ...stop, op: 'voice', args: { text: 'Consulta' } })).error)
+    const source = ('orbe 1\nelse -> wait\n# ' + privateMarker).padEnd(4096, '\t')
+    const program = { ...stop, op: 'firmware', args: { source }, nonce: crypto.randomUUID() }
+    for (const args of [{ source: 'orbe 1\nelse -> process.exit()' }, { source, factory: true },
+      { source: source.slice(1) + 'ã' }, { factory: false }, { version: 0 }, { source, player: 1 }])
+      assert.ok((await second.call('command', { ...program, args })).error)
+    const ack = await Promise.all([first.call('command', stop), second.call('command', program)])
     for (const msg of ack) assert.equal(msg.result.link.receipts[0].status, 'em trânsito')
+    const invalid = await second.call('command', { ...stop, serial: 2, op: 'tool', args: { code: 'guardar/v0' } })
+    assert.equal(invalid.result.link.receipts[1].status, 'em trânsito')
+    assert.ok(!first.receivedSource && !second.receivedSource)
     assert.ok((await second.call('command', { ...stop, op: 'reset' })).error)
     assert.equal((await first.call('diary?channel=conversa')).result.rows.length, 0)
     await delay(1300)
@@ -155,8 +216,11 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.equal(replay.result.link.cursor, 1)
     assert.ok((await back.call('command', { ...stop, nonce: crypto.randomUUID() })).error)
     await waitFor(() => back.state.team?.length === 2 && other.state.team?.length === 2, 24000)
-    assert.equal(back.state.seed, other.state.seed)
+    assert.ok(Number.isSafeInteger(back.state.texture))
+    assert.equal(back.state.texture, other.state.texture)
     assert.notDeepEqual(back.state.body, other.state.body)
+    assert.ok(other.state.expedition.firmware.factory)
+    assert.ok(!back.receivedSource && !other.receivedSource)
     const area = 'atlas?x=' + Math.round(back.state.body.x) + '&y=' + Math.round(back.state.body.y) + '&radius=1&since='
     const base = (await back.call(area + 0)).result
     assert.ok(Object.keys(base.snapshot.known).length)
@@ -166,16 +230,34 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.ok(Object.values(updated.known).every((o) => o.at <= back.state.t + 0.25))
     assert.ok(back.map && other.map)
     assert.ok(back.state.link.age >= 15)
-    await waitFor(() => other.state.link.receipts[0].status === 'recusado' && back.state.link.receipts[0].status === 'recebido', 24000)
+    await waitFor(() => other.state.link.receipts[1].status === 'recusado' && back.state.link.receipts[0].status === 'recebido', 24000)
+    const firmware = other.state.expedition.firmware, receipt = other.state.link.receipts[0]
+    assert.equal(receipt.status, 'recebido')
+    assert.ok(receipt.at >= receipt.sent + other.state.link.seconds)
+    assert.ok(firmware.activatedAt === receipt.at && firmware.activatedAt <= other.state.t)
+    assert.equal(firmware.version, 1)
+    assert.ok(firmware.source.includes(privateMarker))
+    assert.ok(back.state.expedition.firmware.factory)
+    assert.ok(!back.receivedSource && other.receivedSource)
     assert.equal(back.state.pilot.auto, false)
     assert.equal(other.state.pilot.auto, true)
-    const rows = async (client) => (await client.call('diary?channel=conversa')).result.rows.filter((o) => o.tipo === 'voz')
+    const rows = async (client) => (await client.call('diary?channel=conversa')).result.rows.filter((o) =>
+      o.tipo === 'aviso' && o.texto.includes('Transmissão 2'))
     assert.equal((await rows(back)).length, 0)
     assert.equal((await rows(other)).length, 1)
     assert.ok((await back.call('records')).result.every((p) => p.at <= back.state.t + 0.25))
-    assert.ok(!back.leak && !other.leak)
+    assert.ok(!back.leak && !other.leak && !first.leak && !second.leak && !back.receivedSource)
     for (const client of [back, other]) console.log({ player: client.state.player, bytes: client.bytes,
       frames: client.frames, age: client.state.link.age, at: client.state.link.receipts[0].at })
+    if (measureOffline) {
+      // A primeira passagem mede o navegador conectado. Para a segunda
+      // reative os dois pilotos e deixe os comandos viajarem sem clientes.
+      const resume = await Promise.all([
+        back.call('command', { ...stop, serial: 2, op: 'auto', nonce: crypto.randomUUID() }),
+        other.call('command', { ...program, serial: 3, args: { factory: true }, nonce: crypto.randomUUID() }),
+      ])
+      for (const msg of resume) assert.equal(msg.result.link.receipts.at(-1).status, 'em trânsito')
+    }
     assert.equal((await auth('logout', {}, cookieB)).status, 200)
     await waitFor(() => other.socket.readyState === 3)
     assert.equal(other.closed, 4001)
@@ -190,6 +272,19 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     await waitFor(() => metrics.at(-1)?.clients === 0)
     const idle = metrics.at(-1).simulated
     await waitFor(() => metrics.some((m) => !m.clients && m.simulated > idle), 22000)
+    if (measureOffline) {
+      // O primeiro alarme ainda pode ser o programado com a sala online.
+      // O seguinte mede um intervalo inteiro sem navegador nem comandos.
+      const from = metrics.at(-1)
+      await waitFor(() => metrics.at(-1).simulated > from.simulated, 78000)
+      const to = metrics.at(-1), seconds = to.simulated - from.simulated
+      assert.equal(to.clients, 0)
+      assert.ok(seconds >= 59 && seconds <= 61)
+      assert.ok(to.checkpointRows > 0)
+      assert.ok(to.alarmMs >= 0)
+      console.log({ offlineSeconds: seconds, steps: Math.round(seconds * 20),
+        writesWithAlarm: to.checkpointRows + 1, bytes: to.bytes, storageBytes: to.storageBytes, alarmMs: to.alarmMs })
+    }
   } finally {
     await mf.dispose()
     if (folder.startsWith(join(tmpdir(), 'orbe-poc-'))) await rm(folder, { recursive: true, force: true })

@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { act, advance, interrupt } from '../src/body.js'
-import { requestDecision, selectDecision } from '../src/mind.js'
+import { visualRecord } from '../src/observation.js'
+import { commands } from '../src/pilot.js'
 import { create, look, object, restoreEnvironment, sense } from '../src/world.js'
 import { locaisDeTrabalho } from '../src/field.js'
 import { door, blocked, cell, dist, UNIT } from '../public/land.js'
@@ -33,52 +34,30 @@ function finish(s, emit = noop, each = noop) {
   }
   assert.equal(s.plan, null)
 }
-function decide(s, overrides, compact = true) {
-  const req = requestDecision(s, compact)
-  const answers = {}
-  for (const [key, q] of Object.entries(req.body.questions)) {
-    if (q.type === 'choice') {
-      const keys = Object.keys(q.criteria)
-      assert.ok(keys.length >= 2, key)
-      answers[key] = { choice: overrides[key] ?? keys[0] }
-    } else answers[key] = { noul: 0.1 }
+function decide(s, { ato, distante, acordar }) {
+  if (distante) {
+    const target = sense(s).objetos.find((o) => o.portatil && !o.alcance)
+    assert.ok(target)
+    return { ato, alvo: target.sinal, foraDeAlcance: distante, marcha: 'normal', acordar }
   }
-  return selectDecision(req, answers)
+  const selected = commands(s).find((o) => o.action.ato === ato)
+  assert.ok(selected, ato)
+  return selected.action
 }
-test('O Jev compartilha condições, distingue alvos e não pede aproximação de algo já ao alcance', () => {
+
+test('Os comandos diferenciam o que se vê do que as pinças alcançam', () => {
   const s = field()
   const close = object(s, 'chapa', 166, 211, false, 2)
   const other = object(s, 'chapa', 202, 211, false, 2)
-  const estrutura = object(s, 'ruina', 125, 202)
-  const req = requestDecision(s, true)
-  const q = req.body.questions
-  assert.ok(q.distante)
-  assert.equal(q.alvo_aproximar.criteria['v' + close.id], undefined)
-  assert.equal(q.alvo_guardar.criteria['v' + estrutura.id], undefined)
-  assert.equal(q.ato.criteria.entrar, undefined)
-  assert.equal(q.ato.criteria.soltar, undefined)
-  assert.equal(q.ato.criteria.plantar, undefined)
-  assert.equal(q.ato.criteria.construir, undefined)
-  assert.equal(Object.keys(q).filter((name) => name.startsWith('reconhecer_')).length, 2)
-  assert.equal(
-    Object.keys(requestDecision(s, false).body.questions).filter((name) => name.startsWith('reconhecer_'))
-      .length,
-    3,
-  )
-  assert.ok(!Object.keys(q).some((name) => /^(mover|guardar|vasculhar|recarregar)_v/.test(name)))
-  const d = decide(s, {
-    ato: 'guardar',
-    alvo_guardar: 'v' + other.id,
-    ['reconhecer_v' + close.id]: 'recurso',
-    distante: 'ir',
-    acordar: 'nada',
-    marcha: 'normal',
-  })
-  assert.equal(d.alvo, 'v' + other.id)
-  assert.equal(d.hipotese, 'recurso')
-  assert.equal(d.foraDeAlcance, 'ir')
-  assert.equal(d.intencao, undefined)
-  const near = decide(s, { ato: 'mover', alvo_mover: 'v' + close.id })
+  const fixed = object(s, 'ruina', 125, 202)
+  const codes = commands(s).map((o) => o.code)
+  assert.ok(codes.includes('guardar/v' + close.id))
+  assert.ok(!codes.includes('guardar/v' + other.id))
+  assert.ok(!codes.includes('guardar/v' + fixed.id))
+  assert.equal(decide(s, { ato: 'guardar', distante: 'ir' }).alvo, 'v' + other.id)
+  for (const op of ['entrar', 'soltar', 'plantar', 'construir']) assert.ok(!codes.some((code) => code.startsWith(op + '/')))
+  const near = decide(s, { ato: 'mover' })
+  assert.equal(near.alvo, 'v' + close.id)
   assert.equal(near.foraDeAlcance, undefined)
   assert.equal(near.acordar, undefined)
 })
@@ -167,14 +146,14 @@ test('Uma exploração tem um só turno e uma imagem, e desvia sem atravessar ob
   object(s, 'ruina', 190, 202)
   const events = []
   const emit = (type) => events.push(type)
-  act(s, decide(s, { ato: 'explorar', rumo: 'L', trecho: 'media', marcha: 'normal', acordar: 'nada' }), emit)
+  act(s, { ato: 'explorar', rumo: 'L', trecho: 'media', marcha: 'normal', acordar: 'nada' }, emit)
   finish(s, emit, () => assert.equal(blocked(s, s.body), null))
   assert.equal(s.wake, 'Destino alcançado')
   assert.ok(Math.abs(s.distance - 8) < 0.01)
   assert.ok(s.t >= 8 / 3 && s.t < 20)
   assert.equal(s.turn, 1)
   assert.equal(events.filter((e) => e === 'trecho_planejado').length, 7)
-  const state = requestDecision(s).body.state
+  const state = visualRecord(s)
   assert.equal(state.length, 2)
   assert.ok(JSON.parse(state[0]).percurso.locais.length >= 2)
 })
@@ -193,7 +172,7 @@ test('Um contêiner só desperta ao entrar em vista. A memória não atualiza o 
   assert.equal(obs.marcosLembrados.length, 1)
   s.items = []
   assert.deepEqual(sense(s).marcosLembrados, obs.marcosLembrados)
-  assert.equal(requestDecision(s).body.questions.ato.criteria.entrar, undefined)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'entrar'))
 })
 test('Solo oco rende um único material. É possível guardá-lo em um contêiner', () => {
   const s = field()
@@ -227,13 +206,13 @@ test('A decisão de plantio exige broto vivo e canteiro úmido. O plantio conser
   const s = field()
   const matriz = object(s, 'grama', 149, 202, true)
   s.body.items.push(...['agua', 'substrato'].map((type) => ({ id: ++s.serial, type })))
-  assert.equal(requestDecision(s).body.questions.ato.criteria.plantar, undefined)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'plantar'))
   s.soil[cell(170, 202)] = 'terra'
-  act(s, decide(s, { ato: 'preparar', preparo: 'L' }), noop)
-  assert.equal(requestDecision(s).body.questions.ato.criteria.plantar, undefined)
+  act(s, decide(s, { ato: 'preparar' }), noop)
+  assert.ok(!commands(s).some(({ action }) => action.ato === 'plantar'))
   act(s, decide(s, { ato: 'extrair' }), noop)
   assert.ok(s.body.items[0].vigor < matriz.vigor)
-  act(s, decide(s, { ato: 'plantar', canteiro: 'L' }), noop)
+  act(s, decide(s, { ato: 'plantar' }), noop)
   assert.equal(s.items[1].especie, matriz.especie)
   assert.equal(s.items[1].type, 'broto')
   assert.equal(s.body.items.length, 0)

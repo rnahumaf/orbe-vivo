@@ -1,5 +1,111 @@
-import { clamp } from './land.js'
+import { clamp, noise } from './land.js'
 import { material, VERTEX_STRIDE } from './geometria.js'
+
+// Faixa angular das escarpas distantes. A crista fecha em 360° e fica
+// fixa no azimute durante um giro. Não contém jazidas nem dados do mapa.
+export function escarpas(doc) {
+  const atlas = doc.createElement('canvas')
+  const w = atlas.width = 4096, h = 144
+  atlas.height = 224
+  const g = atlas.getContext('2d')
+  const layers = ['#bc7864', '#966265', '#684d59', '#413b4a']
+  const count = 512, step = w / count
+  for (let layer = 0; layer < layers.length; layer++) {
+    const peaks = Array.from({ length: count }, (_, i) => {
+      const a = i * Math.PI * 2 / count
+      const basin = (1 - Math.cos(7 * a + layer * 0.19)) * 0.5
+      const shoulder = Math.abs(Math.sin(15 * a + layer * 0.88)) * Math.abs(Math.cos(24 * a - layer))
+      return h * (0.66 + 0.098 * layer - 0.23 * basin - 0.13 * shoulder - 0.062 * noise(i, layer))
+    })
+    g.beginPath()
+    g.moveTo(0, h + 17)
+    for (let i = 0; i <= count; i++) g.lineTo(i * step, peaks[i % count])
+    g.lineTo(w, h + 17)
+    g.fillStyle = layers[layer]
+    g.fill()
+    for (let i = 0; i < count + 4; i++) {
+      const left = peaks[i % count], right = peaks[(i + 1) % count]
+      const x = step * i
+      g.beginPath()
+      g.moveTo(x, left)
+      g.lineTo(x + step, right)
+      g.lineTo(x - 16 - noise(i % count, layer, 3) * 10, h + 17)
+      g.fillStyle = (right > left) === (Math.sin(i * 2 * Math.PI / count - 0.19) < 0) ? '#ffc28430' : '#20233b38'
+      g.fill()
+    }
+  }
+  // A névoa se acumula no sopé. Os patamares mais próximos escondem a
+  // junção da cordilheira com a superfície física no alcance da câmera.
+  const veil = g.createLinearGradient(0, 93, 0, 161)
+  veil.addColorStop(0, '#d8956900')
+  veil.addColorStop(1, '#c48c70')
+  g.globalCompositeOperation = 'source-atop'
+  g.fillStyle = veil
+  g.fillRect(0, 93, w, 70)
+  g.globalCompositeOperation = 'source-over'
+  for (let j = 0; j < 3; j++) {
+    const ledge = g.createLinearGradient(0, 130 + j * 12, 0, 192 + j * 12)
+    ledge.addColorStop(0, ['#805e60', '#8e6560', '#a46e5c'][j])
+    ledge.addColorStop(0.55, '#c18a6a')
+    ledge.addColorStop(1, '#ba8367')
+    g.fillStyle = ledge
+    g.beginPath()
+    g.moveTo(0, atlas.height)
+    for (let i = 0; i <= count; i++) {
+      const a = 2 * Math.PI * i / count
+      g.lineTo(i * step, 144 + j * 15 + 8 * Math.sin(16 * a + 2 * j) +
+        5 * Math.cos(a * 30 + j) + 4 * noise(i % count, j, 82))
+    }
+    g.lineTo(w, atlas.height)
+    g.fill()
+  }
+  for (let i = 0; i < 2900; i++) {
+    const x = w * noise(i, 20), y = 162 + 56 * noise(i, 21), r = 0.5 + 4 * noise(i, 22) ** 5
+    g.fillStyle = i % 3 ? '#754c4b44' : '#efbd925a'
+    g.fillRect(x, y, r, r * 0.25)
+  }
+  const fade = g.createLinearGradient(0, 171, 0, atlas.height)
+  fade.addColorStop(0, '#fff')
+  fade.addColorStop(1, '#fff0')
+  g.globalCompositeOperation = 'destination-in'
+  g.fillStyle = fade
+  g.fillRect(0, 0, w, atlas.height)
+  return atlas
+}
+
+function horizonte(ctx, quadro, atlas) {
+  const { width, height } = ctx.canvas
+  const [c, s, sen, cos] = quadro.camera
+  const { dia, neblina, estrela, atmosfera } = quadro.atmosfera
+  const f = quadro.lente[0] * width / quadro.largura
+  const line = height / 2 - f * sen / cos
+  if (line <= 0) return
+  const scale = Math.max(1, height / width)
+  const angle = Math.atan2(s, c)
+  const sky = ctx.createLinearGradient(0, line - f * 0.23 * scale, 0, line)
+  sky.addColorStop(0, '#132136')
+  sky.addColorStop(0.42, '#785b67')
+  sky.addColorStop(0.78, '#ec9a6e')
+  sky.addColorStop(1, '#ffcc93')
+  ctx.fillStyle = sky
+  ctx.fillRect(0, 0, width, line)
+  const dx = c * estrela[0] + s * estrela[1], front = s * estrela[0] - c * estrela[1]
+  if (front > 0.2) {
+    const x = width / 2 + f * dx / front, y = line - f * estrela[2] * scale / front
+    const r = f * 0.023 * scale
+    const glow = ctx.createRadialGradient(x, y, r, x, y, r * 5)
+    glow.addColorStop(0, '#fff1c9')
+    glow.addColorStop(0.13, '#ffd7919e')
+    glow.addColorStop(1, '#ffb26900')
+    ctx.fillStyle = glow
+    ctx.fillRect(x - 5 * r, y - 5 * r, r * 10, r * 10)
+  }
+  const circumference = 2 * Math.PI * f, rise = 0.18 * f * scale
+  const left = width / 2 - f * angle
+  for (let i = -1; i <= 0; i++) ctx.drawImage(atlas, left + i * circumference, line - rise, circumference, rise * 224 / 144)
+  ctx.fillStyle = 'rgba(' + atmosfera.map((k) => 255 * k).join(',') + ',' + (1 - dia * (1 - neblina)) + ')'
+  ctx.fillRect(0, 0, width, line + rise * 80 / 144)
+}
 
 // Corte no mesmo plano próximo da projeção WebGL. O triângulo que
 // cruza a objetiva pode produzir três ou quatro vértices visíveis.
@@ -34,7 +140,7 @@ export function paisagemLocal(canvas) {
   const ctx = canvas.getContext('2d', { alpha: false })
   const base = canvas.ownerDocument.createElement('canvas')
   const alvo = base.getContext('2d')
-  let imagem, fundo, profundidade, profundidadeFixa, chave
+  let imagem, fundo, profundidade, profundidadeFixa, chave, atlas
 
   function pintar(lote, quadro, sombra = false, silhueta = false) {
     const { centro, largura, altura, atmosfera, camera } = quadro
@@ -53,16 +159,18 @@ export function paisagemLocal(canvas) {
       if (sombra && tipo === material.solo) continue
       let outside = 0, far = 0, mx = 0, my = 0
       for (let j = 0; j < 3; j++) {
-        const k = i + j * v, z = dados[k + 2] - base
-        const x = dados[k] - centro.x - (sombra ? lx * z : 0)
-        const y = dados[k + 1] - centro.y - (sombra ? ly * z : 0)
+        const k = i + j * v, solo = quadro.solo ?? base
+        const z = (sombra ? solo + 0.01 : dados[k + 2]) - base
+        const projection = sombra ? dados[k + 2] - solo : 0
+        const x = dados[k] - centro.x - lx * projection
+        const y = dados[k + 1] - centro.y - ly * projection
         const dy = -s * x + c * y
-        const depth = dy * cos + (sombra ? 0.01 : z * sen)
+        const depth = dy * cos + z * sen
         const w = quadro.lente ? distance - depth : depth
         if (quadro.lente && w < near) outside++
         far += Math.hypot(x, y) / 3
         vertices[j * 3] = c * x + s * y
-        vertices[j * 3 + 1] = dy * sen - (sombra ? 0 : z * cos)
+        vertices[j * 3 + 1] = dy * sen - z * cos
         vertices[j * 3 + 2] = w
         mx += dados[k]
         my += dados[k + 1]
@@ -159,6 +267,7 @@ export function paisagemLocal(canvas) {
     alvo.putImageData(imagem, 0, 0)
     ctx.fillStyle = atmosfera.atmosfera ? 'rgb(' + atmosfera.atmosfera.map((k) => 255 * k).join(',') + ')' : '#172326'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
+    if (quadro.panorama) horizonte(ctx, quadro, atlas ??= escarpas(canvas.ownerDocument))
     ctx.drawImage(base, 0, 0, canvas.width, canvas.height)
   }
 }

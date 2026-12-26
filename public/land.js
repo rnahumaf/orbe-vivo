@@ -55,6 +55,8 @@ export const catalogo = {
   controlador: solto('Controlador', 'Circuito lógico com conversor de tensão e rádio', 0.18, 0.22),
   explorador: solto('Minirrobô', 'Explorador programável com câmera, rádio e sensor de solo', 0.93, 1.84, 2.1),
   platina: solto('Platina', 'Grânulos de platina para eletrodos resistentes à corrosão', 0.12, 0.01, 1.6),
+  amostra: solto('Amostra mineral', 'Testemunho mineral para a bancada da base', 0.48, 0.3, 1.8),
+  microssonda: solto('Microssonda', 'Ponta mineral para ensaios de contato', 0.48, 0.3, 1.8),
   circuito: solto('Circuito', 'Placa com trilhas condutoras', 0.16, 0.24),
   fio: solto('Fio', 'Bobina de cobre isolado', 0.25, 0.46),
   peca: solto('Peça de reposição', 'Conjunto de vedação e engrenagens', 0.64, 0.8),

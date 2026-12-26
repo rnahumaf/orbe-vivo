@@ -26,10 +26,8 @@ export function png({ width, height, data }) {
     chunk('IEND', Buffer.alloc(0)),
   ]).toString('base64')
 }
-// Jev mede o PNG recebido, não a resolução lógica do mapa. Adapte somente
-// os pixels já visíveis, sem consultar o mundo para completar as bordas.
-// https://docs.typesafe.ai/images#limits
-export function forJev({ width, height, data }) {
+// Preserve as dimensões dos registros visuais históricos. Use somente os pixels já observados.
+export function pictureURL({ width, height, data }) {
   const scale = width === 160 && height === 144 ? 2 : 1
   const w = Math.max(minSide, width * scale)
   const h = Math.max(minSide, height * scale)
@@ -56,7 +54,7 @@ export function forJev({ width, height, data }) {
 
 // Apenas o formato produzido pelo gravador local v1 (RGBA8, filtro zero,
 // um bloco IDAT). O registro e seu hash permanecem inalterados.
-export function recalledForJev(picture) {
+export function restorePicture(picture) {
   const url = picture.image_url.url
   const bytes = Buffer.from(url.slice(prefix.length), 'base64')
   const width = bytes.readUInt32BE(16)
@@ -75,7 +73,7 @@ export function recalledForJev(picture) {
       throw new Error('Registro visual inválido.')
     rows.copy(data, y * width * 4, y * stride + 1, (y + 1) * stride)
   }
-  return { type: 'image_url', image_url: { url: forJev({ width, height, data }) } }
+  return { type: 'image_url', image_url: { url: pictureURL({ width, height, data }) } }
 }
 
 export function image(s, mode = 'sensor') {
@@ -88,5 +86,5 @@ export function image(s, mode = 'sensor') {
     }
     center = { x: span('x'), y: span('y') }
   }
-  return forJev(render(s, mode, path ? 256 : 160, path ? 240 : 144, center))
+  return pictureURL(render(s, mode, path ? 256 : 160, path ? 240 : 144, center))
 }

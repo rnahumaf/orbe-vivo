@@ -52,6 +52,7 @@ export function connectRegions(s, archive) {
     s.items.push(...region.items)
     s.moisture[key] = region.moisture
     for (const field of ['soil', 'dug', 'wear', 'tunnels', 'tracks', 'drift']) Object.assign(s[field], region[field])
+    if (region.extractions) Object.assign(s.extractions, region.extractions)
     for (const orb of [s, ...s.team]) {
       const memory = region.players[orb.player]
       if (!memory) continue
@@ -109,6 +110,7 @@ export function splitRegions(s) {
     }
   }
   for (const field of ['soil', 'wear', 'dug', 'tracks', 'tunnels', 'drift']) transfer(s[field], (region) => region[field])
+  if (s.extractions) transfer(s.extractions, (region) => region.extractions ??= {})
   for (const orb of crew) {
     for (const region of regions.values()) region.players[orb.player] = { known: {}, seen: {} }
     for (const field of ['known', 'seen'])

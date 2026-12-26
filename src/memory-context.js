@@ -1,27 +1,5 @@
 import { dist, round, SIGHT, UNIT } from '../public/land.js'
-import { instrument } from './machines.js'
-import { pileReading, summary, survey } from './survey.js'
 import { series } from './telemetry.js'
-
-// A chave é local. Só uma hipótese sobre a mesma leitura pode acompanhar
-// os sensores atuais. Uma troca de página ou de orbe invalida a associação.
-export function evidence(s) {
-  const { detail, rest, page } = survey(s)
-  const targets = []
-  for (const o of detail) {
-    if (o.mechanical) targets.push([o.id, instrument(o)])
-    if (o.type === 'monte') {
-      const reading = pileReading(s, o)
-      if (reading.leitura < 3) targets.push([o.id, reading.leitura, reading.estimativa])
-    }
-  }
-  if (!targets.length && !rest.length) return {}
-  const key = JSON.stringify([s.player, s.vision, page, detail.map((o) => o.id), targets, summary(rest)])
-  const a = s.assessment
-  if (a?.key === key && a.at <= s.t && s.t - a.at < 120)
-    return { hypothesis: { at: a.at, estimativa: a.estimativa } }
-  return { key }
-}
 
 // O limite vale para a consulta inteira. Preserve as duas pontas da
 // trajetória mesmo quando houver mais alertas do que posições disponíveis.
@@ -45,13 +23,7 @@ export function history(s, range) {
   })
 
   const events = (s.episodes ?? []).filter(mine)
-  const prior = s.character
-  const character = prior && prior.orbe === s.player && mine(prior) && Array.isArray(prior.evidencias) &&
-    prior.evidencias.length > 0 && prior.evidencias.length <= 3 &&
-    prior.evidencias.every((id) => events.some((e) => e.id === id && e.orbe === s.player))
-    ? { at: prior.at, texto: prior.texto, evidencias: prior.evidencias } : undefined
-  const cited = events.filter((e) => character?.evidencias.includes(e.id))
-  const selected = new Set(cited)
+  const selected = new Set()
   if (events.length) selected.add(events[0])
   if (range) {
     for (const e of sample(events.filter((e) => e.at >= range.start && e.at <= range.end), 6)) selected.add(e)
@@ -66,7 +38,5 @@ export function history(s, range) {
     const distanciaAtualM = Number.isFinite(e.x) && Number.isFinite(e.y) ? round(dist(e, s.body) / UNIT) : undefined
     return { id, at, type, text, measurement, leg, distance, weather, shelter, integrity, distanciaAtualM }
   })
-  const dialogo = (s.dialogue ?? []).filter(mine).slice(-8).map(({ at, pergunta, resposta, modo, objetivo }) =>
-    ({ at, pergunta, resposta, modo, objetivo }))
-  return { episodios, dialogo, telemetria, intervalo: range, personalidadeInferida: character }
+  return { episodios, telemetria, intervalo: range }
 }

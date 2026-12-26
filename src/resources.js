@@ -1,5 +1,5 @@
 import { natural } from '../public/relief.js'
-import { noise, TILE } from '../public/land.js'
+import { clamp, noise, round, TILE } from '../public/land.js'
 import { createHmac, randomBytes } from 'node:crypto'
 
 // Só o servidor conhece a chave. A textura pode ser reproduzida pelo cliente
@@ -32,4 +32,49 @@ export function deposit(s, tx, ty) {
     return ['grama', 'planta', 'broto'][Math.floor(draw(s, 'especie', tx, ty) * 3)]
   if (n < metal + refuge + (0.1 + 1.8 * basin) / 2000) return 'agua'
   return null
+}
+
+// Fraturas de poucos metros cruzam unidades litológicas maiores. Variar a
+// chave do subsolo não altera o relevo público, nem permite prever um veio
+// a partir da textura. Use posições canônicas da face para todos os sorteios.
+export function stratum(s, x, y) {
+  const tx = Math.floor(x / TILE), ty = Math.floor(y / TILE)
+  const { basalt, basin } = geology(s, tx, ty)
+  const u = x / 48, v = y / 48, i = Math.floor(u), j = Math.floor(v)
+  const row = (k) => draw(s, 'falha', i, k) * (1 - u + i) + draw(s, 'falha', i + 1, k) * (u - i)
+  const fault = 1 - 2 * Math.abs(row(j) * (1 - v + j) + row(j + 1) * (v - j) - 0.5)
+  const water = clamp(0.55 * basin + 0.25 * fault + 0.2 * draw(s, 'lente', tx, ty), 0, 1)
+  return { basalt, basin, fault, water }
+}
+
+const columns = new WeakMap()
+
+// O eco superficial, a posição dos aquíferos e a resistência à sonda
+// dependem da mesma coluna. A água liberada só existe na primeira abertura.
+export function column(s, { x, y }) {
+  const root = s.root ?? s
+  let nearby = columns.get(root)
+  if (!nearby) {
+    nearby = new Map()
+    columns.set(root, nearby)
+  }
+  const key = x + ',' + y
+  if (nearby.has(key)) return nearby.get(key)
+  const { basalt, fault, water } = stratum(s, x, y)
+  const porous = fault > 0.82
+  const flooded = water > 0.67 && fault > 0.63
+  const hard = !porous && !flooded && draw(s, 'rocha', x, y) < 0.16 * basalt
+  const layer = hard ? 'Rocha compacta' : flooded ? (porous ? 'Cavidade inundada' : 'Aquífero') :
+    porous ? 'Galeria natural' : 'Regolito'
+  const shallow = flooded && water > 0.77 ? 'agua' :
+    draw(s, 'sedimento', x, y) < 0.07 * water ? 'substrato' : null
+  const deep = flooded ? 'agua' : !hard && !porous && draw(s, 'argila', x, y) < 0.16 * water ? 'substrato' : null
+  // Uma fratura em rocha vulcânica oferece mais fluxo de calor. A altura
+  // de água acima da sonda é limitada pela profundidade da galeria (1,5 m).
+  const temperature = round(13 + 42 * basalt * fault ** 2)
+  const head = flooded ? round(Math.min(1.5, 0.1 + 5 * (water - 0.67))) : 0
+  const result = { layer, hard, porous, shallow, deep, temperature, head }
+  if (nearby.size >= 512) nearby.clear()
+  nearby.set(key, result)
+  return result
 }

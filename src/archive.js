@@ -2,7 +2,6 @@ import { channels } from './channels.js'
 import { Worker } from 'node:worker_threads'
 import { splitRegions, storeRegions } from './regions.js'
 import { DatabaseSync } from 'node:sqlite'
-import { randomUUID } from 'node:crypto'
 import { digest, verifyEvent } from './audit.js'
 import { mkdirSync, openSync, closeSync, writeSync, fsyncSync, renameSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -12,14 +11,12 @@ const date = () => new Date().toISOString()
 const money = (n) => Math.round(n * 1e9) / 1e9
 export const fileName = (id) => 'run-' + String(id).padStart(6, '0') + '.json'
 
-// Diário, estado atual e reserva de cobrança são gravados na mesma transação.
+// Diário e estado atual são gravados na mesma transação.
 export class Archive {
   constructor(folder, writer = false) {
     this.folder = folder
-    this.usageRevision = 0
     this.sequence = 0
     this.pending = new Map()
-    this.jobs = new Map()
     if (folder !== ':memory:') mkdirSync(folder, { recursive: true, mode: 0o700 })
     this.db = new DatabaseSync(folder === ':memory:' ? folder : join(folder, 'orbe.sqlite'))
     this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;')
@@ -33,7 +30,6 @@ export class Archive {
         'CREATE INDEX IF NOT EXISTS events_type ON events(run,type,seq)',
         'CREATE TABLE IF NOT EXISTS charges(id TEXT PRIMARY KEY, run INTEGER REFERENCES runs(id), stamp TEXT, model TEXT, cause TEXT, reserved REAL, cost REAL, input INTEGER, output INTEGER)',
         'CREATE TABLE IF NOT EXISTS regions(run INTEGER REFERENCES runs(id), region TEXT, data TEXT, PRIMARY KEY(run, region))',
-        'CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)',
       ].join(';'),
     )
     for (const { id } of this.db.prepare('SELECT id FROM runs WHERE end IS NOT NULL').all()) {
@@ -47,26 +43,16 @@ export class Archive {
     this.writer = new Worker(new URL('./checkpoint.js', import.meta.url), {
       workerData: { folder: this.folder, signal: this.signal }, execArgv: [],
     })
-    this.writer.on('error', (error) => {
-      for (const resolve of this.jobs.values()) resolve(null)
-      this.jobs.clear()
-      onError(error)
-    })
+    this.writer.on('error', onError)
     this.writer.on('message', (message) => {
       if (message.read) return this.receiveRegions?.(message)
       const { ticket, id, seq } = message
-      if (message.billed) {
-        this.usageRevision++
-        this.jobs.get(ticket)?.(message.charge)
-        this.jobs.delete(ticket)
-      }
       if (id === this.active) this.sequence = Math.max(this.sequence, seq)
       for (const [key, item] of this.pending)
         if (item.ticket <= ticket) this.pending.delete(key)
     })
   }
-  // Somente transações exclusivas (início, fim, reserva e acerto de
-  // orçamento) e fechamento precisam alcançar a fila do diário.
+  // O início, o fim e o fechamento aguardam a fila do diário.
   drain() {
     if (!this.writer) return
     for (;;) {
@@ -92,16 +78,6 @@ export class Archive {
       this.db.exec('ROLLBACK')
       throw error
     }
-  }
-  preferences() {
-    return JSON.parse(
-      this.db.prepare('SELECT value FROM settings WHERE key=?').get('prefs')?.value ??
-        '{"limit":5,"model":"openai/gpt-6-luna"}',
-    )
-  }
-  configure(prefs) {
-    this.db.prepare('INSERT OR REPLACE INTO settings VALUES (?,?)').run('prefs', JSON.stringify(prefs))
-    this.usageRevision++
   }
   current() {
     const row = this.db.prepare('SELECT state FROM runs WHERE end IS NULL').get()
@@ -155,15 +131,14 @@ export class Archive {
         state.id,
       )
   }
-  save(state, events = [], reason = null, billing) {
+  save(state, events = [], reason = null) {
     if (this.writer && !reason) {
       const batch = splitRegions(state)
       const ticket = this.issued + 1
       this.active = state.id
-      this.writer.postMessage({ state, events, batch, ticket, billing })
+      this.writer.postMessage({ state, events, batch, ticket })
       this.issued = ticket
       for (const [key, region] of batch?.regions ?? []) this.pending.set(key, { region, ticket })
-      if (billing?.reserve) return new Promise((resolve) => this.jobs.set(ticket, resolve))
       return
     }
     this.transaction(() => this.write(state, events, reason))
@@ -204,6 +179,7 @@ export class Archive {
     const { agora, percurso } = JSON.parse(typeof text === 'string' ? text : text.text)
     return { n, agora, percurso, picture, orbe: player }
   }
+  // Somente para leitura de lançamentos históricos.
   budget() {
     const today = date().slice(0, 10)
     const groups = this.db
@@ -212,40 +188,11 @@ export class Archive {
       )
       .all(month())
     return {
-      ...this.preferences(),
       today,
       groups,
       used: money(groups.reduce((n, r) => n + r.cost, 0)),
       held: money(groups.reduce((n, r) => n + r.held, 0)),
     }
-  }
-  reserve(state, model, cause, reserved, context) {
-    // A chamada da rede só parte após a reserva. O último checkpoint
-    // já contém a divisão das regiões, mesmo se a reserva for recusada.
-    if (this.writer) return this.save(state, [], null, { reserve: [model, cause, reserved, context] })
-    return this.transaction(() => {
-      const { used, held, limit } = this.budget()
-      if (money(used + held + reserved) > limit) return null
-      const id = randomUUID()
-      this.db
-        .prepare('INSERT INTO charges(id,run,stamp,model,cause,reserved) VALUES(?,?,?,?,?,?)')
-        .run(id, state.id, date(), model, cause, reserved)
-      this.usageRevision++
-      this.write(state, [
-        { type: 'contexto', data: { id, motivo: cause, limiteEstimadoUSD: reserved, ...context } },
-      ])
-      return id
-    })
-  }
-  finishCall(state, id, receipt, events, batch) {
-    if (this.writer) return this.save(state, events, null, { settle: [id, receipt] })
-    this.transaction(() => {
-      this.db
-        .prepare('UPDATE charges SET cost=?,input=?,output=? WHERE id=? AND run=?')
-        .run(receipt.custoUSD, receipt.entrada, receipt.saida, id, state.id)
-      this.usageRevision++
-      this.write(state, [{ type: 'uso', data: { id, ...receipt } }, ...events], null, batch)
-    })
   }
   list() {
     return this.db

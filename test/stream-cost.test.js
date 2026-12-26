@@ -11,7 +11,7 @@ const wire = (value) => JSON.parse(JSON.stringify(value))
 
 function laboratory() {
   const archive = { current: () => null, budget: () => ({}), start(s) { s.id = 1 }, save() {} }
-  const app = new Life(archive, undefined, '', true)
+  const app = new Life(archive, { demonstration: true })
   const reads = { packets: 0, memory: 0 }
   app.station = new Station(app, C, {
     encode: codec.encode,

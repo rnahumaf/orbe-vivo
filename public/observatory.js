@@ -8,7 +8,7 @@ const metrics = {
   humidity: ['Umidade do ar', '%'], wet: ['Umidade do solo', '%'],
 }
 const $ = (id) => document.getElementById(id)
-export function observeHistory(api, ask) {
+export function observeHistory(api) {
   const dialog = $('observations'), graph = $('graph'), slider = $('moment')
   const keys = [$('metric'), $('comparison')]
   let samples = [], points, timer, visit = 0
@@ -42,7 +42,6 @@ export function observeHistory(api, ask) {
     const index = slider.valueAsNumber, p = points?.[index]
     const ctx = graph.getContext('2d')
     ctx.clearRect(0, 0, graph.width, graph.height)
-    $('ask').disabled = !p
     if (!p) {
       $('point').textContent = 'Aguardando medições…'
       $('value1').value = $('value2').value = ''
@@ -83,10 +82,6 @@ export function observeHistory(api, ask) {
     draw()
   }
   graph.onpointermove = graph.onpointerdown = select
-  $('ask').onclick = () => {
-    dialog.close()
-    ask({ start: points[0].at, end: points[slider.valueAsNumber].at })
-  }
   $('observatory').onclick = () => {
     visit++
     clearTimeout(timer)
