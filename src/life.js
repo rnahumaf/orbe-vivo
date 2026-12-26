@@ -8,6 +8,7 @@ import { encosta } from './demonstracao.js'
 import { around, localSurface } from './spatial.js'
 import { exterior } from './piles.js'
 import { connectRegions } from './regions.js'
+import { migrateGeology } from './geoversion.js'
 import { create, expand, nearObjects, look, restoreEnvironment, sense } from './world.js'
 import { exposure, sky } from '../public/environment.js'
 import { coordinates, distanceOnSphere, RADIUS } from '../public/planet.js'
@@ -146,6 +147,7 @@ export class Life {
         orb.pilot.auto = true
       }
       if (archive.db) connectRegions(s, archive)
+      migrateGeology(s)
       s.pause = true
       s.reason = migrada
         ? 'Histórico preservado. A missão recomeça na superfície com um novo robô.'

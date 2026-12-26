@@ -1,5 +1,6 @@
 import { row } from './panels.js'
 import { laboratory } from './lab.js'
+import { expeditionMap } from './map.js'
 import { mission } from './mission.js'
 import { connectStation } from './link.js'
 import { measureFrames } from './benchmark.js'
@@ -59,6 +60,7 @@ function signal(now) {
   deck.link(now.link)
   receipt(now.link)
   if (!now.waiting) return
+  chart.update(now)
   deck.wait()
   $('welcome').textContent = ''
   $('cover').hidden = true
@@ -102,7 +104,8 @@ function receipt(link) {
 }
 observeHistory(api)
 const lab = laboratory({ command, lock, modal })
-const deck = mission({ modal, lab })
+const chart = expeditionMap(api)
+const deck = mission({ modal, lab, transmit: (args) => lock(() => command('firmware', args)) })
 const board = onboard(api, lock, modal)
 function estadoBroto(o) {
   const segundos = Math.ceil(protecaoRestante(o, state.t))
@@ -176,6 +179,7 @@ async function command(op, args = {}, redraw = true) {
       state = { ...state, link: response.link }
       if (network) network.state = { ...network.state, link: response.link }
       receipt(state.link)
+      deck.progress(state)
     }
     notify()
     return state
@@ -340,6 +344,7 @@ function refresh() {
   $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
   board.update(state)
+  chart.update(state)
   deck.update(state, scene)
   lab.update(state)
   if (state.meteo.alert && !ultimoRadio) sound.radio()
@@ -423,7 +428,11 @@ async function sync(force = false) {
     const metadata = network && !force && now.playback && now.playback === state?.playback && network.scene === lastMap
     state = received(now)
     signal(now)
-    if (metadata) return lab.update(state)
+    if (metadata) {
+      chart.update(state)
+      deck.progress(state)
+      return lab.update(state)
+    }
     if (now.waiting) {
       if (previousId !== now.sceneId) {
         log.reset(now.sceneId)

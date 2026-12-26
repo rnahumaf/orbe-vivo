@@ -1,3 +1,4 @@
+import { journey, reconnaissance } from './journey.js'
 import { icon, mountIcons, node, picture, pointCompass, row, text } from './panels.js'
 import { description, dist, label, stamp, UNIT } from './land.js'
 
@@ -6,6 +7,7 @@ const fmt = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format
 const meters = (s, p) => fmt(dist(s.body, p) / UNIT) + ' m'
 
 function link(data) {
+  $('menu-radio').hidden = !data
   $('radio-button').disabled = !data
   const { seconds, signal, age, distance } = data ?? {}
   text('signal', signal ?? '')
@@ -83,11 +85,11 @@ function findings(s, select) {
   $('science-metrics').replaceChildren(...stats)
 }
 
-const headings = { explore: 'Explorar', base: 'Base', research: 'Investigar', inspect: 'Inspecionar' }
+const headings = { explore: 'Missão', base: 'Base', research: 'Investigar', inspect: 'Inspecionar' }
 
 function taskVisual(s, screen, signal, item) {
   const { base, engineering: gear, science } = s.expedition
-  const inBase = s.inside || screen === 'base'
+  const inBase = screen === 'base' || s.inside && screen !== 'research'
   const image = inBase ? 'base' : screen === 'research' && signal ? 'amostra' :
     screen === 'inspect' && item ? item.type : 'orbe'
   const art = $('task-art')
@@ -107,7 +109,7 @@ function taskVisual(s, screen, signal, item) {
   } else if (screen === 'base' && gear && !s.inside && !item && !s.probe) {
     metrics.push(['volume', 'Amostras', String(gear.samples)],
       ['solar', 'Acumulador', fmt(gear.chargeJ) + ' / ' + fmt(gear.capacityJ) + ' J'])
-  } else if (screen === 'research' && signal && !s.probe && !s.inside) {
+  } else if (screen === 'research' && signal) {
     const measuring = s.plan?.kind === 'pesquisa' && s.plan.signal === signal.id && s.plan.op === 'measure'
     metrics.push(['pulse', 'Densidade', signal.density != null ? fmt(signal.density) + ' g/cm³' :
       measuring ? 'Em medição' : 'Sem leitura'])
@@ -143,6 +145,27 @@ function task(s, screen, signal, item) {
       description[item.type] ?? '', 'program']
   }
   if (!science) return ['Missão original', s.status, objective, 'program']
+  if (screen === 'explore' && !s.probe) {
+    const inside = s.inside && phase === 'prepare'
+    const progress = competition.advanced + ' de 3 análises'
+    const mission = firmware.factory ? 'O orbe explora sozinho. Ele volta ao abrigo após analisar três minerais diferentes.' :
+      'O firmware v' + firmware.version + ' decide o próximo passo. Acompanhe a rota no mapa.'
+    if (s.pilot.evacuating) return ['Alerta', s.status, 'O orbe aguarda o fim do alerta para continuar.', 'build']
+    if (firmware.source?.trim() === reconnaissance && competition.advanced >= 3) {
+      const returning = phase === 'return' && s.pilot.recovery
+      return [Math.floor(firmware.distance ?? 0) + ' m percorridos', returning ? 'Voltando à base' : 'Reconhecimento',
+        returning ? 'O orbe procura a porta do abrigo.' : 'O orbe explora até atingir a meta de 20 m e retorna sozinho.', 'findings']
+    }
+    if (s.inside && !inside) return ['Abrigo', s.status, s.pilot.recovery || mission, 'program']
+    if (inside) return ['Partida automática', 'Preparando o minirrobô', 'O orbe retira as peças do armário, monta o minirrobô e sai pela porta.', 'build']
+    return [progress, science.biome === 'Sem leitura' ? 'Superfície de Nival' : science.biome, mission,
+      signal && !signal.advanced ? 'research' : 'findings']
+  }
+  if (screen === 'research') {
+    if (!signal) return ['Investigação', 'Nenhum sinal ao alcance', '', 'program']
+    return [signal.stage + ' · ' + meters(s, signal), signal.composition ?? 'Sinal mineral', '',
+      signal.advanced ? 'findings' : 'program']
+  }
   if (s.inside) {
     const preparing = phase === 'prepare' && firmware.factory
     return ['Base · Abrigo', 'Contêiner de pouso', preparing ? 'O orbe prepara o minirrobô.' :
@@ -157,20 +180,14 @@ function task(s, screen, signal, item) {
   if (screen === 'base' && item) return ['Base · ' + meters(s, item), 'Contêiner', '', 'build']
   if (screen === 'base') return ['Base · ' + fmt(base.distance) + ' m', gear.atBase ? 'Bancada externa' : 'Módulo de pouso',
     s.pilot.recovery || '', 'build']
-  if (screen === 'research') {
-    if (!signal) return ['Investigação', 'Nenhum sinal ao alcance', '', 'program']
-    return [signal.stage + ' · ' + meters(s, signal), signal.composition ?? 'Sinal mineral', '',
-      signal.advanced ? 'findings' : 'program']
-  }
-  const { biome } = science
-  return ['Superfície', biome === 'Sem leitura' ? 'Superfície de Nival' : biome,
-    competition.advanced ? competition.next : objective, signal ? 'research' : 'program']
+  return ['Nival', s.status, objective, 'program']
 }
 
-export function mission({ modal, lab }) {
+export function mission({ modal, lab, transmit }) {
   let state, scene, selected, chosen, destination
   const tabs = [...document.querySelectorAll('[data-screen]')]
   mountIcons()
+  const guide = journey({ select, modal, transmit })
   function select(screen, id) {
     if (!state?.id) return
     if (screen === 'program') {
@@ -191,6 +208,7 @@ export function mission({ modal, lab }) {
   }
   function wait() {
     state = null
+    guide.update(null)
     if ($('task').open) $('task').close()
     for (const id of ['destinations', 'vitals', 'status']) $(id).hidden = true
   }
@@ -202,7 +220,8 @@ export function mission({ modal, lab }) {
     state = s
     scene = map
     if (!s.id || !s.expedition) return wait()
-    const { science, target, firmware, legacy } = s.expedition
+    guide.update(s)
+    const { science, target, legacy } = s.expedition
     const signals = science?.signals ?? []
     const signal = signals.find((o) => o.id === (chosen ?? target)) ?? (chosen ? null : signals[0])
     const item = scene.items.find((o) => o.id === chosen)
@@ -210,8 +229,7 @@ export function mission({ modal, lab }) {
     text('power', fmt(s.body.solar) + ' W')
     text('health', Math.round(s.body.integridade) + '%')
     text('heat', Math.round(s.body.temperatura) + ' °C')
-    const version = firmware.factory ? 'Fábrica' : 'v' + firmware.version
-    text('pilot', 'A bordo · ' + version)
+    text('pilot', 'A bordo')
     $('destinations').hidden = $('vitals').hidden = $('status').hidden = false
     if (!selected) return
     const [phaseLabel, title, tip, next] = task(s, selected, signal, item)
@@ -227,7 +245,8 @@ export function mission({ modal, lab }) {
     }
   }
   for (const tab of tabs) tab.onclick = () => select(tab.dataset.screen)
-  $('radio-button').onclick = () => modal('uplink')
+  $('radio-button').onclick = $('menu-radio').onclick = () => modal('uplink')
+  $('mission-menu').onclick = guide.open
   $('onboard-lab').onclick = () => {
     $('onboard').close()
     select('program')
@@ -237,5 +256,5 @@ export function mission({ modal, lab }) {
   }
   $('task').onclose = () => { selected = chosen = destination = null }
   $('task-open').onclick = () => { if (destination) select(destination) }
-  return { link, wait, update, select }
+  return { link, wait, update, select, progress: guide.update }
 }

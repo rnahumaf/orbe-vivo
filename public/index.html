@@ -55,6 +55,9 @@
       </section>
       <output id="receipt" role="status" hidden></output>
       <button id="more-nav" data-icon="menu" popovertarget="station-menu" aria-label="Menu da estação"></button>
+      <div id="mission-state" hidden></div>
+      <button id="mission-action" class="primary" hidden></button>
+      <button id="map-open" data-icon="map" hidden>Mapa</button>
       <button id="zoom-mode" data-icon="zoom" title="Alternar distância da câmera">
         <span id="scale" aria-live="polite">Padrão</span>
       </button>
@@ -67,21 +70,45 @@
         <span id="heat"></span>
       </div>
       <div id="destinations" hidden>
-        <button data-screen="explore" data-icon="compass">Explorar</button>
-        <button data-screen="research" data-icon="scan">Investigar</button>
-        <button data-screen="build" data-icon="wrench">Construir</button>
+        <button id="mission-menu" data-icon="route">Missão</button>
         <button data-screen="findings" data-icon="book">Descobertas</button>
-        <button data-screen="base" data-icon="home">Base</button>
+        <button data-screen="build" data-icon="volume">Carga</button>
         <button data-screen="program" data-icon="code">Programar</button>
       </div>
-      <button id="status" data-icon="chip" hidden><span id="pilot"></span></button>
+      <button id="status" data-icon="chip" hidden><span id="pilot">A bordo</span></button>
       <button id="observatory" disabled data-icon="graph">Observatório</button>
       <button id="crew" data-icon="team" hidden><span id="team-size">Equipe</span></button>
+      <button id="menu-radio" data-icon="radio">Rádio</button>
       <button id="sound" aria-pressed="false">Som</button>
       <button id="pause" disabled>Pausar</button>
       <button id="runs">Histórico</button>
       <button id="logout" hidden>Sair</button>
     </nav>
+    <dialog id="sortie" class="panel" aria-labelledby="sortie-heading">
+      <div class="hd">
+        <h2 id="sortie-heading">Reconhecimento</h2>
+        <button data-close data-icon="close" aria-label="Fechar"></button>
+      </div>
+      <div class="itinerary">
+        <span data-icon="home">Saída</span><span data-icon="next"></span>
+        <span data-icon="route">20 m</span><span data-icon="next"></span>
+        <span data-icon="restore">Retorno</span>
+      </div>
+      <p>O orbe sai do abrigo, explora 20 m e volta sozinho. Você pode acompanhar o percurso pela câmera.</p>
+      <p id="sortie-program"></p>
+      <button id="sortie-send" class="primary" data-icon="send"><span id="sortie-delay"></span></button>
+      <p class="error" role="status"></p>
+    </dialog>
+    <dialog id="chart" aria-label="Mapa da expedição">
+      <canvas id="chart-view" role="img" aria-label="Área explorada e trajeto do orbe"></canvas>
+      <div class="chart-top"><b id="chart-world"></b><span id="chart-age"></span></div>
+      <div id="chart-info" role="status"></div>
+      <button id="map-close" data-icon="camera" autofocus>Câmera</button>
+      <div class="chart-hint">Toque para voltar à câmera</div>
+      <div class="legend">
+        <span>Descobertas</span><span>Trajeto</span><span>Desconhecido</span>
+      </div>
+    </dialog>
     <dialog id="task" class="panel" aria-labelledby="task-heading">
       <div class="hd">
         <h2 id="task-heading">Explorar</h2>

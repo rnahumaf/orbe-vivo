@@ -50,6 +50,7 @@ export function installFirmware(s, args, emit) {
   programs.set(entry, program)
   if (state.bank !== program.bank) state.memory = newMemory()
   state.bank = program.bank
+  state.startDistance = s.distance
   delete state.memory.last
   activate(state, entry.version, s.t, emit)
 }
@@ -101,6 +102,9 @@ export function firmwareView(s) {
   const { version, activatedAt, decisions, errors, lastError } = state
   return {
     version, activatedAt, decisions, errors, lastError, factory: version === 0,
+    ...(version && Number.isFinite(state.startDistance) ? {
+      distance: Math.floor(Math.max(0, s.distance - state.startDistance) * 100) / 100,
+    } : {}),
     source: state.versions.find((v) => v.version === version)?.source ?? '',
     versions: state.versions.map(({ version, at }) => ({ version, at, factory: false })),
     history: state.history.slice(-6).map((row) => ({ ...row })),

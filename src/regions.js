@@ -115,7 +115,14 @@ export function splitRegions(s) {
     for (const region of regions.values()) region.players[orb.player] = { known: {}, seen: {} }
     for (const field of ['known', 'seen'])
       transfer(orb[field], (region) => region.players[orb.player][field], field === 'seen')
-    for (const [key, region] of regions) forgetAtlas(s, orb.player, key, region.players[orb.player])
+    for (const [key, region] of regions) {
+      const memory = region.players[orb.player]
+      if (Object.keys(memory.known).length) {
+        orb.mappedRegions ??= {}
+        orb.mappedRegions[key] ??= s.t
+      }
+      forgetAtlas(s, orb.player, key, memory)
+    }
   }
   return { removed, regions }
 }

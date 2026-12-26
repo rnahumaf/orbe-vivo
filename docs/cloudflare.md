@@ -90,6 +90,16 @@ O primeiro teste usa banco em memória, relógio controlado e dois orbes em uma 
 
 ## Capacidade e custos
 
+### Mapa e geologia 2
+
+A consulta `chart` usa o mesmo limite de duas consultas por segundo do atlas. A estação entrega as faixas de células observadas e até 3.000 pontos do trajeto do titular, limitados à imagem recebida. Cada página lê no máximo oito regiões. Depois de carregar o arquivo inicial, a tela atualiza a memória recente enquanto o mapa está aberto. Regiões antigas sem o índice de observação podem ficar de fora caso já não estejam próximas do trajeto guardado. Abrir o mapa não reativa a física de um setor arquivado.
+
+As leituras geológicas ocupam até 32 posições por orbe. Uma mudança de célula substitui uma posição por vez. Os coeficientes do planeta e o cache de sorteios permanecem no servidor e são recalculados na retomada. O formato das tabelas de armazenamento permanece o mesmo.
+
+No ensaio com dois orbes, `ORBE_OFFLINE_MINUTE=1` e `npm run test:cloud`, o segundo alarme sem clientes avançou 60,05 s em 1.201 passos. O intervalo entre registros do alarme foi de 1.162 ms. O ensaio contou seis linhas gravadas incluindo o agendamento, 255.884 bytes no estado e 311.296 bytes no banco do objeto. O Worker ocupou 120,62 KiB com gzip na compilação local. Esses valores vêm do Miniflare. O intervalo inclui trabalho do emulador e não mede CPU faturada ou custo de produção.
+
+Em uma sessão local com dois navegadores durante a partida, o WebKit para Windows em 390 × 844 registrou intervalos de quadro p95/p99 de 30/31 ms e custo de desenho de 1/1 ms na amostra com movimento. O Chromium em 1440 × 900 registrou 17,8/18,2 ms e 0,6/0,7 ms. As duas amostras registraram zero pausas de pose. A medição não cobre um iPhone físico.
+
 ### Expedição mineral em ambiente local
 
 Em 26 de dezembro de 2026, o teste com Miniflare 4.20260710.0 abriu dois WebSockets e reiniciou a estação com o freio de um orbe e um programa de 4.096 bytes do outro em trânsito. O orbe ativou o programa aos 15,70 s da missão. Só o titular recebeu a fonte na viagem de volta. Até a confirmação e as consultas de isolamento, os clientes reabertos receberam respectivamente 330.331 e 303.414 bytes, com 122 quadros de estado cada. Esses totais incluem respostas de consultas e excluem os cabeçalhos de rede.

@@ -283,16 +283,20 @@ export class Planet extends DurableObject {
         result = { link: this.view(c.orb).link }
       } else if (url.pathname === '/records') {
         result = this.radio.records(c.orb, Number(q.get('since') ?? -1), at)
-      } else if (url.pathname === '/atlas') {
+      } else if (url.pathname === '/atlas' || url.pathname === '/chart') {
         const now = Date.now()
         c.atlas = (c.atlas ?? []).filter((at) => now - at < 1000)
         if (c.atlas.length >= 2) throw new Error('Aguarde para consultar o mapa.')
         c.atlas.push(now)
-        const x = Number(q.get('x')), y = Number(q.get('y')), radius = Number(q.get('radius') ?? 2)
-        if (!q.get('x')?.trim() || !q.get('y')?.trim() || !Number.isFinite(x) || !Number.isFinite(y) ||
-            !Number.isInteger(radius) || radius < 0 || radius > 3) throw new Error('Janela de memória inválida.')
-        result = this.radio.atlas(c.orb, { x, y, radius }, at)
-        if (q.has('since')) result = c.stream('atlas', 0, q.get('since'), result)
+        if (url.pathname === '/chart') {
+          result = this.radio.chart(c.orb, Number(q.get('cursor')), at)
+        } else {
+          const x = Number(q.get('x')), y = Number(q.get('y')), radius = Number(q.get('radius') ?? 2)
+          if (!q.get('x')?.trim() || !q.get('y')?.trim() || !Number.isFinite(x) || !Number.isFinite(y) ||
+              !Number.isInteger(radius) || radius < 0 || radius > 3) throw new Error('Janela de memória inválida.')
+          result = this.radio.atlas(c.orb, { x, y, radius }, at)
+          if (q.has('since')) result = c.stream('atlas', 0, q.get('since'), result)
+        }
       } else if (url.pathname === '/metrics' && this.store.trialUntil != null) {
         result = { ...this.counters(), t: this.radio.packet(c.orb)?.view.t ?? null }
         try {

@@ -1,4 +1,6 @@
 const icons = {
+  map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',
+  camera: 'M3 7h4l2-3h6l2 3h4v13H3zM8 13a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z',
   restore: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
   send: 'M3 10 21 3l-7 18-3-8-8-3Zm8 3L21 3',
   next: 'm9 5 7 7-7 7',

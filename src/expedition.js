@@ -7,7 +7,7 @@ import { closeEnough } from './fieldwork.js'
 import { competitionView, progressCompetition } from './competition.js'
 import { decideFirmware, firmwareFault, firmwareSuccess, firmwareView } from './firmware.js'
 import { survey } from './survey.js'
-import { LIMITS } from '../public/firmware.js'
+import { compositionCode, LIMITS, signalPosition, surveyReading } from '../public/firmware.js'
 import { locker } from './launch.js'
 
 const degrees = (p, q) => round((bearing(p, q) * 180 / Math.PI + 360) % 360)
@@ -127,8 +127,14 @@ export function issueOrder(s, action, emit, firmware) {
 
 function sensors(s, meteo, gear, science, target, codes) {
   const p = s.body
+  const { at: surveyAt, ...reading } = surveyReading(science.survey) ?? {}
   const last = science.signals.reduce((best, o) =>
     (o.evidence.at(-1)?.at ?? -1) > (best?.evidence.at(-1)?.at ?? -1) ? o : best, null)
+  // O espectro data a confirmação. Uma visita ou sondagem posterior não muda a ordem.
+  const history = science.signals.filter((o) => compositionCode(o) && Number.isFinite(o.evidence[1]?.at))
+    .sort((a, b) => b.evidence[1].at - a.evidence[1].at)
+  const [latest, previous] = history
+  const position = latest && signalPosition(latest), prior = previous && signalPosition(previous)
   return {
     time: round(s.t - (s.landedAt ?? 0)), solar: p.solar, integrity: round(p.integridade),
     dust: round(p.dust), distance: round(s.distance), danger: Boolean(meteo.alert || meteo.critical),
@@ -139,8 +145,14 @@ function sensors(s, meteo, gear, science, target, codes) {
     temperature: science.pore?.temperature ?? science.climate?.temperature,
     pressure: science.pore?.pressure ?? science.climate?.pressure, moisture: science.climate?.moisture,
     underground: Boolean(s.probe), cable: s.probe ? 1 + 0.5 * s.probe.length : 0,
-    density: last?.density, hardness: last?.hardness, conductivity: last?.conductivity,
+    survey: surveyAt != null, surveyAt, ...reading,
+    measured: Number.isFinite(last?.density), density: last?.density,
+    hardness: last?.hardness, conductivity: last?.conductivity,
     advanced: Boolean(last?.advanced), thermal: last?.thermal, strength: last?.strength,
+    discoveries: history.length, confirmed: Boolean(latest), previousConfirmed: Boolean(previous),
+    composition: latest && compositionCode(latest), lastX: position?.x, lastY: position?.y, lastDensity: latest?.density,
+    previousComposition: previous && compositionCode(previous),
+    previousX: prior?.x, previousY: prior?.y, previousDensity: previous?.density,
     options: codes.slice(0, LIMITS.options),
   }
 }

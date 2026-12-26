@@ -23,9 +23,12 @@ const assets = new Map(
     'cargo.svg',
     'account.js',
     'firmware.js',
+    'prospeccao.txt',
     'lab.js',
     'lab.css',
     'mission.js',
+    'journey.js',
+    'map.js',
     'panels.js',
     'panels.css',
     'mission.css',
@@ -74,6 +77,7 @@ const assets = new Map(
 )
 const mime = {
   css: 'text/css; charset=utf-8',
+  txt: 'text/plain; charset=utf-8',
   js: 'text/javascript; charset=utf-8',
   html: 'text/html; charset=utf-8',
   jpg: 'image/jpeg',
@@ -144,6 +148,8 @@ export async function serve({ port = 48576, directory = folder, lan, distanceKm 
           return send(200, stream(name, member?.player ?? 1, url.searchParams.get('since'), data))
         }
         const orb = member ?? app.s
+        if (name === 'chart' && orb)
+          return send(200, station.chart(orb, Number(url.searchParams.get('cursor')), url.searchParams.get('at')))
         if (name === 'atlas') {
           const { searchParams: q } = url
           if (!orb || !q.has('x') || !q.has('y')) return send(400, { error: 'Janela inválida.' })

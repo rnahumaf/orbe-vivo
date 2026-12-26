@@ -90,3 +90,63 @@ function cold({ players, read, resumedAt }, root, player, keys, cutoff, result) 
       if ((object.observedAt ?? entry.archivedAt) <= cutoff) result.seen[id] = object
   }
 }
+
+// O mapa geral transmite faixas contíguas de células observadas. Nenhum
+// objeto, altura ou dado do gerador é necessário para desenhar a cobertura.
+function coverage(known, at) {
+  const rows = new Map()
+  for (const [key, observation] of Object.entries(known)) {
+    if (observation.at > at) continue
+    const [x, y] = key.split(',').map(Number)
+    if (!rows.has(y)) rows.set(y, [])
+    rows.get(y).push(x)
+  }
+  const spans = []
+  for (const [y, xs] of rows) {
+    xs.sort((a, b) => a - b)
+    let start = xs[0], last = start
+    for (const x of xs) {
+      if (x > last + 1) {
+        spans.push([start, y, last - start + 1])
+        start = x
+      }
+      last = x
+    }
+    spans.push([start, y, last - start + 1])
+  }
+  return spans
+}
+
+// Antes do índice de setores visitados, o caminho e suas bordas eram a
+// referência para localizar lembranças antigas. A paginação depende só
+// da memória do próprio orbe. Cada página lê no máximo oito setores.
+export function overview(orb, packet, at, cursor = 0) {
+  if (!Number.isSafeInteger(cursor) || cursor < 0) throw new Error('Página do mapa inválida.')
+  if (!packet || !Number.isFinite(at) || at < 0) return null
+  const root = orb.root ?? orb
+  const archive = archives.get(root)
+  const route = (packet.route ?? []).filter((p) => p.at <= at)
+  const result = {}
+  if (!cursor) {
+    result.route = route.map((p) => p.cut ? [p.x, p.y, 1] : [p.x, p.y])
+    result.spans = coverage(packet.known, at)
+  }
+  if (archive) {
+    const keys = new Set()
+    for (const [key, date] of Object.entries(orb.mappedRegions ?? {})) if (date <= at) keys.add(key)
+    const visited = new Set()
+    for (const { x, y } of route) {
+      const key = tile(x, y)
+      if (visited.has(key)) continue
+      visited.add(key)
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++)
+        keys.add(tile(x + i * TILE, y + j * TILE))
+    }
+    const page = [...keys].slice(cursor, cursor + reads)
+    const memory = { known: {}, seen: {} }
+    cold(archive, root, orb.player, page, at, memory)
+    result.spans = (result.spans ?? []).concat(coverage(memory.known, at))
+    if (cursor + reads < keys.size) result.next = cursor + reads
+  }
+  return result
+}

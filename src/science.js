@@ -4,6 +4,9 @@ import { local } from '../public/planet.js'
 import { aboveHorizon, altitude } from '../public/relief.js'
 import { moisture, terrain } from '../public/soil.js'
 import { draw, stratum } from './resources.js'
+import { geologyVersion } from './geoversion.js'
+import { mineralProperties, mineralV2, outcropV2 } from './prospect.js'
+import { instrument as profile, recordTransect } from './transect.js'
 import { instruments } from './weather.js'
 
 const scanRadius = 2.5 * UNIT
@@ -25,7 +28,8 @@ function outcrop(s, key) {
   const [i, j] = key.split(',').map(Number)
   const offset = (axis, width) => Math.floor(draw(s, 'afloramento', i, j, axis) * width)
   let point = null
-  if (i === 2 && j === 1) point = { x: 248 + offset(0, 21), y: 166 + offset(1, 11) }
+  if (geologyVersion(s, i * TILE, j * TILE) === 2) point = outcropV2(s, i, j)
+  else if (i === 2 && j === 1) point = { x: 248 + offset(0, 21), y: 166 + offset(1, 11) }
   else if (i === 2 && j === 2) point = { x: 244 + offset(0, 21), y: 199 + offset(1, 10) }
   else if (i < 0 || i > 2 || j < 0 || j > 2) {
     const x = i * TILE + 8 + offset(0, TILE - 16), y = j * TILE + 8 + offset(1, TILE - 16)
@@ -40,18 +44,13 @@ function outcrop(s, key) {
 // Valores de simulação. Densidade em g/cm³, dureza Mohs, condutividade
 // em S/m, condução térmica em W/(m·K), resistência à compressão em MPa.
 function mineral(s, { x, y }) {
+  if (geologyVersion(s, x, y) === 2) return mineralV2(s, { x, y })
   const { basalt, water, fault } = stratum(s, x, y)
   const grade = draw(s, 'teor', x, y)
   const inclusions = draw(s, 'inclusões', x, y)
   const oxide = basalt + grade > 1.12
   const copper = !oxide && water + inclusions > 1.03
-  const composition = oxide ? 'Magnetita · Fe₃O₄' : copper ? 'Calcopirita · CuFeS₂' : 'Pirita · FeS₂'
-  const density = round((oxide ? 5.18 : copper ? 4.2 : 5.01) - 0.21 * inclusions)
-  const hardness = round((oxide ? 5.5 : copper ? 3.5 : 6) + 0.5 * grade)
-  const conductivity = Math.round((oxide ? 34000 : copper ? 8200 : 1200) * (0.18 + grade) * (1 - 0.6 * inclusions))
-  const thermal = round((oxide ? 5 : copper ? 8 : 24) * (1 - 0.4 * inclusions))
-  const strength = round(34 * hardness * (1 - 0.35 * fault) * (1 - 0.27 * inclusions))
-  return { composition, density, hardness, conductivity, thermal, strength }
+  return mineralProperties(oxide, copper, grade, inclusions, fault)
 }
 
 function conditions(s) {
@@ -78,6 +77,7 @@ export function observeScience(s, emit) {
   let detected = false
   const data = s.science ??= { signals: [] }
   Object.assign(data, conditions(s))
+  if (!s.body.crossing && s.body.solar >= 1.8) recordTransect(s, data)
   const { x, y } = s.body
   const nearby = new Set()
   // O diâmetro é menor que uma região. Os quatro cantos bastam, inclusive
@@ -108,9 +108,14 @@ export function observeScience(s, emit) {
 
 // Ler o relatório não consulta o depósito. Se um concorrente o extrair,
 // a indicação antiga continua válida para o orbe até uma nova observação.
+const signalView = (item) => ({ ...item, evidence: item.evidence.map((e) => ({ ...e })),
+  ...(item.survey && { survey: { ...item.survey } }) })
+
 export function scienceView(s) {
   const data = s.science
-  const signals = (data?.signals ?? []).map((item) => ({ ...item, evidence: item.evidence.map((e) => ({ ...e })) }))
+  const signals = (data?.signals ?? []).map(signalView)
+  const transect = data?.transect?.map((row) => ({ ...row }))
+  const survey = transect?.[(data.sampleIndex + 31) % 32]
   signals.sort((a, b) => dist(s.body, a) - dist(s.body, b))
   const tip = s.probe && s.tunnels[s.probe.at(-1)]
   const climate = data?.climate && { ...data.climate }
@@ -123,7 +128,8 @@ export function scienceView(s) {
       climate.oxygenKPa < 5 ? 'Água em atmosfera pobre em oxigênio' : 'Água em contato com a atmosfera'
     pore = { temperature, pressure, habitat }
   }
-  return { biome: data?.biome ?? 'Sem leitura', climate, signals, subsurface: tip?.layer, pore }
+  return { biome: data?.biome ?? 'Sem leitura', climate, signals, subsurface: tip?.layer, pore,
+    ...(survey && { survey: { ...survey }, transect }) }
 }
 
 function target(s, id) {
@@ -151,7 +157,8 @@ export function measureSignal(s, id, advanced, emit) {
     texto = 'Microssonda · ' + decimal(thermal) + ' W/(m·K) de condutividade térmica e ' + decimal(strength) + ' MPa de resistência.'
   } else if (signal.stage === 'hipótese') {
     instrument = 'espectrômetro'
-    Object.assign(signal, { composition, hardness, conductivity, stage: 'confirmada' })
+    Object.assign(signal, { composition, hardness, conductivity, stage: 'confirmada',
+      survey: profile(s, signal.x, signal.y) })
     texto = composition + ' · Composição confirmada por espectro e densidade. Dureza ' + decimal(hardness) + ' Mohs.'
   } else {
     instrument = 'densímetro'
@@ -161,7 +168,7 @@ export function measureSignal(s, id, advanced, emit) {
   signal.evidence.push({ instrument, at: s.t })
   signal.observedAt = s.t
   signal.available = !s.root.extractions[cell(signal.x, signal.y)]
-  const result = { ...signal, evidence: signal.evidence.map((e) => ({ ...e })) }
+  const result = signalView(signal)
   emit?.('medida', { ...result, texto })
   return result
 }

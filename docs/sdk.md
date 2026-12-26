@@ -118,7 +118,9 @@ O motor seleciona o primeiro minirrobô da carga. Ele confere a bateria, a saíd
 
 O piloto de fábrica retorna ao módulo após a análise avançada de três composições diferentes. Com 45% ou menos de integridade ou oxidação a partir de 25, procura uma peça de reposição. Ele só tenta retirar a peça ao alcance da porta. Se o estoque acabar, tenta se abrigar. Uma regra própria pode escolher outra rota quando a emergência meteorológica terminar.
 
-O exemplo sai do módulo, percorre pelo menos um trecho e busca uma superfície escavável. A escavação superficial segue a orientação do chassi. Ajuste `cavar/L` à direção disponível. Ao alcançar dois metros de cabo, o programa registra a pressão em r1 e permanece medindo. A cadência do relatório é limitada.
+Em **Nova missão → Transmitir programa**, a estação envia um programa Orbe 1 que mede o percurso pelo odômetro. No primeiro envio ele ocupa uma versão. Repetir o reconhecimento com essa versão ativa reinicia o percurso sem criar outra versão. O orbe aguarda luz, tenta avançar a 20° por até 24 trechos e delega o retorno ao piloto quando atinge 20 m ou o limite de tentativas. A distância total inclui a volta. O clima e a integridade podem antecipar o retorno. A ativação ocorre depois da viagem do rádio.
+
+O exemplo a seguir sai do módulo, percorre pelo menos um trecho e busca uma superfície escavável. A escavação superficial segue a orientação do chassi. Ajuste `cavar/L` à direção disponível. Ao alcançar dois metros de cabo, o programa registra a pressão em r1 e permanece medindo. A cadência do relatório é limitada.
 
 ```text
 orbe 1 memory 4
@@ -159,7 +161,7 @@ O treino usa três pistas sintéticas, cada uma com até 90 passos de 1 s. As pi
 
 Compare energia média em J, distância média em m, espera média em s, sobrevivência percentual e descobertas por kJ. As contagens de erros, descobertas e sondas fabricadas somam as três pistas. Cada pista reconhece a confirmação mineral e a leitura avançada uma vez. A prática não rende recursos, crédito científico ou posição na competição.
 
-O pacote de contexto reúne objetivo, referência da linguagem, código ativo sem comentários, capacidades físicas, métricas, clima, leitura da sonda e até quatro sinais observados sem coordenadas ou identificadores. O exportador não consulta a memória privada, credenciais, outros jogadores, mapas ou dados futuros. Revise o próprio código antes de compartilhar o arquivo. O jogo não o envia a serviços externos.
+O pacote de contexto reúne objetivo, referência da linguagem, código ativo sem comentários, capacidades físicas, métricas, clima, leitura da sonda e medições geológicas. Ele inclui as coordenadas dos pontos observados pelo orbe. Revise o percurso e o próprio código antes de compartilhar o arquivo. O jogo não o envia a serviços externos.
 
 ## Limites da máquina de regras
 
@@ -175,3 +177,28 @@ Em Node.js 25.0.0 local, um ensaio usou 100 lotes de 100 decisões após um lote
 | 191 somas em r0 e um movimento | 9,65 µs | 17,96 µs | 20,13 µs |
 
 O custo do Worker e a fluidez da cena exigem medições próprias. Para verificar a linguagem, a separação entre orbes, o retorno à fábrica e a reprodução das pistas, execute `node --test test/firmware.test.js`.
+
+## Prospecção por gradiente
+
+O programa de prospecção guarda em `r0` o maior índice `grade` observado nos trechos com gradiente positivo. Quando encontra um valor maior, registra a posição em `r1` e `r2` e pede um relatório. Segue o rumo de maior aumento local enquanto houver gradiente. Ao detectar um sinal, tenta se aproximar e medir a composição. Quando há uma microssonda carregada, tenta uma análise avançada. A fábrica cuida da coleta e da construção inicial. Um índice alto por si só não confirma a presença de minério.
+
+No iPhone, abra [o programa de prospecção](https://orbe-vivo.rnahumaf.workers.dev/prospeccao.txt) e salve o texto em Arquivos. No jogo, escolha **Menu → Programar → Editar código → Importar**. Você também pode colar o [código do exemplo](../public/prospeccao.txt) no editor. Confira o resultado em **Simular** antes de transmitir.
+
+| Condição | Leituras disponíveis |
+| --- | --- |
+| `survey` | `x`, `y` e `depth` em metros no atlas, com até três casas decimais. `surveyAt` é o instante da leitura em segundos de simulação |
+| `survey` | Índices de fratura (`fracture`), hidratação (`hydration`), calor (`heat`), anomalia (`anomaly`) e potencial mineral (`grade`), de 0 a 100 |
+| `survey` | `gradient` em pontos de `grade` por metro e `gradientBearing` em graus a partir do leste. Quando o gradiente é zero, o rumo não orienta a busca |
+| `measured` | `density` em g/cm³ da última rocha medida, mesmo que ainda esteja em hipótese |
+| `confirmed` | `composition`, `lastX`, `lastY` e `lastDensity` da confirmação mais recente |
+| `previousConfirmed` | `previousComposition`, `previousX`, `previousY` e `previousDensity` da penúltima confirmação |
+
+As composições usam os códigos 1 para magnetita, 2 para calcopirita e 3 para pirita. As posições dos afloramentos estão em metros e as densidades em g/cm³. A ordem segue o instante do espectro, mesmo se a microssonda revisitar uma rocha. Por exemplo, `when previousConfirmed and composition != previousComposition -> report lastDensity ; factory` compara as duas confirmações.
+
+O sensor `discoveries` conta os afloramentos confirmados na memória do orbe, que guarda até 32 sinais. Dois afloramentos do mesmo mineral contam duas vezes. Já a métrica `report.discoveries` considera os créditos por composição e método da expedição.
+
+O instrumento registra uma leitura quando o centro da célula observada muda, na superfície ou na ponta da sonda. Cada célula mede 0,5 m de lado. Sem potência suficiente ou dentro do abrigo, o firmware conserva a última leitura. Consulte `surveyAt` para saber quando ela foi obtida.
+
+Em **Exportar contexto**, `report.survey` traz a leitura mais recente, com o instante em `at`. `report.transect` reúne até 32 leituras em ordem cronológica. `report.signals` inclui até 32 sinais observados, com posição, horário da última observação (`observedAt`) e propriedades medidas até aquele estágio. Um sinal confirmado pode incluir a leitura geológica local em `survey`. O arquivo omite identificadores dos sinais, registradores, credenciais e dados de outras expedições.
+
+As três pistas de treino simulam um índice que cresce para leste, independentemente do afloramento. Cada pista contém um único sinal, por isso `previousConfirmed` permanece falso.

@@ -1,11 +1,18 @@
+import { UNIT } from './land.js'
+
 // A mesma máquina de regras roda na estação de treino e a bordo. Só o texto
 // cruza o rádio. O servidor sempre o compila de novo, inclusive após reinício.
 export const LIMITS = Object.freeze({
   bytes: 4096, lines: 96, rules: 48, instructions: 192, registers: 8, options: 128,
   versions: 8, history: 64, faults: 3, reportInterval: 30,
 })
-const numbers = 'time solar integrity dust distance baseBearing baseDistance signalBearing signalDistance samples charge durability temperature pressure moisture cable density hardness conductivity thermal strength'.split(' ')
-const flags = 'danger atBase signal tool advanced underground'.split(' ')
+const geology = ['fracture', 'hydration', 'heat', 'anomaly', 'grade', 'gradient', 'gradientBearing']
+const numbers = [
+  ...'time solar integrity dust distance baseBearing baseDistance signalBearing signalDistance samples charge durability temperature pressure moisture cable density hardness conductivity thermal strength'.split(' '),
+  'x', 'y', 'depth', 'surveyAt', ...geology, 'discoveries', 'composition', 'lastX', 'lastY', 'lastDensity',
+  'previousComposition', 'previousX', 'previousY', 'previousDensity',
+]
+const flags = 'danger atBase signal tool advanced underground survey measured confirmed previousConfirmed'.split(' ')
 const stages = ['suspeita', 'hipótese', 'confirmada']
 const events = ['start', 'danger', 'signal', 'stage', 'base', 'tick']
 const actions = 'approach measure collect return craft probe clean wait factory'.split(' ')
@@ -18,7 +25,9 @@ Compare números com == != < <= > >= . Sensores: ${numbers.join(', ')}. Use pont
 time em s, solar em W, charge em J, durability em leituras, integrity em %, dust de 0 a 1, distâncias em m e rumos em graus (0 leste, 90 sul).
 stage == suspeita, hipótese ou confirmada. event == start, danger, signal, stage, base ou tick. Use signal antes de testar a distância de um sinal.
 temperature em °C, pressure em hPa, moisture em %. Com underground, a sonda mede temperatura e pressão locais e cable indica metros de cabo. Use tool tunel/baixo, tunel/L ou tunel/cima quando disponíveis.
-Para a última rocha medida, density após a primeira leitura. hardness e conductivity exigem confirmação. advanced libera thermal e strength.
+Com survey, x, y e depth em m no atlas e surveyAt em s da simulação. fracture, hydration, heat, anomaly e grade são índices locais de 0 a 100. gradient mede o aumento máximo de grade em pontos/m. Use explore gradientBearing para seguir esse rumo.
+Para a última rocha medida, measured indica density em g/cm³. hardness (Mohs) e conductivity (S/m) exigem confirmação. advanced libera thermal (W/(m·K)) e strength (MPa).
+discoveries conta afloramentos confirmados na memória local. Com confirmed, use composition (1 magnetita, 2 calcopirita, 3 pirita), lastX, lastY (m) e lastDensity (g/cm³). Com previousConfirmed, use previousComposition, previousX, previousY e previousDensity para a penúltima confirmação.
 Ações: explore GRAUS, ${actions.join(', ')}, tool CÓDIGO. factory delega uma decisão. Use available expedition/measure para confirmar alcance e instrumentos.
 Para o primeiro minirrobô a bordo, use when available lancar -> launch 0 24 6 linha. Informe rumo inteiro (0–359, 0 leste), percurso (3–60 m), intervalo entre fotos (3–20 m) e linha ou zigue.
 Antes da ação, separe instruções por ; para gravar ou somar valores em r0 a r7, ou enviar uma leitura à estação. Exemplo:
@@ -192,15 +201,38 @@ export function runFirmware(program, memory, input) {
   return { action, line: rule.line, report }
 }
 
-// O pacote contém somente o que já chegou à estação. Não exporte o estado
-// inteiro, códigos de convite, posições, registros livres ou memória privada.
+const minerals = ['Magnetita · Fe₃O₄', 'Calcopirita · CuFeS₂', 'Pirita · FeS₂']
+const millimeterPrecision = (m) => Math.round(m * 1000) / 1000
+
+export function signalPosition(item) {
+  if (!Number.isFinite(item.x) || !Number.isFinite(item.y)) return {}
+  return { x: millimeterPrecision(item.x / UNIT), y: millimeterPrecision(item.y / UNIT) }
+}
+
+export function compositionCode(item) {
+  return item.stage === 'confirmada' ? minerals.indexOf(item.composition) + 1 : 0
+}
+
+export function surveyReading(item) {
+  if (!item || !['x', 'y', 'depth', 'at', ...geology].every((key) => Number.isFinite(item[key]))) return
+  const reading = { x: millimeterPrecision(item.x), y: millimeterPrecision(item.y),
+    depth: millimeterPrecision(item.depth), at: item.at }
+  for (const key of geology) reading[key] = item[key]
+  return reading
+}
+
+// Exporte apenas medições já recebidas e as coordenadas correspondentes.
 export function firmwareContext(view) {
   const { firmware, metrics, objective, engineering, science } = view.expedition
   const pick = (o, names) => Object.fromEntries(names.filter((n) => Number.isFinite(o?.[n])).map((n) => [n, o[n]]))
   const source = firmware.source.split(/\r\n?|\n/).map((s) => s.split('#', 1)[0].trim()).filter(Boolean).join('\n')
-  const signals = (science?.signals ?? []).slice(0, 4).map((item) => ({
+  const signals = (science?.signals ?? []).slice(0, 32).map((item) => ({
     stage: stages.includes(item.stage) ? item.stage : '',
+    ...(stages.includes(item.stage) && signalPosition(item)),
+    ...(stages.includes(item.stage) && pick(item, ['observedAt'])),
     ...(stages.indexOf(item.stage) >= 1 && pick(item, ['density'])),
+    ...(compositionCode(item) && { composition: compositionCode(item) }),
+    ...(item.stage === 'confirmada' && item.survey && { survey: surveyReading(item.survey) }),
     ...(item.stage === 'confirmada' && pick(item, ['hardness', 'conductivity'])),
     ...(item.advanced === true && item.stage === 'confirmada' && pick(item, ['thermal', 'strength'])),
   }))
@@ -216,6 +248,11 @@ export function firmwareContext(view) {
     report: {
       ...pick(metrics, ['energy', 'distance', 'idle', 'discoveries', 'efficiency', 'survival', 'elapsed']),
       ...pick(firmware, ['decisions', 'errors']), signals,
+      survey: surveyReading(science?.survey),
+      transect: (science?.transect ?? []).slice(-32).map(surveyReading).filter(Boolean).sort((a, b) => a.at - b.at),
+      units: { x: 'm', y: 'm', depth: 'm', at: 's', observedAt: 's', gradient: 'pontos/m', gradientBearing: '°',
+        fracture: '0–100', hydration: '0–100', heat: '0–100', anomaly: '0–100', grade: '0–100',
+        density: 'g/cm³', hardness: 'Mohs', conductivity: 'S/m', thermal: 'W/(m·K)', strength: 'MPa' },
       climate: pick(science?.climate, ['pressure', 'temperature', 'oxygenKPa', 'moisture', 'solar']),
       probe: pick(science?.pore, ['pressure', 'temperature']),
     },
@@ -249,6 +286,8 @@ function exercise(program, track) {
     const dx = track.x - x, dy = track.y - y, range = Math.hypot(dx, dy)
     if (!storm && range <= 2.5) signal = true
     const solar = (storm ? 3 : 16) * (1 - 0.88 * dust)
+    // Faixa sintética orientada a leste, independente da posição privada do sinal.
+    const grade = Math.max(0, Math.min(100, 30 + 5 * x))
     const options = dust ? ['limpar'] : []
     if (!atBase) options.push('expedition/return')
     if (atBase && samples && !tool && charge >= 18) options.push('expedition/craft')
@@ -259,6 +298,13 @@ function exercise(program, track) {
       else if (!tool && !samples && charge >= 6) options.push('expedition/collect')
     }
     const input = { time, solar, integrity, dust, distance, danger, atBase, baseDistance, baseBearing: bearing(-x, -y),
+      survey: true, surveyAt: time, x: millimeterPrecision(x), y: millimeterPrecision(y), depth: 0,
+      fracture: 40, hydration: 15, heat: 20, anomaly: grade / 2, grade,
+      gradient: grade > 0 && grade < 100 ? 5 : 0, gradientBearing: 0,
+      discoveries: Number(progress >= 2), measured: progress >= 1, confirmed: progress >= 2,
+      ...(progress >= 1 && { density: 5.1 }),
+      ...(progress >= 2 && { composition: 1, lastX: track.x, lastY: track.y, lastDensity: 5.1,
+        hardness: 5.8, conductivity: 21000 }),
       signal, stage: signal ? stages[progress] : '', signalDistance: signal ? range : 0, charge, durability: tool ? 3 : 0,
       signalBearing: signal ? bearing(dx, dy) : 0, samples, tool, options }
     if (storm && !atBase) {

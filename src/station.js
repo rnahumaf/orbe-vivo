@@ -2,7 +2,7 @@ import { validateFirmware } from './firmware.js'
 import { round } from '../public/land.js'
 import { sky } from '../public/environment.js'
 import { measure, observe, series } from './telemetry.js'
-import { atlas } from './atlas.js'
+import { atlas, overview } from './atlas.js'
 
 export const C = 299792.458
 export const DISTANCE = 4500000
@@ -287,12 +287,21 @@ export class Station {
     if (mode === 'global' || mode === 'visor') return packet.map
     return { ...packet.map, ...this.memory(s, packet) }
   }
-  atlas(s, area, at) {
+  memoryAt(s, at) {
     const packet = this.packet(s)
-    if (!packet) return { known: {}, seen: {}, more: false }
+    if (!packet) return {}
     const until = cutoff(packet, at)
     const sample = until === packet.view.t ? packet : this.frames.get(s).history.findLast((p) => p.at <= until)
-    return atlas(s, area, until, sample && this.memory(s, sample))
+    return { until, memory: sample && this.memory(s, sample) }
+  }
+  atlas(s, area, at) {
+    const { until, memory } = this.memoryAt(s, at)
+    if (until == null) return { known: {}, seen: {}, more: false }
+    return atlas(s, area, until, memory)
+  }
+  chart(s, cursor, at) {
+    const { until, memory } = this.memoryAt(s, at)
+    return overview(s, memory, until, cursor)
   }
   records(s, since, at) {
     const packet = this.packet(s)

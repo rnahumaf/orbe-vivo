@@ -56,7 +56,7 @@ async function connect(mf, cookie, binding, endpoint = radio) {
     client.bytes += Buffer.byteLength(data)
     const value = JSON.parse(data)
     if (data.includes(privateMarker)) client.receivedSource = true
-    if (/"(worldKey|code_hash|password_hash|password|seed|registers|hasKey|usageRevision)"/.test(data)) client.leak = true
+    if (/"(worldKey|legacyGeology|mappedRegions|extractions|code_hash|password_hash|password|seed|registers|hasKey|usageRevision)"/.test(data)) client.leak = true
     if (value.state) {
       if (value.state.snapshot) client.binding = value.binding
       client.frames++
@@ -291,6 +291,10 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     // depois que a saída pela porta também chega à estação.
     await waitFor(() => !back.state.inside && !back.state.body.crossing, 23000)
     assert.ok(back.state.body.items.some((o) => o.type === 'explorador'))
+    await waitFor(() => back.state.expedition.science.survey)
+    const measured = back.state.expedition.science
+    assert.ok(measured.survey.at <= back.state.t)
+    assert.ok(measured.transect.length > 0 && measured.transect.length <= 32)
     const area = 'atlas?x=' + Math.round(back.state.body.x) + '&y=' + Math.round(back.state.body.y) + '&radius=1&since='
     const base = (await back.call(area + 0)).result
     assert.ok(Object.keys(base.snapshot.known).length)
@@ -309,6 +313,10 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.ok(firmware.source.includes(privateMarker))
     assert.ok(back.state.expedition.firmware.factory)
     assert.ok(!back.receivedSource && other.receivedSource)
+    const chart = (await other.call('chart?cursor=0&at=' + other.state.t)).result
+    assert.ok(Array.isArray(chart.route) && Array.isArray(chart.spans))
+    assert.ok(chart.spans.every((band) => band.length === 3 && band.every(Number.isInteger)))
+    assert.ok(!JSON.stringify(chart).includes(privateMarker))
     assert.equal(back.state.pilot.auto, true)
     assert.equal(other.state.link.cursor, 1)
     assert.equal(other.state.link.receipts.length, 1)

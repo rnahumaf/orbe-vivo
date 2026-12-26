@@ -1,0 +1,16 @@
+orbe 1 memory 8
+when danger -> factory
+when integrity <= 45 -> factory
+when underground -> factory
+when available sair -> tool sair
+when dust >= 0.2 -> clean
+when solar < 2 -> wait
+when samples > 0 -> factory
+when signal and available expedition/approach -> approach
+when signal and available expedition/measure -> measure
+when signal and tool and charge >= 10 and available expedition/probe -> probe
+when signal -> factory
+when not survey -> factory
+when gradient <= 0 -> add r3 45 ; explore r3
+when grade > r0 -> set r0 grade ; set r1 x ; set r2 y ; report r0 ; explore gradientBearing
+else -> explore gradientBearing
