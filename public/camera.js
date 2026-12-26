@@ -1,7 +1,6 @@
-import { heightAt } from './relief.js'
 import { clamp, dist, noise } from './land.js'
 import { render, sensory } from './pixels.js'
-import { createRealisticRenderer } from './realistic.js'
+import { createRealisticRenderer, surfaceElevation } from './realistic.js'
 import { medidasConteiner } from './geometria.js'
 import { DEFAULT_PITCH, projectSurface, surfacePoint, unprojectGround, viewBounds } from './view.js'
 
@@ -172,13 +171,42 @@ function particulas(ctx, ceu, tempo) {
   ctx.restore()
 }
 
+// Só conte quadros pedidos em sequência. O rádio pode passar segundos sem
+// atualizar uma cena imóvel, e esse intervalo não mede o custo do desenho.
+function touchResolution() {
+  let factor = 1.15, hold = 0, previous
+  const intervals = []
+  return (now, wait) => {
+    const elapsed = now - previous
+    previous = now
+    if (elapsed > 250) intervals.length = 0
+    if (now >= hold && elapsed >= 5 && elapsed <= 250 && wait >= 0 && wait <= 18) {
+      intervals.push(elapsed)
+      if (intervals.length === 18) {
+        intervals.sort((a, b) => a - b)
+        const median = (intervals[8] + intervals[9]) / 2
+        const before = factor
+        if (median > 36 || (factor === 0.95 && median > 26)) factor = 0.75
+        else if (median > 22 && factor > 0.95) factor = 0.95
+        else if (intervals[16] < 19 && factor < 1.15) factor = factor === 0.75 ? 0.95 : 1.15
+        // Mantenha a resolução por uma janela completa de medição e
+        // evite realocar o buffer a cada oscilação de carga.
+        if (before !== factor) hold = now + 12000
+        intervals.length = 0
+      }
+    }
+    return factor
+  }
+}
+
 export function camera(canvas) {
   const ctx = canvas.getContext('2d', { alpha: true })
   const track = new Tracking(), terrain = layer()
-  // Em WebKit o buffer WebGL pode continuar válido e sumir da composição
-  // depois de girar o aparelho. Componha a cena e o HUD no mesmo canvas.
   const touch = window.matchMedia('(pointer: coarse)').matches
-  const compose = touch && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent)
+  const ios = /iPhone|iPad|iPod/.test(navigator.platform) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  const webkit = touch && !ios && /AppleWebKit/.test(navigator.userAgent) && !/Chrome\//.test(navigator.userAgent)
+  const resolutions = new Map()
+  let landscape, resized = false
 
   // A superfície e o robô ficam atrás da camada interativa.
   let glCanvas = canvas.parentElement?.querySelector('#view-gl') ?? null
@@ -218,7 +246,11 @@ export function camera(canvas) {
     locate,
     setOverlay(patch) {
       Object.assign(overlay, patch)
-      requestScene()
+      if ('whisper' in patch) clearTimeout(fadeTimer)
+      if ('ponteiro' in patch && Object.keys(patch).length === 1 && lastInfo) {
+        if (!frameId && !document.hidden && (mode === 'global' || mode === 'known'))
+          frameId = requestAnimationFrame(inspect)
+      } else requestScene()
     },
     pontoNoMapa({ clientX, clientY }) {
       const r = canvas.getBoundingClientRect()
@@ -228,7 +260,7 @@ export function camera(canvas) {
         : surfacePoint(x, y, view.center, orientation, tilt, view.width)
       if (mode === 'global' || mode === 'known') {
         for (let i = 0; i < 5; i++) {
-          const q = surfacePoint(x, y, view.center, orientation, tilt, view.width, heightAt(scene, p))
+          const q = surfacePoint(x, y, view.center, orientation, tilt, view.width, surfaceElevation(scene, state, mode, p))
           if (dist(q, p) < 0.1) break
           p = q
         }
@@ -249,15 +281,36 @@ export function camera(canvas) {
     cache,
     scale,
     frameId,
+    idleMs,
+    lastPresented = -Infinity,
+    fadeTimer,
+    lastInfo,
+    redraw = false,
     orientation = 0,
     tilt = DEFAULT_PITCH,
     perfFrames = 0,
     perfRebuilds = 0,
     perfSumMs = 0,
+    perfComposeMs = 0,
     perfStamp = performance.now()
+  function inspect() {
+    frameId = 0
+    if (redraw) return draw()
+    if (!document.hidden) overlay.onFrame?.(lastInfo, overlay.ponteiro && view.pontoNoMapa(overlay.ponteiro))
+  }
   function requestScene() {
-    if (!document.hidden && state && !frameId && (mode === 'global' || mode === 'known' || mode === 'visor'))
-      frameId = requestAnimationFrame(draw)
+    if (document.hidden || !state || !(mode === 'global' || mode === 'known' || mode === 'visor')) return
+    if (touch && !redraw) idleMs = performance.now() - lastPresented
+    redraw = true
+    if (!frameId) frameId = requestAnimationFrame(draw)
+  }
+  function animateWhisper() {
+    const elapsed = performance.now() - overlay.whisper.at
+    if (elapsed < 350 || elapsed >= 7000) return requestScene()
+    // Na parte opaca da fala a imagem já está pronta. Acorde a câmera
+    // no início do desaparecimento mesmo se nenhum pacote chegar.
+    clearTimeout(fadeTimer)
+    fadeTimer = setTimeout(requestScene, 7000 - elapsed)
   }
   function locate() {
     track.center = track.sample(performance.now())
@@ -266,6 +319,7 @@ export function camera(canvas) {
     if (s !== state) track.receive(s, performance.now())
     if (sensory(tab) && mode !== tab) locate()
     const modeChanged = tab !== mode
+    if (modeChanged) clearTimeout(fadeTimer)
     scene = map
     state = s
     mode = tab
@@ -274,8 +328,9 @@ export function camera(canvas) {
     orientation = sensory(tab) ? 0 : rotation
     tilt = pitch
     const useReal = Boolean(realistic) && (mode === 'global' || mode === 'known' || mode === 'visor')
-    // Em WebGL2 ativo, sincroniza com o próximo vsync em vez de redesenhar múltiplas vezes por evento de mouse
-    if (useReal && frameId && !modeChanged) return
+    // Vários eventos da pinça, do giro e do rádio podem chegar no mesmo
+    // intervalo de tela. Desenhe só a última posição confirmada.
+    if (useReal && !modeChanged) return requestScene()
     if (frameId) cancelAnimationFrame(frameId)
     draw()
   }
@@ -283,13 +338,13 @@ export function camera(canvas) {
     if (el.width !== w) el.width = w
     if (el.height !== h) el.height = h
   }
-  function drawOverlays(w, h, focus, body, dpi, rotation, pitch, ceu) {
+  function drawOverlays(w, h, focus, body, dpi, rotation, pitch, ceu, compose) {
     if (mode === 'visor' && (state.body.desligado || state.ended)) {
       ctx.fillStyle = '#111c20'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
       return
     }
-    if (compose) ctx.drawImage(glCanvas, 0, 0)
+    if (compose) ctx.drawImage(glCanvas, 0, 0, canvas.width, canvas.height)
     else ctx.clearRect(0, 0, canvas.width, canvas.height)
     if (mode === 'visor') {
       if (!state.inside) particulas(ctx, ceu, state.t)
@@ -336,13 +391,18 @@ export function camera(canvas) {
   }
 
   function draw() {
+    const wait = idleMs
+    idleMs = undefined
     frameId = 0
-    if (!scene || !state) return
+    redraw = false
+    if (document.hidden || !scene || !state) return
+    const { clientWidth, clientHeight } = canvas
+    if (!clientWidth || !clientHeight) return
     const sensor = sensory(mode)
-    const { body, center, phase, active } = track.frame(performance.now(), state, sensor ? 3 : margin)
+    const start = performance.now()
+    const { body, center, phase, active } = track.frame(start, state, sensor ? 3 : margin)
     const focus = sensor ? { x: Math.round(state.body.x), y: Math.round(state.body.y) } : { ...(manual || center), z: body.z }
     view.center = focus
-    const { clientWidth, clientHeight } = canvas
     const { width: w, height: h } = sensor
       ? { width: 160, height: 144 }
       : visibleSize(clientWidth, clientHeight, scale)
@@ -352,18 +412,30 @@ export function camera(canvas) {
     const pxW = Math.max(1, Math.round(clientWidth * dpi))
     const pxH = Math.max(1, Math.round(clientHeight * dpi))
 
+    // O WebKit no Windows pode perder a camada 3D ao sair da tela
+    // de espera pelo rádio ou após uma rotação.
+    // No iPhone mantenha a apresentação direta, sem ler a GPU.
+    const wide = (window.innerWidth || clientWidth) > (window.innerHeight || clientHeight)
+    if (landscape !== undefined && landscape !== wide) resized = true
+    landscape = wide
+    const compose = webkit && (resized || document.body?.classList.contains('cloud') === true)
+    const useRealistic = Boolean(realistic) && (mode === 'global' || mode === 'known' || mode === 'visor')
     if (sensor) {
       const density = clamp(Math.ceil(Math.min(clientWidth / w, clientHeight / h) * dpi), 1, 12)
       sizeTarget(canvas, w * density, h * density)
-    } else {
+    } else if (!useRealistic) {
       sizeTarget(canvas, pxW, pxH)
     }
 
-    const useRealistic = Boolean(realistic) && (mode === 'global' || mode === 'known' || mode === 'visor')
-    if (glCanvas && glCanvas.hidden !== (!useRealistic || compose)) glCanvas.hidden = !useRealistic || compose
-
     if (useRealistic) {
-      sizeTarget(glCanvas, pxW, pxH)
+      let factor = dpi
+      if (touch) {
+        const key = mode + (compose ? '-copy' : wide ? '-landscape' : '-portrait')
+        if (!resolutions.has(key)) resolutions.set(key, touchResolution())
+        factor = Math.min(dpi, resolutions.get(key)(start, wait))
+      }
+      const renderW = Math.max(1, Math.round(clientWidth * factor))
+      const renderH = Math.max(1, Math.round(clientHeight * factor))
       const info = realistic.draw(
         scene,
         state,
@@ -376,10 +448,19 @@ export function camera(canvas) {
         orientation,
         overlay.peek?.id,
         tilt,
+        renderW,
+        renderH,
       )
+      if (!info) return
+      lastInfo = info
+      if (glCanvas.hidden !== compose) glCanvas.hidden = compose
+      sizeTarget(canvas, pxW, pxH)
       // A câmera pode avançar ou girar mesmo com o ponteiro parado.
-      const ponto = overlay.ponteiro && view.pontoNoMapa(overlay.ponteiro)
-      drawOverlays(w, h, focus, body, dpi, orientation, tilt, info.atmo)
+      const ponto = mode !== 'visor' && overlay.ponteiro && view.pontoNoMapa(overlay.ponteiro)
+      const composeStart = performance.now()
+      drawOverlays(w, h, focus, body, dpi, orientation, tilt, info.atmo, compose)
+      perfComposeMs += performance.now() - composeStart
+      window.orbeFrame?.(glCanvas, mode, factor)
       perfFrames++
       perfSumMs += info.frameMs || 0
       if (info.meshRebuilt) perfRebuilds++
@@ -388,18 +469,25 @@ export function camera(canvas) {
         const dtSec = (perfNow - perfStamp) / 1000
         glCanvas.dataset.fps = String(Math.round(perfFrames / Math.max(0.01, dtSec)))
         glCanvas.dataset.frameMs = (perfSumMs / Math.max(1, perfFrames)).toFixed(2)
+        glCanvas.dataset.composeMs = (perfComposeMs / perfFrames).toFixed(2)
+        glCanvas.dataset.presentation = compose ? 'copy' : 'direct'
         glCanvas.dataset.meshRebuilds = String(perfRebuilds)
         glCanvas.dataset.meshVerts = String(info.meshVerts || 0)
         perfFrames = 0
         perfRebuilds = 0
         perfSumMs = 0
+        perfComposeMs = 0
         perfStamp = perfNow
       }
       if (overlay.onFrame) overlay.onFrame(info, ponto)
-      if (active || info.peersMoving || (mode !== 'visor' && overlay.whisper)) requestScene()
+      if (touch) lastPresented = performance.now()
+      if (active || info.peersMoving) requestScene()
+      else if (mode !== 'visor' && overlay.whisper) animateWhisper()
       return
     }
 
+    lastInfo = null
+    if (glCanvas && !glCanvas.hidden) glCanvas.hidden = true
     const bounds = viewBounds(focus, w, h, orientation)
     const sx = canvas.width / w,
       sy = canvas.height / h
@@ -470,6 +558,7 @@ export function camera(canvas) {
   }
 
   new ResizeObserver(() => {
+    redraw = true
     if (!document.hidden && scene && state && !frameId) frameId = requestAnimationFrame(draw)
   }).observe(canvas)
   document.addEventListener('visibilitychange', () => {

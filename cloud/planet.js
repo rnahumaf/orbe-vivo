@@ -3,11 +3,13 @@ import { Life } from '../src/life.js'
 import { Station, radioOps } from '../src/station.js'
 import { streams } from '../src/stream.js'
 import { codec, PlanetStore } from './storage.js'
-import { failure } from './auth.js'
+import { failure, radioBinding } from './auth.js'
 
 const STEP = 50
 const INTERVAL = 15000
 const BATCH = 320
+const ONLINE_BATCH = 32
+const TRIAL_LIMIT = 3 * 3600000
 const crew = (s) => [s, ...s.team]
 const memory = new Set(['known', 'terreno', 'termica', 'objetos', 'path'])
 const find = (s, identity) => crew(s).find((o) => o.identity === identity)
@@ -59,24 +61,45 @@ export class Planet extends DurableObject {
 
   async fetch(req) {
     const session = req.headers.get('session')
-    if (req.method === 'POST' && new URL(req.url).pathname === '/revoke') {
+    const player = req.headers.get('player')
+    const { pathname } = new URL(req.url)
+    if (req.method === 'POST' && pathname === '/revoke-player') {
+      const keep = req.headers.get('keep')
+      if (!player?.trim() || !keep?.trim()) return failure('Acesso restrito.', 403)
+      for (const [ws, client] of this.clients)
+        if (client.player === player && client.session !== keep) this.drop(ws, 4001)
+      return new Response(null, { status: 204 })
+    }
+    if (req.method === 'POST' && pathname === '/revoke') {
       for (const [ws, client] of this.clients) if (client.session === session) this.drop(ws, 4001)
       return new Response(null, { status: 204 })
     }
-    const player = req.headers.get('player')
-    if (!session || !player || req.headers.get('Upgrade') !== 'websocket') return failure('Acesso restrito.', 403)
+    if (req.method !== 'GET' || pathname !== '/radio' || !session || !player || req.headers.get('Upgrade') !== 'websocket')
+      return failure('Acesso restrito.', 403)
     const expires = Number(req.headers.get('expires'))
     if (!Number.isSafeInteger(expires) || expires <= Date.now()) return failure('Entre novamente.', 401)
+    const trial = req.headers.get('trial-until')
+    if (trial != null && (!Number.isSafeInteger(Number(trial)) || Number(trial) > Date.now() + TRIAL_LIMIT))
+      return failure('Prazo inválido.', 403)
+    if (this.app.s && (trial != null) !== (this.store.trialUntil != null)) return failure('Sala inválida.', 403)
+    if (this.expired()) {
+      await this.stopTrial()
+      return failure('Sala encerrada.', 410)
+    }
+    if (trial != null && Number(trial) <= Date.now()) return failure('Sala encerrada.', 410)
     // Reconexões não adiam o alarme existente. Programe a recuperação antes
     // de aceitar a primeira conexão, mesmo se o cliente cair de imediato.
-    if (await this.ctx.storage.getAlarm() == null) await this.ctx.storage.setAlarm(Date.now() + INTERVAL)
+    if (await this.ctx.storage.getAlarm() == null)
+      await this.ctx.storage.setAlarm(Math.min(Date.now() + INTERVAL, this.store.trialUntil ?? Number(trial ?? Infinity)))
     if (!this.app.s) {
       this.app.start()
       this.app.s.identity = player
+      if (trial != null) this.store.trialUntil = Number(trial)
       this.through = Date.now()
       this.save()
     }
-    this.advance()
+    // A base sai antes de recuperar um atraso longo. A fila de comandos
+    // já inclui o atraso no horário de envio de cada transmissão.
     const root = this.app.s
     if (!find(root, player)) {
       if (root.team.length) return failure('As duas vagas já foram ocupadas.', 409)
@@ -95,7 +118,27 @@ export class Planet extends DurableObject {
     for (const [old, c] of this.clients) if (old !== ws && c.player === player) this.drop(old, 4002)
     this.frame(ws, client)
     this.run()
-    return new Response(null, { status: 101, webSocket: browser })
+    const protocol = req.headers.get('Sec-WebSocket-Protocol')
+    return new Response(null, { status: 101, webSocket: browser,
+      headers: protocol ? { 'Sec-WebSocket-Protocol': protocol } : {} })
+  }
+
+  expired() {
+    return this.store.trialUntil != null && Date.now() >= this.store.trialUntil
+  }
+  async stopTrial() {
+    if (!this.expired()) return
+    for (const ws of this.clients.keys()) this.drop(ws, 4001)
+    await this.ctx.storage.deleteAlarm()
+    if (this.store.trialUntil != null) await this.ctx.storage.deleteAll()
+  }
+
+  counters() {
+    return { steps: this.steps, simulated: this.app.s.t, bytes: this.store.bytes,
+      writes: this.store.writes, clients: this.clients.size, sent: this.sent,
+      regionWrites: this.store.regionWrites, regions: this.store.regionWrites,
+      raw: this.store.regionInput, compressed: this.store.regionOutput,
+      lagMs: Date.now() - this.through, storageBytes: this.ctx.storage.sql.databaseSize }
   }
 
   save() {
@@ -107,18 +150,16 @@ export class Planet extends DurableObject {
       this.ctx.abort('Falha ao gravar o planeta.')
       throw error
     }
-    if (this.metrics) console.log(JSON.stringify({ steps: this.steps, simulated: this.app.s.t, bytes: this.store.bytes,
-      writes: this.store.writes, clients: this.clients.size, sent: this.sent,
-      regions: this.store.regionWrites, raw: this.store.regionInput, compressed: this.store.regionOutput,
-      lagMs: Date.now() - this.through, storageBytes: this.ctx.storage.sql.databaseSize }))
+    if (this.metrics) console.log(JSON.stringify(this.counters()))
   }
 
   advance() {
     const now = Date.now()
     // Após uma interrupção longa, drene a dívida em lotes, sem saltar colisões.
-    const count = Math.min(BATCH, Math.floor((now - this.through) / STEP))
+    const debt = Math.floor((now - this.through) / STEP)
+    const count = Math.min(this.clients.size ? ONLINE_BATCH : BATCH, debt)
     if (count > 0) {
-      this.radio.idle = !this.clients.size
+      this.radio.idle = !this.clients.size || debt > ONLINE_BATCH
       this.app.tick(count * STEP / 1000)
       this.steps += count
       this.through += count * STEP
@@ -129,26 +170,28 @@ export class Planet extends DurableObject {
   run() {
     if (this.timer || !this.clients.size) return
     this.timer = setInterval(() => {
+      if (this.expired()) return this.ctx.waitUntil(this.stopTrial())
       this.advance()
-      if (this.through < this.nextFrame) return
-      this.nextFrame = this.through + 200
+      if (Date.now() < this.nextFrame) return
+      this.nextFrame = Date.now() + 200
       for (const [ws, client] of this.clients) this.frame(ws, client)
     }, STEP)
   }
   async alarm() {
     if (!this.app.s) return
+    if (this.expired()) return this.stopTrial()
     const now = Date.now()
-    const behind = now - this.through > BATCH * STEP + 1000
-    await this.ctx.storage.setAlarm(now + (behind ? 250 : INTERVAL))
+    const behind = !this.clients.size && now - this.through > BATCH * STEP + 1000
+    await this.ctx.storage.setAlarm(Math.min(now + (behind ? 250 : INTERVAL), this.store.trialUntil ?? Infinity))
+    if (this.clients.size) return this.run()
     this.advance()
-    if (!this.clients.size && this.through > this.store.through) this.save()
-    this.run()
+    if (this.through > this.store.through) this.save()
   }
 
   send(ws, message) {
     try {
       const data = JSON.stringify(message)
-      if (this.metrics) this.sent += Buffer.byteLength(data)
+      if (this.metrics || this.store.trialUntil != null) this.sent += Buffer.byteLength(data)
       ws.send(data)
     } catch {
       this.drop(ws, 1011)
@@ -158,6 +201,9 @@ export class Planet extends DurableObject {
     if (c.expires <= Date.now()) return this.drop(ws, 4001)
     const view = this.radio.view(c.orb)
     const frame = { state: c.stream('state', 0, c.state ?? 0, view) }
+    // Outra aba pode trocar o cookie antes da retomada do navegador.
+    // O vínculo associa a base ao titular sem expor sua sessão.
+    if (frame.state.snapshot) frame.binding = radioBinding(c.player)
     c.state = frame.state.version
     if (!view.waiting) {
       const key = [view.changed, view.ambienteEm, view.turn, view.posicaoEm, c.full].join('/')
@@ -172,6 +218,7 @@ export class Planet extends DurableObject {
   }
 
   webSocketMessage(ws, data) {
+    if (this.expired()) return this.ctx.waitUntil(this.stopTrial())
     const c = this.clients.get(ws)
     if (!c || c.expires <= Date.now()) return this.drop(ws, 4001)
     if (typeof data !== 'string' || data.length > 4500) return this.drop(ws, 1009)
@@ -194,6 +241,22 @@ export class Planet extends DurableObject {
         result = { link: this.radio.view(c.orb).link }
       } else if (url.pathname === '/records') {
         result = this.radio.records(c.orb, Number(q.get('since') ?? -1))
+      } else if (url.pathname === '/atlas') {
+        const now = Date.now()
+        c.atlas = (c.atlas ?? []).filter((at) => now - at < 1000)
+        if (c.atlas.length >= 2) throw new Error('Aguarde para consultar o mapa.')
+        c.atlas.push(now)
+        const x = Number(q.get('x')), y = Number(q.get('y')), radius = Number(q.get('radius') ?? 2)
+        if (!q.get('x')?.trim() || !q.get('y')?.trim() || !Number.isFinite(x) || !Number.isFinite(y) ||
+            !Number.isInteger(radius) || radius < 0 || radius > 3) throw new Error('Janela de memória inválida.')
+        result = this.radio.atlas(c.orb, { x, y, radius })
+        if (q.has('since')) result = c.stream('atlas', 0, q.get('since'), result)
+      } else if (url.pathname === '/metrics' && this.store.trialUntil != null) {
+        result = { ...this.counters(), t: this.radio.packet(c.orb)?.view.t ?? null }
+        try {
+          const { heapUsed, arrayBuffers } = process.memoryUsage()
+          if (heapUsed > 0) Object.assign(result, { heapUsed, arrayBuffers })
+        } catch {}
       } else if (url.pathname === '/diary') {
         result = this.radio.journal(c.orb, Number(q.get('before')), q.get('channel') ?? 'conversa', Number(q.get('after')))
       } else if (url.pathname === '/mode') {

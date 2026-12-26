@@ -2,6 +2,7 @@ import { message } from './mind.js'
 import { round } from '../public/land.js'
 import { instruments } from './weather.js'
 import { measure, observe, series } from './telemetry.js'
+import { atlas } from './atlas.js'
 
 export const C = 299792.458
 export const DISTANCE = 4500000
@@ -36,12 +37,28 @@ export class Station {
   }
   start(root) {
     root.distanceKm ??= this.distanceKm
-    for (const s of [root, ...root.team]) this.add(s)
+    const saved = this.codec && this.app.archive.takeRadio?.()
+    for (const s of [root, ...root.team]) {
+      const record = saved?.find((r) => r.player === s.player && r.identity === s.identity && r.id === s.id)
+      this.add(s, record?.packets)
+    }
   }
-  add(s) {
+  add(s, packets = []) {
     stateOf(s)
-    this.frames.set(s, { pending: [], received: [], next: s.t, activeUntil: s.t + 3 })
+    // Até a última imagem recebida passa pela mesma barreira de chegada.
+    const pending = packets.map((packet) => ({ ...packet, budget: this.costs }))
+    this.frames.set(s, { pending, received: [], next: s.t, activeUntil: s.t + 3 })
     this.capture(s)
+  }
+  checkpoint() {
+    if (!this.codec || !this.app.s) return
+    const root = this.app.s
+    return [root, ...root.team].map((s) => {
+      const f = this.frames.get(s)
+      // Guarde a próxima a chegar. Trocar pela mais nova a cada alarme
+      // poderia adiar para sempre uma viagem maior que o intervalo entre eles.
+      return { id: s.id, identity: s.identity, player: s.player, packets: [f.last, f.pending[0]].filter(Boolean) }
+    })
   }
   send(s, op, args, id, nonce, backlog = 0) {
     const tx = stateOf(s)
@@ -103,6 +120,7 @@ export class Station {
     while (f.pending.length && f.pending[0].arrival <= s.t) {
       const next = f.pending.shift()
       const packet = this.codec ? this.codec.decode(next.data) : next.data
+      if (this.codec) f.last = next
       packet.memory = next.memory
       packet.budget = next.budget
       f.received.push(packet)
@@ -166,6 +184,12 @@ export class Station {
     if (mode === 'global' || mode === 'visor') return packet.map
     const memory = this.codec ? this.codec.decode(packet.memory) : packet.memory
     return { ...packet.map, ...memory }
+  }
+  atlas(s, area) {
+    const packet = this.packet(s)
+    if (!packet) return { known: {}, seen: {}, more: false }
+    const memory = this.codec ? this.codec.decode(packet.memory) : packet.memory
+    return atlas(s, area, packet.view.t, memory)
   }
   budget(s) {
     const costs = s ? this.packet(s)?.budget ?? this.initialBudget : this.app.archive.budget()

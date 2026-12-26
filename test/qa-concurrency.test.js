@@ -102,6 +102,10 @@ test('apagão e reinício preservam as duas filas, a autoria e o atraso das obse
   }
   first.radio.idle = true
   first.app.tick(1.5)
+  const before = first.crew.map((orb) => ({
+    view: first.radio.view(orb), scene: first.radio.scene(orb, 'known'),
+    records: first.radio.records(orb), journal: first.radio.journal(orb, 0, 'conversa'),
+  }))
   first.app.archive.checkpoint(first.app, 8000)
   const { app, crew, radio } = first.open()
   assert.equal(app.archive.through, 8000)
@@ -110,18 +114,26 @@ test('apagão e reinício preservam as duas filas, a autoria e o atraso das obse
     sendVoice(radio, orb, 1)
     assert.throws(() => radio.send(orb, 'voice', { text: 'Conflito' }, 2, 'outra-aba'), /outra aba/)
     assert.deepEqual(orb.transmission.queue.map((o) => o.args.text), [voice(orb, 1), voice(orb, 2)])
-    assert.equal(radio.view(orb).waiting, true)
-    assert.deepEqual(radio.records(orb), [])
-    assert.deepEqual(radio.journal(orb, 0, 'conversa').rows, [])
-    assert.deepEqual(radio.scene(orb, 'known'), { id: 0, waiting: true })
+    const delivered = before[orb.player - 1]
+    assert.equal(radio.view(orb).waiting, false)
+    assert.deepEqual(radio.view(orb), delivered.view)
+    assert.deepEqual(radio.records(orb), delivered.records)
+    assert.deepEqual(radio.journal(orb, 0, 'conversa'), delivered.journal)
+    assert.deepEqual(radio.scene(orb, 'known'), delivered.scene)
+    const visible = JSON.stringify(delivered)
+    for (const other of crew) {
+      assert.ok(!visible.includes(other.identity))
+      for (const id of [1, 2]) assert.ok(!visible.includes(voice(other, id)))
+    }
+    assert.ok(!visible.includes(app.s.worldKey))
   }
   app.s.weather = 'Céu aberto'
   app.tick(0.75)
   for (const orb of crew) {
     assert.ok(orb.transmission.receipts.some((r) => r.at != null))
     assert.ok(radio.view(orb).link.receipts.every((r) => r.status === 'aguardando confirmação'))
-    assert.deepEqual(radio.journal(orb, Infinity, 'conversa').rows, [])
-    assert.deepEqual(radio.records(orb), [])
+    assert.deepEqual(radio.journal(orb, Infinity, 'conversa'), before[orb.player - 1].journal)
+    assert.deepEqual(radio.records(orb), before[orb.player - 1].records)
   }
   app.tick(6)
   for (const orb of crew) {

@@ -184,18 +184,19 @@
     </main>
     <dialog id="entry" aria-labelledby="entry-title">
       <b>Orbe Vivo</b>
-      <h2 id="entry-title">Entrar na estação</h2>
-      <p>Cada conta controla um orbe no planeta compartilhado.</p>
+      <h2 id="entry-title">Voltar ao planeta</h2>
+      <p id="entry-intro">Abra o link pessoal do seu orbe neste aparelho. A estação vai lembrar de você.</p>
       <form id="account">
-        <label>Explorador<input id="username" autocomplete="username" placeholder="Ex. aurora" required minlength="3" maxlength="24" autocapitalize="none" spellcheck="false"></label>
-        <label>Código de acesso<input id="passcode" type="password" autocomplete="current-password" placeholder="Cole seu código"></label>
-        <button class="primary">Entrar</button>
-        <button id="register">Criar conta</button>
-        <small>Guarde o código gerado para voltar ao mesmo orbe em outro aparelho.</small>
+        <label hidden>Explorador<input id="username" autocomplete="username" placeholder="Ex. aurora" required minlength="3" maxlength="24" autocapitalize="none" spellcheck="false" disabled></label>
+        <label>Link pessoal<input id="personal" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cole o link aqui" required maxlength="512"></label>
+        <button type="submit" class="primary" id="access">Abrir meu orbe</button>
+        <button type="button" id="lost">Perdi meu link</button>
+        <small id="entry-help">Primeira vez? Abra o convite que recebeu para criar uma conta.</small>
       </form>
       <div id="created" hidden>
-        <label>Guarde seu código de acesso. Ele só aparece uma vez.<input id="new-code" readonly></label>
-        <button class="primary" id="continue">Guardei o código. Entrar</button>
+        <label>Seu link pessoal<input id="new-link" type="password" autocomplete="off" readonly></label>
+        <button id="copy-link">Copiar link pessoal</button>
+        <button class="primary" id="continue">Guardei o link. Entrar</button>
       </div>
       <p class="error" role="alert"></p>
     </dialog>
@@ -272,7 +273,7 @@
         <h2 id="heading">Orçamento</h2>
         <button data-close>Fechar</button>
       </div>
-      <form id="access">
+      <form id="model-access">
         <label
           >Chave do OpenRouter<input
             id="secret"

@@ -139,3 +139,17 @@ Após a integração, uma nova sessão local com os mesmos dois perfis de tela e
 O Chrome usou 1.169 MiB de memória residente entre processos e o processo de GPU usou 483,8 MiB compartilhados. As regiões iniciais variam entre os ensaios da sala. A diferença de FPS entre as duas rodadas, sozinha, não permite concluir o efeito de uma otimização específica.
 
 No Windows, a instalação por usuário passou de 0.2.0 para 0.3.0. Os 90 arquivos de runtime conferidos coincidiram com o conteúdo do projeto. A inspeção do WebView2 confirmou que a janela abriu com a missão anterior pausada.
+
+## Retomada na estação publicada
+
+Dois perfis independentes do Playwright usaram Chrome a 1920 × 1080 e WebKit no Windows a 390 × 844, com rotação para 844 × 390. A sala temporária tinha duas contas próprias no mesmo Worker. O teste manteve os 15,01 s de propagação por sentido. Os [contadores remotos](cloudflare.md#ensaio-publicado-com-dois-orbes) foram consultados na Cloudflare.
+
+1. O primeiro cliente enviou o freio e perdeu a rede enquanto o comando viajava. O segundo continuou em piloto automático. O servidor registrou dois, um e novamente dois clientes. O recibo 1 passou de “em trânsito” para “recebido”. A indicação local da ação levou 11,3 ms e o registro remoto 146,2 ms nessa tentativa.
+2. Depois de fechar os dois perfis, uma nova sessão manteve o freio e o recibo. Uma nova publicação recriou a instância. O relógio já tinha avançado de 50,65 para 255,30 segundos de simulação. O comando manteve o mesmo número e efeito. O teste seguinte trocou os perfis entre os dois navegadores e interrompeu o cliente móvel.
+3. A câmera do visor foi comparada na mesma instalação e inclinação de 0,17 radiano. A inversão da iluminação desapareceu. A janela da memória preservou o terreno visitado mesmo fora do alcance. O teste de armazenamento também consultou setores descarregados sem simular uma nova visita.
+
+Durante um arrasto de 11,16 s em ambos os clientes, o Chrome apresentou 57,3 quadros 3D/s com intervalo p95 de 25 ms. O WebKit apresentou 31,5 quadros 3D/s com p95 de 43 ms. Na verificação posterior com diferenças de memória, o arrasto de 9,23 s no WebKit registrou 31,5 quadros 3D/s e p95 de 45 ms. As taxas incluem a cadência de entrada do Playwright e o compartilhamento do computador. A câmera poupa quadros quando a cena para.
+
+Na versão final, o Worker aceitou as amostras do Chrome e do WebKit no D1. Em 8,007 s de arrasto, o WebKit no Windows registrou 29,85 quadros 3D/s, intervalo p95 de 47 ms e nenhuma pausa de 100 ms ou mais. A área do navegador era 390 × 844 e a superfície 3D, 369 × 497. O teste usou dois clientes simultâneos. Ao fim, as duas contas temporárias e as cinco amostras de teste foram removidas.
+
+O Safari no iPhone físico ainda precisa de medição. Para repetir, abra a estação com `?medir=1` e mantenha cada modo em movimento por pelo menos 15 s. O ensaio separa intervalos de animação do navegador e apresentações da câmera. Uma mudança de modo, orientação ou resolução inicia uma nova amostra. O teste não força quadros em uma cena parada.

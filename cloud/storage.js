@@ -7,6 +7,16 @@ const chunk = 512 * 1024
 const encode = (value) => gzipSync(JSON.stringify(value), { level: 1 })
 export const codec = { encode, decode: (data) => JSON.parse(gunzipSync(data)) }
 
+// Os pacotes já estão em gzip. Evite transformar cada byte em um número
+// no JSON do checkpoint. A estação limita o conjunto a dois por jogador.
+function saveRadio(station) {
+  return station?.checkpoint()?.map(({ packets, ...owner }) => ({
+    ...owner, packets: packets.map(({ arrival, data, memory }) => ({
+      arrival, data: data.toString('base64'), memory: memory.toString('base64'),
+    })),
+  }))
+}
+
 // Um setor de 8 × 8 regiões costuma caber em uma linha. A coordenada y do
 // atlas ocupa menos de 2²¹ regiões. O índice inteiro dispensa um segundo
 // índice no SQLite. O objeto só hospeda uma missão.
@@ -96,6 +106,8 @@ export class PlanetStore {
     const data = parts.length ? codec.decode(Buffer.concat(parts.map((p) => Buffer.from(p.data)))) : {}
     this.parts = parts.length
     this.state = data.state
+    this.radio = data.radio
+    this.trialUntil = data.trialUntil
     this.through = data.through ?? Date.now()
     this.events = data.events ?? []
     this.sequence = data.sequence ?? 0
@@ -109,6 +121,15 @@ export class PlanetStore {
     this.state = state
   }
   current() { return this.state }
+  takeRadio() {
+    const radio = this.radio
+    this.radio = undefined
+    return radio?.map(({ packets, ...owner }) => ({
+      ...owner, packets: packets.map(({ arrival, data, memory }) => ({
+        arrival, data: Buffer.from(data, 'base64'), memory: Buffer.from(memory, 'base64'),
+      })),
+    }))
+  }
   preferences() { return { limit: 0, autonomous: false, generation: false } }
   budget() { return { limit: 0, groups: [], used: 0, held: 0 } }
   delivered() { this.priority = true }
@@ -138,7 +159,8 @@ export class PlanetStore {
     const { sql } = this.storage
     this.storage.transactionSync(() => {
       this.db.save(app.s)
-      const data = encode({ state: app.s, through, events: this.events, sequence: this.sequence })
+      const data = encode({ state: app.s, through, events: this.events, sequence: this.sequence,
+        trialUntil: this.trialUntil, radio: saveRadio(app.station) })
       const parts = Math.ceil(data.length / chunk)
       for (let i = 0; i < parts; i++) {
         const bytes = data.subarray(i * chunk, (i + 1) * chunk)

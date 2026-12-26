@@ -23,7 +23,7 @@ import { forecast, instruments, sediment, solar } from './weather.js'
 import { draw, worldKey } from './resources.js'
 import { detectable, pileReading, summary, survey } from './survey.js'
 export { detectable } from './survey.js'
-import { aboveHorizon, altitude, scanSurface } from '../public/relief.js'
+import { aboveHorizon, altitude, heightAt, scanSurface } from '../public/relief.js'
 import { coordinates, local as adjacent } from '../public/planet.js'
 export { expand, object } from './ruinas.js'
 
@@ -109,6 +109,9 @@ export function restoreEnvironment(s) {
 // uma alteração posterior fora do campo de visão corrija a lembrança.
 function registrar(s, o, emit) {
   const { estoque, items, members, ...vista } = o.mechanical ? outer(o) : o
+  vista.observedAt = s.t
+  if (o.type === 'turbina_eolica') vista.observedWind = sky(s).vento
+  vista.observedZ = o.z ?? (o.type === 'monte' ? altitude(s, o.x, o.y) : heightAt(s, o))
   if (vista.links) vista.links = [...vista.links]
   if (vista.supports) vista.supports = [...vista.supports]
   if (aoAlcance(s.body, o) && (estoque || items)) vista.quantidade = (estoque ?? items).length
@@ -162,7 +165,8 @@ export function look(s, leg = null, emit) {
       const a = x * 8 + 4, b = y * 8 + 4
       if (!visible(local, p, a, b) || !aboveHorizon(s, p, { x: a, y: b }, 0, sample)) continue
       const chave = cell(a, b), solo = terrain(s, a, b), agua = moisture(s, a, b)
-      const observado = { soil: solo, umidade: agua, at: s.t }
+      const elevation = Math.round(altitude(s, x * 8, y * 8) * 100) / 100
+      const observado = { soil: solo, umidade: agua, at: s.t, elevation: elevation === 0 ? 0 : elevation }
       s.known[chave] = observado
       if (leg) leg.known[chave] = { ...observado, heat: Math.round(surfaceHeat(ceu, a, b, solo, agua)) }
     }

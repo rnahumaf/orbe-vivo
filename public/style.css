@@ -1041,6 +1041,7 @@ body.opening > :is(header,main,.notice) { visibility: hidden }
 #entry :is(button,input) { min-height: 44px; width: 100% }
 #entry input, #voice { font-size: 16px }
 #entry button { font-size: 14px }
+#entry #lost { text-align: left; color: var(--action-hi); background: none; border: 0; padding-inline: 0 }
 #entry small { line-height: 1.55 }
 #entry input[readonly] { font-family: monospace; font-size: 14px }
 #prefs input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--action-hi) }

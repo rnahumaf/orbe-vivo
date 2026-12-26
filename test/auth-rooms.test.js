@@ -1,0 +1,186 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { DatabaseSync } from 'node:sqlite'
+import { enter, identify, leave } from '../cloud/auth.js'
+
+const digest = (s) => createHash('sha256').update(s).digest('hex')
+const migration = (name) => readFileSync(new URL('../migrations/' + name + '.sql', import.meta.url), 'utf8')
+const address = 'https://estacao.test/api/login'
+const hour = 3600000
+
+// Execute as consultas reais em SQLite. Os contadores são sintéticos para
+// verificar a soma do Server-Timing, sem estimar o consumo do D1 publicado.
+function accounts(db) {
+  return {
+    prepare(sql) {
+      const statement = db.prepare(sql)
+      return { bind(...args) {
+        return {
+          all() {
+            const results = statement.all(...args)
+            return { results, meta: { rows_read: 2, rows_written: 0, duration: 0.5 } }
+          },
+          run() {
+            const { changes } = statement.run(...args)
+            return { meta: { changes, rows_read: 1, rows_written: changes, duration: 0.25 } }
+          },
+        }
+      } }
+    },
+    batch(queries) {
+      db.exec('BEGIN')
+      try {
+        const results = queries.map((q) => q.run())
+        db.exec('COMMIT')
+        return results
+      } catch (error) {
+        db.exec('ROLLBACK')
+        throw error
+      }
+    },
+  }
+}
+
+function setup(t, beforeMigration) {
+  t.mock.timers.enable({ apis: ['Date'], now: 1800000000000 })
+  const db = new DatabaseSync(':memory:')
+  t.after(() => db.close())
+  db.exec(migration('0001_accounts'))
+  beforeMigration?.(db)
+  db.exec(migration('0002_rooms'))
+  const revocations = []
+  const env = {
+    ACCOUNTS: accounts(db), ENTRIES: { limit: () => ({ success: true }) },
+    REGISTRATION_SHA256: digest('convite-comum'), TRIAL_SHA256: digest('convite-ensaio'),
+    TRIAL_UNTIL: String(Date.now() + hour),
+    PLANET: { getByName(room) {
+      return { fetch(url, { method, headers }) { revocations.push({ room, url, method, headers }) } }
+    } },
+  }
+  const post = (data, register = false) => enter(new Request(address, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', room: 'sala-forjada' }, body: JSON.stringify(data),
+  }), env, register)
+  const register = (name, code) => post({ name, code, room: 'sala-forjada' }, true)
+  const session = (response) => identify(new Request(address, {
+    headers: { cookie: response.headers.get('Set-Cookie').split(';')[0] },
+  }), env)
+  const grant = (player, token, expires = Date.now() + hour) =>
+    db.prepare('INSERT INTO recovery VALUES (?,?,?)').run(digest(token), player, expires)
+  return { db, env, post, register, session, grant, revocations }
+}
+
+test('A migração preserva o jogador anterior, seu código e uma sessão ativa na sala original', async (t) => {
+  const code = 'a'.repeat(24), token = 's'.repeat(43)
+  const { env, post, register } = setup(t, (db) => {
+    db.prepare('INSERT INTO players VALUES (?,?,?,?)').run('original', 'leste', digest('leste/' + code), Date.now())
+    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(digest(token), 'original', Date.now() + hour)
+  })
+  const previous = await identify(new Request(address, { headers: { cookie: 'orbe=' + token } }), env)
+  assert.equal(previous.player, 'original')
+  assert.equal(previous.room, 'aurora-v1')
+  assert.equal(previous.timing, undefined)
+  assert.equal((await post({ name: 'LESTE', code })).status, 200)
+  assert.equal((await register('sul', 'convite-comum')).status, 200)
+  assert.equal((await register('extras', 'convite-comum')).status, 409)
+})
+
+test('Duas vagas e nomes independentes por sala, com métricas apenas no ensaio e prazo de sessão limitado', async (t) => {
+  const { env, register, session, post } = setup(t)
+  const trial = await register('norte', 'convite-ensaio')
+  const normal = await register('NORTE', 'convite-comum')
+  assert.equal(trial.status, 200)
+  assert.equal(normal.status, 200)
+  assert.equal(normal.headers.get('Server-Timing'), null)
+  assert.equal(trial.headers.get('Server-Timing'), 'd1read;dur=3, d1write;dur=2, d1ms;dur=0.75')
+  assert.match(trial.headers.get('Set-Cookie'), /HttpOnly; SameSite=Strict; Max-Age=3600; Secure/)
+  const account = await session(trial), main = await session(normal)
+  assert.equal(main.room, 'aurora-v1')
+  assert.equal(account.room, 'test-' + env.TRIAL_UNTIL)
+  assert.notEqual(account.player, main.player)
+  assert.equal(account.timing, 'd1read;dur=2, d1write;dur=0, d1ms;dur=0.5')
+  assert.equal(account.expires, Number(env.TRIAL_UNTIL))
+  assert.equal((await register('norte', 'convite-ensaio')).status, 409)
+  for (const invitation of ['convite-comum', 'convite-ensaio']) {
+    const pair = await Promise.all(['sul', 'leste'].map((name) => register(name, invitation)))
+    assert.deepEqual(pair.map((r) => r.status).sort(), [200, 409])
+  }
+  const { code } = await trial.json()
+  const login = await post({ name: 'NORTE', code })
+  assert.equal(login.headers.get('Server-Timing'), 'd1read;dur=4, d1write;dur=1, d1ms;dur=1')
+  assert.equal((await session(login)).player, account.player)
+  const logout = await leave(new Request(address), env, await session(login), env.PLANET.getByName(account.room))
+  assert.equal(logout.headers.get('Server-Timing'), 'd1read;dur=3, d1write;dur=1, d1ms;dur=0.75')
+  assert.equal(await session(login), null)
+  assert.equal((await session(trial)).player, account.player)
+  env.TRIAL_UNTIL = String(Date.now() + 2 * hour)
+  assert.equal(await session(trial), null)
+  assert.equal((await post({ name: 'norte', code })).status, 401)
+  assert.equal((await register('norte', 'convite-ensaio')).status, 200)
+  assert.equal((await session(normal)).player, main.player)
+})
+
+test('O limite de três horas é inclusivo e o vencimento bloqueia cadastro, login, recuperação e sessão', async (t) => {
+  const { env, db, register, post, session, grant } = setup(t)
+  for (const until of ['inválido', Date.now(), Date.now() + 3 * hour + 1, Date.now() + 0.5]) {
+    env.TRIAL_UNTIL = String(until)
+    assert.equal((await register('sul', 'convite-ensaio')).status, 403)
+  }
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM players').get().n, 0)
+  env.TRIAL_UNTIL = String(Date.now() + 3 * hour)
+  const result = await register('sul', 'convite-ensaio')
+  const { code } = await result.json()
+  const recovery = 'r'.repeat(43)
+  grant((await session(result)).player, recovery, Date.now() + 4 * hour)
+  t.mock.timers.tick(3 * hour)
+  assert.equal(await session(result), null)
+  assert.equal((await register('outro', 'convite-ensaio')).status, 403)
+  assert.equal((await post({ name: 'sul', code })).status, 401)
+  assert.equal((await post({ recovery })).status, 401)
+  assert.equal((await register('sul', 'convite-comum')).status, 200)
+})
+
+test('Só um lote de recuperação pode trocar o link, revogar os cookies e preservar a identidade do jogador', async (t) => {
+  const { db, post, register, session, grant, revocations } = setup(t)
+  const first = await register('ponte', 'convite-comum'), other = await register('vizinho', 'convite-comum')
+  const player = (await session(first)).player, recovery = 'p'.repeat(43)
+  const { code } = await first.json()
+  const second = await post({ name: 'ponte', code })
+  grant(player, recovery)
+  const results = await Promise.all([post({ recovery }), post({ recovery })])
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 401])
+  const success = results.find((r) => r.ok), renewed = await session(success)
+  const link = await success.json()
+  assert.equal(link.name, 'ponte')
+  assert.equal(link.code.length, 24)
+  assert.notEqual(link.code, code)
+  assert.equal(await session(first), null)
+  assert.equal(await session(second), null)
+  assert.equal((await session(other)).room, 'aurora-v1')
+  assert.equal(renewed.player, player)
+  assert.deepEqual(revocations, [{ room: 'aurora-v1', url: 'https://planet/revoke-player',
+    method: 'POST', headers: { player, keep: renewed.digest } }])
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM recovery').get().n, 0)
+  assert.equal((await post({ recovery })).status, 401)
+  assert.equal((await post({ name: 'ponte', code })).status, 401)
+  assert.equal((await session(await post(link))).player, player)
+})
+
+test('Uma falha no lote preserva o link anterior e o direito à recuperação sem ampliar o prazo do ensaio', async (t) => {
+  const { db, env, post, register, session, grant } = setup(t)
+  const result = await register('trilha', 'convite-ensaio')
+  const { player } = await session(result), recovery = 'b'.repeat(43)
+  grant(player, recovery)
+  db.exec("CREATE TRIGGER falha BEFORE DELETE ON recovery BEGIN SELECT RAISE(ABORT,'simulação'); END")
+  await assert.rejects(post({ recovery }), /simulação/)
+  assert.equal((await session(result)).player, player)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n, 1)
+  db.exec('DROP TRIGGER falha')
+  t.mock.timers.tick(9000)
+  const next = await post({ recovery })
+  assert.equal(next.status, 200)
+  assert.equal((await next.json()).name, 'trilha')
+  assert.equal((await session(next)).expires, Number(env.TRIAL_UNTIL))
+  assert.equal(next.headers.get('Server-Timing'), 'd1read;dur=6, d1write;dur=4, d1ms;dur=1.5')
+})

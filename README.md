@@ -4,7 +4,11 @@ O Orbe Vivo simula um planeta seco explorado por robôs solares. Cada jogador co
 
 ## Jogar online
 
-Abra [a estação de teste](https://orbe-vivo.rnahumaf.workers.dev/) no computador ou no Safari do iPhone. Escolha um nome, cole o convite em **Código de acesso** e use **Criar conta**. Guarde o código pessoal que a estação gera. Ao retornar, use esse código pessoal com **Entrar**. A sala comporta dois jogadores. Cada conta controla um orbe.
+Na primeira visita, abra o link de convite no computador ou no Safari do iPhone, escolha um nome e use **Criar conta**. Copie o link pessoal e guarde-o em um gerenciador de senhas. Quem tiver esse link poderá controlar seu orbe. A sala comporta dois jogadores, cada um com seu próprio orbe.
+
+Para voltar, abra [a estação de teste](https://orbe-vivo.rnahumaf.workers.dev/) no mesmo navegador. Em outro aparelho, abra o link pessoal e toque em **Abrir meu orbe**. Se perder o link, peça ao responsável pela estação um link de recuperação. Ao confirmar a recuperação, guarde o novo link pessoal. O anterior deixa de funcionar e o orbe mantém seu progresso.
+
+Em **Superfície**, a área iluminada acompanha a visão do orbe. A região escurecida mostra a última observação recebida. Em **Memória**, arraste o mapa para consultar regiões antigas. Volte ao centro para acompanhar o orbe.
 
 A primeira imagem leva cerca de 15 segundos. O recibo do orbe leva pelo menos 30 segundos a partir do envio. Se o sinal cair, mantenha a aba aberta para que a estação recupere os envios pendentes. O piloto continua no planeta.
 
@@ -18,7 +22,7 @@ npm run init:cloud
 npm run dev:cloud
 ```
 
-Abra [127.0.0.1:8787](http://127.0.0.1:8787/) em dois perfis de navegador. Escolha um nome, clique em **Criar conta** e guarde o código de acesso. Para retomar, use **Entrar** com o mesmo nome e código. A sala comporta duas contas permanentes. Abrir a mesma conta em outra aba transfere o controle. Sair encerra a sessão e deixa o piloto no planeta.
+Abra [o convite local](http://127.0.0.1:8787/#convite=local) em dois perfis de navegador. Escolha um nome, clique em **Criar conta** e guarde o link pessoal de cada jogador. A sala comporta duas contas permanentes. Abrir a mesma conta em outra aba transfere o controle. Sair encerra a sessão e deixa o piloto no planeta.
 
 No computador, abra **Comandos do orbe** no rádio lateral. Em telas estreitas, alterne **Rádio** e **Comandos** abaixo da cena. Arraste o terreno com um dedo e use dois para ampliar e girar. O **Observatório** compara as últimas leituras recebidas. O Worker funciona com o piloto de fábrica, sem chaves de IA. O rádio informa quando não há modelo para responder.
 

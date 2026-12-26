@@ -4,7 +4,9 @@ O mesmo núcleo de simulação atende o servidor local e o Worker. Cada ambiente
 
 ## Estação de teste
 
-A [estação publicada](https://orbe-vivo.rnahumaf.workers.dev/) exige um convite no campo **Código de acesso** para os dois cadastros. Depois do cadastro, cada pessoa usa seu próprio código em **Entrar**. O Worker compara o resumo SHA-256 do convite com o segredo de implantação `REGISTRATION_SHA256`. O código do convite não faz parte dos arquivos públicos. O ambiente local não exige convite por padrão.
+A [estação publicada](https://orbe-vivo.rnahumaf.workers.dev/) exige um link de convite para criar cada uma das duas contas. O Worker compara o resumo SHA-256 do convite com o segredo de implantação `REGISTRATION_SHA256`. O link pessoal dá controle do orbe e deve ser guardado como uma senha. A página remove o fragmento da barra de endereço e envia o segredo por POST. O D1 guarda apenas o resumo. A estação reconhece o mesmo navegador por sete dias.
+
+Para recuperar uma conta, o administrador associa ao jogador o resumo SHA-256 de um segredo aleatório de 32 bytes codificado em base64url, com validade em milissegundos Unix na tabela `recovery`. Entregue o link com o fragmento `#recuperar=` em canal privado. A confirmação troca a chave pessoal, invalida as sessões anteriores e consome o link em uma transação. O identificador do jogador permanece o mesmo. Nunca inclua esses links em logs ou capturas.
 
 ## Abrir localmente
 
@@ -18,12 +20,16 @@ npm run dev:cloud
 
 A inicialização aplica as migrations locais do D1 e envia as texturas e o áudio para o R2 local. Repita-a quando mudar as migrations ou as mídias. O Wrangler guarda os dados em `.wrangler/state`. Apagar esse diretório perde o planeta e as contas locais.
 
-1. Abra [a estação](http://127.0.0.1:8787/) em dois perfis de navegador independentes. Duas abas no mesmo perfil compartilham a sessão.
-2. Em cada perfil, escolha um nome e clique em **Criar conta**. Guarde o código mostrado uma vez. Use **Entrar** com o mesmo nome e código ao trocar de aparelho.
+1. Abra [o convite local](http://127.0.0.1:8787/#convite=local) em dois perfis de navegador independentes. Duas abas no mesmo perfil compartilham a sessão.
+2. Em cada perfil, escolha um nome e clique em **Criar conta**. Guarde o link pessoal mostrado uma vez. Use **Abrir meu orbe** ao trocar de aparelho.
 3. Aguarde o primeiro sinal. Envie **Frear** em um perfil e observe o outro piloto continuar em automático. Durante a viagem do comando, recarregue a aba. O recibo registrado deve voltar com o mesmo número.
 4. Feche os dois perfis. Com o processo do Wrangler ativo, o planeta deve continuar avançando. Ao reiniciá-lo no mesmo diretório, aguarde uma nova imagem. Confira o relógio, o número do orbe e o piloto em cada perfil.
 
-Os dois primeiros cadastros ocupam as vagas de forma permanente. Sair encerra a sessão e preserva o orbe. Entrar com a mesma conta em outra janela transfere a pilotagem. Não há recuperação de código perdido nesta versão.
+Os dois primeiros cadastros ocupam as vagas de forma permanente. Sair encerra a sessão e preserva o orbe. Entrar com a mesma conta em outra janela transfere a pilotagem.
+
+Para ensaios isolados, configure `TRIAL_SHA256` com o resumo de um convite independente e `TRIAL_UNTIL` com um prazo Unix em milissegundos de até três horas. O Worker deriva a sala de teste apenas da sessão verificada. O prazo não se renova nas reconexões. O administrador pode medir os contadores do objeto pela requisição de rádio `metrics` nessa sala. Ao terminar, remova as contas de ensaio pelo identificador exato da sala.
+
+O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A tabela `measurements` guarda apenas agregados de quadros, modo, classe de navegador, dimensões e orientação. Uma nova gravação expurga amostras de seis horas ou mais. O responsável pelo ensaio pode removê-las antes disso. Compare os quadros apresentados com os intervalos do navegador durante o movimento. A câmera parada economiza desenhos.
 
 ## Como a sala funciona
 
@@ -45,7 +51,9 @@ O SQLite agrupa até 8 × 8 regiões inativas por setor e utiliza linhas individ
 
 O servidor salva a cada 15 s simulados e também ao admitir um jogador, registrar ou executar uma transmissão e fechar a última conexão. O cliente tenta se reconectar com espera progressiva. Se perdeu a confirmação, a aba reenvia o mesmo número e identificador. O servidor recusa a reutilização do número por outro comando. Um envio que nunca chegou ao servidor pode se perder ao fechar a aba.
 
-Sem clientes, o temporizador de alta frequência para e um [alarme do Durable Object](https://developers.cloudflare.com/durable-objects/api/alarms/) acorda a sala a cada 15 s aproximadamente. Após interrupção, a simulação parte do último instante gravado e processa até 320 passos por lote. Uma interrupção longa pode exigir vários lotes. O servidor reconstitui os vínculos e as regiões. As imagens em trânsito ficam em memória e precisam ser capturadas de novo após uma reinicialização completa. O observatório aguarda o novo sinal.
+Sem clientes, o temporizador de alta frequência para e um [alarme do Durable Object](https://developers.cloudflare.com/durable-objects/api/alarms/) acorda a sala a cada 15 s aproximadamente. Após interrupção, a simulação parte do último instante gravado. Ela processa até 320 passos por lote sem jogadores e até 32 com jogadores conectados. Uma interrupção longa pode exigir vários lotes.
+
+O servidor preserva a última amostra entregue e a próxima em trânsito por orbe. Ao reiniciar, só entrega o que já completou a viagem. As amostras intermediárias podem se perder. Um salvamento anterior a essa mudança precisa receber o primeiro quadro. O atlas consulta os dados pessoais do último sinal e as observações arquivadas até aquele instante. Consultar uma região antiga mantém a região inativa. Uma consulta lê no máximo oito regiões ainda fora do cache.
 
 ## Validação local
 
@@ -57,6 +65,21 @@ npm run test:cloud
 O segundo comando monta o pacote com `wrangler deploy --dry-run` e o executa no workerd via Miniflare. Usa armazenamento temporário independente. O teste abre dois WebSockets, recusa uma terceira conta e uma origem indevida, interrompe o processo de simulação com ações em trânsito, reabre os bancos, repete um envio e verifica recibos, isolamento, revogação e atraso. Para observar contadores locais sem conteúdo das mensagens, use `npm run dev:cloud -- --var LOCAL_METRICS:1`. Compare duas linhas para calcular diferenças de passos, bytes e gravações. Veja [as medições de interface e os limites do ensaio](validacao.md).
 
 ## Capacidade e custos
+
+### Ensaio publicado com dois orbes
+
+Em 26 de dezembro de 2026, entre 02:49:00 e 02:50:59 UTC, duas contas temporárias usaram um objeto separado, no mesmo Worker da estação. A leitura abaixo veio da API de Analytics da Cloudflare, com filtro por serviço e intervalo. A linha do objeto de teste corresponde ao objeto com tráfego WebSocket. O restante mede o serviço inteiro no intervalo e pode incluir verificações administrativas.
+
+| Serviço | Consumo observado |
+| --- | --- |
+| [Worker](https://developers.cloudflare.com/workers/observability/metrics-and-analytics/) | 47 requisições, 5 subrequisições e zero erros. CPU p95 de 4,294 ms. |
+| [Objeto da sala](https://developers.cloudflare.com/durable-objects/observability/graphql-analytics/) | 98 mensagens de entrada e 573 de saída. CPU acumulada de 6,95 s, duração de 6,486 GB·s, memória do isolate p95 de 47,51 MiB, 38 linhas lidas e 29 gravadas. |
+| [D1](https://developers.cloudflare.com/d1/observability/metrics-analytics/) | 13 consultas de leitura e 5 de escrita, com 27 linhas lidas e 17 gravadas. |
+| [R2](https://developers.cloudflare.com/r2/platform/metrics-analytics/) | 18 operações GetObject. |
+
+No conjunto de objetos da estação, a Cloudflare classificou 13 invocações como bem-sucedidas e quatro como `clientDisconnected` durante o teste com interrupções de rede e fechamento de páginas. A memória do isolate pode incluir mais de uma instância. A amostra não apura a fatura. O crescimento do banco e os custos de uma sessão prolongada continuam em avaliação.
+
+### Referências da versão 0.3.0
 
 A publicação enviou 32 arquivos estáticos e nove mídias. O pacote do Worker ocupou 104,87 KiB com gzip e o Wrangler registrou 7 ms de inicialização. A consulta de conferência do D1 remoto leu uma linha e não gravou nenhuma. O banco ocupava 49.152 bytes. As duas vagas ficaram disponíveis. A verificação HTTPS cobriu a tela de entrada, o bloqueio de cadastro sem convite e a leitura das mídias. As sessões multiplayer e medições abaixo usaram o Worker local. Não houve apuração da fatura.
 

@@ -18,6 +18,8 @@ const assets = new Map(
     'index.html',
     'orbe.svg',
     'app.js',
+    'atlas.js',
+    'benchmark.js',
     'link.js',
     'delta.js',
     'observatory.js',
@@ -123,6 +125,18 @@ export async function serve({ port = 48576, directory = folder, provider, key, l
           return send(200, stream(name, member?.player ?? 1, url.searchParams.get('since'), data))
         }
         const orb = member ?? app.s
+        if (name === 'atlas') {
+          const { searchParams: q } = url
+          if (!orb || !q.has('x') || !q.has('y')) return send(400, { error: 'Janela inválida.' })
+          try {
+            return send(200, station.atlas(orb, {
+              x: Number(q.get('x')), y: Number(q.get('y')), radius: Number(q.get('radius') ?? 2),
+            }))
+          } catch (error) {
+            if (error.message === 'Janela de memória inválida.') return send(400, { error: error.message })
+            throw error
+          }
+        }
         if (name === 'records') return send(200, orb ? station.records(orb, Number(url.searchParams.get('since') ?? -1)) : [])
         if (name === 'budget') return send(200, station.budget(orb))
         if (!owner && (name !== 'diary' || id !== app.s.id)) return send(403, { error: 'Acesso restrito.' })

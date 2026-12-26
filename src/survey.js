@@ -1,4 +1,4 @@
-import { aboveHorizon } from '../public/relief.js'
+import { aboveHorizon, altitude, heightAt } from '../public/relief.js'
 import { around } from './spatial.js'
 import { activeItems, buried, clearance, dist, door, position, SIGHT, solid, visible, vivo } from '../public/land.js'
 import { exterior, layer } from './piles.js'
@@ -68,7 +68,8 @@ export function scanAgain(s, target) {
     if (!o) return 'Pilha fora da leitura atual.'
     const previous = s.seen[o.id]
     const leitura = Math.min(3, 1 + (previous?.camadas === o.camadas ? previous.leitura ?? 1 : 1))
-    s.seen[o.id] = { ...exterior(o), leitura }
+    s.seen[o.id] = { ...exterior(o), leitura, observedAt: s.t,
+      observedZ: o.z ?? (o.type === 'monte' ? altitude(s, o.x, o.y) : heightAt(s, o)) }
     const reading = pileReading(s, o)
     Object.assign(s.seen[o.id], reading)
     return 'Pilha v' + o.id + ' · Leitura ' + leitura + '. ' + reading.estimativa

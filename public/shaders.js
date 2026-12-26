@@ -103,7 +103,7 @@ uniform vec3 lente;
 uniform vec2 centro;
 uniform float dia, neblina, memoria;
 uniform bool silhueta;
-uniform vec3 luz, atmosfera;
+uniform vec3 luz, atmosfera, sensor;
 in vec3 mundo, norm, cor, sombra;
 in vec2 face;
 in float ao;
@@ -125,6 +125,14 @@ float oclusao(float incidencia) {
   vec2 uv = sombra.xy;
   if (any(greaterThan(abs(uv - 0.5), vec2(0.498)))) return 1.;
   vec3 p = vec3(uv, sombra.z - 0.002 - 0.007*(1.-incidencia));
+  // O mapa móvel já tem filtragem linear de comparação (2 × 2).
+  // Quatro centros intercalados cobrem o filtro com menos leituras.
+  if (textureSize(profundidade,0).x <= 768) {
+    vec2 a = vec2(.55, 1.32) / vec2(textureSize(profundidade,0));
+    vec2 b = vec2(a.y, -a.x);
+    return .25 * (texture(profundidade,p+vec3(a,0.)) + texture(profundidade,p-vec3(a,0.)) +
+                  texture(profundidade,p+vec3(b,0.)) + texture(profundidade,p-vec3(b,0.)));
+  }
   float soma = 0.;
   vec2 passo = 1.7 / vec2(textureSize(profundidade,0));
   for (int i=-1; i<=1; i++)
@@ -152,7 +160,12 @@ void main() {
     return;
   }
   vec3 n = normalize(norm);
-  vec3 olho = vec3(-camera.y * camera.w, camera.x * camera.w, camera.z);
+  // No visor, cada fragmento enxerga a objetiva de um ângulo diferente.
+  // O eixo do chassi não determina qual lado de uma face recebe luz.
+  vec3 olho = lente.z == 0. ? normalize(vec3(centro, lente.y) - mundo)
+                           : vec3(-camera.y * camera.w, camera.x * camera.w, camera.z);
+  float visao = lente.z == 0. ? 1. :
+    1. - .5 * smoothstep(sensor.z, sensor.z + 16., distance(mundo.xy, sensor.xy));
   if (dot(olho,n) < 0.) n = -n;
   vec3 arm = vec3(1.,.72,0.);
   vec3 patina = vec3(0.);
@@ -182,7 +195,7 @@ void main() {
   if (mat == 0 || mat == 7) {
     base = piso(base);
   } else if (mat == 6) {
-    saida = vec4(cor * 1.18,1.);
+    saida = vec4(cor * 1.18 * visao,1.);
     return;
   } else if (mat == 4) {
     brilho = reflexo*0.52 + 0.14*pow(1.-max(0.,dot(n,olho)),2.);
@@ -207,11 +220,14 @@ void main() {
   // Distribuição GGX e Fresnel de Schlick. ARM contém oclusão, rugosidade e metalicidade.
   vec3 H = normalize(olho+fonte);
   float NoH = max(.001,dot(n,H)), NoV = max(.001,dot(n,olho)), VoH = max(0.,dot(olho,H));
-  float a2 = pow(max(.26,arm.g),4.);
-  float D = a2 / (3.14159 * pow(NoH*NoH*(a2-1.)+1.,2.));
-  float k = pow(arm.g+1.,2.)/8.;
+  float r = max(.26,arm.g);
+  float a2 = r*r*r*r;
+  float d = NoH*NoH*(a2-1.)+1.;
+  float D = a2 / (3.14159 * d*d);
+  float k = (arm.g+1.)*(arm.g+1.)/8.;
   vec3 F0 = mix(vec3(.04),base,arm.b);
-  vec3 F = F0+(1.-F0)*pow(1.-VoH,5.);
+  float f = 1. - min(VoH, 1.);
+  vec3 F = F0+(1.-F0)*(f*f*f*f*f);
   vec3 spec = D*F/(4.*mix(k,1.,NoV)*mix(k,1.,difusa));
   vec3 rgb = (base*(ambiente*mix(.5,1.,arm.r)+direta*(1.-arm.b*.45))+direta*min(vec3(.75),spec))*ao;
   rgb += brilho*(.24+.76*visivel)*.68;
@@ -223,5 +239,5 @@ void main() {
   rgb = mix(rgb, atmosfera, 1.0 - (1.0-poeira)*exp(-longe*longe*2.3));
   rgb *= 1.04 - 0.33*dot(uv-0.5,uv-0.5);
   rgb = mix(rgb,vec3(0.68,0.94,1.)*dot(rgb,vec3(0.31,0.6,0.09)),0.39*memoria);
-  saida = vec4(rgb,1.);
+  saida = vec4(rgb * visao,1.);
 }`

@@ -1,4 +1,7 @@
 import { connectStation } from './link.js'
+import { memoryWindow } from './atlas.js'
+import { measureFrames } from './benchmark.js'
+import { fold } from './planet.js'
 import { applyDelta } from './delta.js'
 import { observeHistory } from './observatory.js'
 import { controls } from './console.js'
@@ -64,6 +67,8 @@ function node(tag, content, cls) {
   return el
 }
 const network = token === 'LOCAL_SESSION' ? connectStation(() => sync(), connection) : null
+const atlas = memoryWindow(api, paint)
+const transmittedMode = (mode) => mode === 'known' ? 'global' : mode
 document.body.classList.toggle('cloud', !!network)
 let credential = network ? null : sessionStorage.getItem('orbe-player')
 let range
@@ -278,7 +283,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && cinema && !document.querySelector('dialog[open]')) setCinema(false)
 })
 
-$('access').onsubmit = (e) => {
+$('model-access').onsubmit = (e) => {
   e.preventDefault()
   lock(async () => {
     $('connection').textContent = 'Conferindo com o OpenRouter…'
@@ -444,7 +449,7 @@ function selectTab(mode) {
   tab = mode
   if (network) {
     network.mode = mode
-    network.request('mode?mode=' + mode).catch(failure)
+    network.request('mode?mode=' + transmittedMode(mode)).catch(failure)
   }
   $('mode').value = mode
   log.select(sensory(mode) ? 'percepcoes' : 'conversa', mode === 'path')
@@ -645,7 +650,8 @@ function focus() {
 }
 function paint() {
   if (!scene || !state?.body) return
-  viewport.update(scene, state, tab, scale, center, rotation, pitch)
+  const mapped = atlas.view(scene, state, tab, center ?? state.body, viewport.width)
+  viewport.update(mapped, state, tab, scale, center, rotation, pitch)
 }
 function updateRotationUi() {
   const yawLbl = angleLabel(rotation)
@@ -771,9 +777,10 @@ canvas.onpointermove = (e) => {
     const dx = ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth
     const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / (tab === 'path' ? 1 : Math.sin(gesture.pitch))
     const shift = rotateToWorld(-dx, -dy, gesture.rotation)
-    center = {
-      x: clamp(gesture.center.x + shift.x, state.body.x - 520, state.body.x + 520),
-      y: clamp(gesture.center.y + shift.y, state.body.y - 520, state.body.y + 520),
+    const x = gesture.center.x + shift.x, y = gesture.center.y + shift.y
+    center = tab === 'known' ? fold(x, y) : {
+      x: clamp(x, state.body.x - 520, state.body.x + 520),
+      y: clamp(y, state.body.y - 520, state.body.y + 520),
     }
     paint()
   }
@@ -834,6 +841,8 @@ async function sync(force = false, after) {
     const changed = previousId !== state.sceneId
     if (changed) {
       previousId = state.sceneId
+      atlas.reset()
+      if (network && state.body) measureFrames()
       lastSpokenN = 0
       ultimoRadio = null
       $('radio').open = !state.sceneId
@@ -863,7 +872,7 @@ async function sync(force = false, after) {
     const newScene = key !== lastScene || force || (network && network.scene !== lastMap)
     if (newScene || lastDiary !== diaryKey || lastUsage !== usageKey) {
       const [map, page, usage, rows] = await Promise.all([
-        newScene ? network ? network.scene : updateStream('scene', '&mode=' + encodeURIComponent(tab) + (state.link ? '&at=' + state.t : '')) : scene,
+        newScene ? network ? network.scene : updateStream('scene', '&mode=' + transmittedMode(tab) + (state.link ? '&at=' + state.t : '')) : scene,
         state.sceneId && lastDiary !== diaryKey ? pageOf(state.sceneId, channel, 0, log.newest) : null,
         !network && lastUsage !== usageKey ? api('budget') : null,
         !state.id && newScene ? api('runs') : null,
@@ -907,7 +916,7 @@ async function poll() {
   const moving = ['pulso', 'deslocamento', 'passagem'].includes(state?.plan?.kind)
   setTimeout(poll, state?.paused ? 1200 : moving ? 95 : 155)
 }
-const invite = new URLSearchParams(location.hash.slice(1)).get('convite')
+const invite = !network && new URLSearchParams(location.hash.slice(1)).get('convite')
 if (network) network.start()
 else document.body.classList.remove('opening')
 if (!network && invite) {

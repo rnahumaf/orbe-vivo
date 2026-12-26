@@ -95,6 +95,15 @@ As marcações cobrem a implementação e as verificações descritas na [valida
 - [x] Exigir convite online, verificar troca de aba, recuperar a sala vazia por alarme e agrupar regiões no SQLite.
 - [x] Instalar a versão 0.3.0 no Windows e confirmar o acesso à missão pausada.
 
+## Retomada e memória de campo
+
+- [x] Separar o convite de criação do link pessoal de retorno e recuperar uma conta sem trocar o orbe.
+- [x] Validar dois jogadores no endereço publicado, com queda durante o envio, retorno pelo celular emulado, persistência após nova publicação e [consumo na Cloudflare](cloudflare.md#ensaio-publicado-com-dois-orbes).
+- [x] Impedir que uma troca de conta entre abas transfira comandos pendentes e descartar quadros antigos após a reconexão.
+- [x] Corrigir a inversão de iluminação ao subir uma encosta com a câmera do visor.
+- [x] Preservar a última observação individual, escurecer o terreno fora do alcance e consultar trechos arquivados pela câmera de memória.
+- [x] Ajustar a resolução 3D conforme o custo dos quadros móveis e medir separadamente o navegador e a apresentação de novos quadros.
+
 ## Próximas verificações
 
 - [ ] Conferir em iPhone físico o áudio, a volta do bloqueio de tela, a rotação e a taxa de quadros. A emulação WebKit ficou abaixo de 60 FPS.

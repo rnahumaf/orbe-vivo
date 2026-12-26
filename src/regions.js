@@ -1,4 +1,5 @@
 import { catchUp } from './weather.js'
+import { connectAtlas, forgetAtlas } from './atlas.js'
 import { gerador, tile, TILE, vivo } from '../public/land.js'
 import { centro } from '../public/soil.js'
 import { forgetGround, prepareGround } from './hydrology.js'
@@ -34,14 +35,16 @@ export function connectRegions(s, archive) {
     if (keys.length) archive.writer.postMessage({ id: s.id, read: ++request, keys })
   } })
   const loaded = new Set()
+  const decode = db.decodeRegion ?? JSON.parse
+  const stored = (key) => cache.get(key)?.data ?? decode(get.get(s.id, key).data)
+  connectAtlas(s, (key) => pending?.get(key)?.region ?? stored(key))
   Object.defineProperty(s, 'inactiveTiles', { value: inactive })
   Object.defineProperty(s, 'loadedTiles', { value: loaded })
   Object.defineProperty(s, 'loadTile', { value(key) {
     if (!inactive.has(key)) return false
     // A roda pode cruzar a fronteira novamente antes do COMMIT.
     const cached = pending?.get(key)
-    const decode = db.decodeRegion ?? JSON.parse
-    const region = cached ? structuredClone(cached.region) : cache.get(key)?.data ?? decode(get.get(s.id, key).data)
+    const region = cached ? structuredClone(cached.region) : stored(key)
     cache.delete(key)
     inactive.delete(key)
     loaded.add(key)
@@ -52,6 +55,7 @@ export function connectRegions(s, archive) {
     for (const orb of [s, ...s.team]) {
       const memory = region.players[orb.player]
       if (!memory) continue
+      forgetAtlas(s, orb.player, key, memory)
       Object.assign(orb.known, memory.known)
       Object.assign(orb.seen, memory.seen)
     }
@@ -82,7 +86,8 @@ export function splitRegions(s) {
   for (const key of Object.keys(s.tiles)) {
     if (active.has(key)) continue
     s.inactiveTiles.add(key)
-    regions.set(key, { air: { ...s.air }, drift: {}, items: [], moisture: s.moisture[key], soil: {}, wear: {}, dug: {}, tunnels: {}, tracks: {}, players: {} })
+    regions.set(key, { archivedAt: s.t, air: { ...s.air }, drift: {}, items: [], moisture: s.moisture[key],
+      soil: {}, wear: {}, dug: {}, tunnels: {}, tracks: {}, players: {} })
     forgetGround(s, key)
     delete s.tiles[key]
     delete s.moisture[key]
@@ -108,6 +113,7 @@ export function splitRegions(s) {
     for (const region of regions.values()) region.players[orb.player] = { known: {}, seen: {} }
     for (const field of ['known', 'seen'])
       transfer(orb[field], (region) => region.players[orb.player][field], field === 'seen')
+    for (const [key, region] of regions) forgetAtlas(s, orb.player, key, region.players[orb.player])
   }
   return { removed, regions }
 }

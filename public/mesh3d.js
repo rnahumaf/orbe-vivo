@@ -1,8 +1,8 @@
 import { machine3D } from './machine3d.js'
 import { altitude, ground, heightAt, imprint } from './relief.js'
 import { part3D } from './parts3d.js'
-import { alturaMonte, buried, catalogo, cell, noise, portable, radius, relevo, tile, vivo } from './land.js'
-import { moisture, spacing, terrain } from './soil.js'
+import { alcanceVisual, alturaMonte, buried, catalogo, cell, dist, noise, portable, radius, relevo, tile, vivo } from './land.js'
+import { moisture, soloBase, spacing, terrain } from './soil.js'
 import { material, medidasConteiner, Montagem, cor, MeshBatch } from './geometria.js'
 import { mala3D } from './robo3d.js'
 import { emitRock3D } from './rocks3d.js'
@@ -19,6 +19,41 @@ const terreno = {
 const geradorLocal = (o, seed) => {
   let i = 0
   return () => noise(o.x * 101 + i++, o.y * 37, seed)
+}
+
+const rangeOf = (s) => s.visionRadius ?? alcanceVisual(s)
+// Uma montagem sem câmera continua representando a geometria inteira.
+const mapView = (s) => !s.visor && (s.visor === false || s.visionRadius != null)
+export function rememberedCell(s, x, y) {
+  if (!mapView(s) || !s.known) return false
+  if (s.body.desligado) return true
+  const dx = Math.floor(x / spacing) * spacing + spacing / 2 - s.body.x
+  const dy = Math.floor(y / spacing) * spacing + spacing / 2 - s.body.y
+  return dx * dx + dy * dy > rangeOf(s) ** 2
+}
+
+function rememberedSurface(s) {
+  // O relevo de um mapa antigo, sem amostras de altitude, vem da
+  // semente e das fundações observadas, sem sulcos ou dunas atuais.
+  const snapshot = { seed: s.seed, items: Object.values(s.seen ?? {}) }
+  const { base } = ground(snapshot)
+  const elevation = (x, y) => s.known?.[cell(x, y)]?.elevation ?? base(x, y)
+  return { snapshot, elevation }
+}
+
+// O visor usa a cena ambiente. No mapa, a posição atual de um objeto
+// distante nem apaga nem desloca sua última observação individual.
+export function visibleObjects(s, memoria = false) {
+  if (memoria) return Object.values(s.seen ?? {})
+  if (!mapView(s) || !s.seen) return s.items
+  if (s.body.desligado) return Object.values(s.seen)
+  const limit = rangeOf(s)
+  const near = s.items.filter((o) => dist(s.body, o) <= limit ||
+    o.id === s.body.inside?.id || o.id === s.body.crossing)
+  const current = new Set(near.map((o) => o.id))
+  for (const o of Object.values(s.seen))
+    if (!current.has(o.id) && dist(s.body, o) > limit) near.push(o)
+  return near
 }
 
 // Subdivida apenas os quadrados que contêm marcas. As bordas compartilham
@@ -49,18 +84,21 @@ function grooves(lote, s, base, x, y, tinta, ao, piles, special) {
 }
 
 // A camada de memória usa exclusivamente as células e os objetos vistos.
-function chao(lote, s, limites, memoria) {
+function chao(lote, s, limites, memoria, history) {
   const x0 = Math.floor(limites.x / spacing) * spacing, y0 = Math.floor(limites.y / spacing) * spacing
   const x1 = limites.x + limites.width, y1 = limites.y + limites.height
-  const { base, piles } = ground(s)
+  const { base: live, piles } = ground(s)
+  const base = !history ? live : (x, y) =>
+    memoria || rememberedCell(s, x, y) ? history.elevation(x, y) : live(x, y)
   if (lote.pebbles) lote.pebbles.length = 0
   const p = spacing
   for (let y = y0; y <= y1; y += p) {
     for (let x = x0; x <= x1; x += p) {
-      const visto = memoria && s.known[cell(x, y)]
-      if (memoria ? !visto : !s.tiles[tile(x, y)]) continue
-      const tipo = memoria ? visto.soil : terrain(s, x + 4, y + 4)
-      const umidade = memoria ? visto.umidade : moisture(s, x, y)
+      const past = memoria || rememberedCell(s, x, y)
+      const visto = past && s.known?.[cell(x, y)]
+      if (!visto && (memoria || !s.tiles[tile(x, y)])) continue
+      const tipo = past ? visto?.soil ?? soloBase(s.seed, x + 4, y + 4) : terrain(s, x + 4, y + 4)
+      const umidade = past ? visto?.umidade ?? 0 : moisture(s, x, y)
       const especial = ['canteiro', 'terra'].includes(tipo)
       const tinta = cor(terreno[tipo] ?? terreno.areia)
       const ao = 0.98 - umidade * 0.32
@@ -69,10 +107,10 @@ function chao(lote, s, limites, memoria) {
       const nx = (a[2] - b[2]) / p, ny = (a[2] - d[2]) / p
       const f = 1 / Math.hypot(nx, ny, 1)
       const normal = [nx * f, ny * f, f]
-      const deposits = !memoria && piles.get(cell(x, y))
-      if (deposits || (s.tracks && !memoria && [a, b, c, d].some((q) => s.tracks[cell(q[0], q[1])])))
+      const deposits = !past && piles.get(cell(x, y))
+      if (deposits || (s.tracks && !past && [a, b, c, d].some((q) => s.tracks[cell(q[0], q[1])])))
         grooves(lote, s, base, x, y, tinta, ao, deposits, especial)
-      else if (especial || memoria) lote.quad(a, b, c, d, normal, p, p, tinta, especial ? material.terra : material.solo, ao, ao)
+      else if (especial || past) lote.quad(a, b, c, d, normal, p, p, tinta, especial ? material.terra : material.solo, ao, ao)
       else {
         const amostra = ([u, v]) => cor(terreno[terrain(s, u, v)] ?? terreno.areia)
         const ca = amostra(a), cb = amostra(b), cc = amostra(c), cd = amostra(d)
@@ -94,7 +132,7 @@ function chao(lote, s, limites, memoria) {
           m.caixa(3.5, -3.5, 1.51, 0.38, 0.38, 3.02, branco)
           m.caixa(2.71, -3.5, 2.6, 1.74, 0.26, 1.13, 0x70d27e)
         }
-      } else if (n < (tipo === 'cascalho' ? 0.52 : 0.21)) {
+      } else if (!past && n < (tipo === 'cascalho' ? 0.52 : 0.21)) {
         const rng = geradorLocal({ x, y }, s.seed + 37)
         const range = (x - s.body.x) ** 2 + (y - s.body.y) ** 2
         if (range > 145 ** 2) continue
@@ -123,33 +161,44 @@ function chao(lote, s, limites, memoria) {
 // Blocos de 3 m. Só os blocos tocados e a borda compartilhada refazem
 // seus triângulos entre duas atualizações de clima. As marcas preservam
 // a identidade dos ramos sem mudanças na aplicação dos deltas de rede.
-function terrainBlocks(lote, s, limites) {
+function terrainBlocks(lote, s, limites, history) {
   const span = 48, previous = lote.blocks
   const current = new Map()
   if (lote.pebbles) lote.pebbles.length = 0
-  const tag = [lote.origin.x, lote.origin.y, s.seed, s.ambienteEm, s.id,
+  const tag = [lote.origin.x, lote.origin.y, s.seed, s.ambienteEm, s.id, s.visor,
     ...s.items.filter((o) => o.type === 'conteiner' || o.type === 'monte').map((o) => o.id + '.' + (o.camadas ?? 0)),
     ...Object.keys(s.tiles)].join('/')
   for (let y = Math.floor(limites.y / span) * span; y < limites.y + limites.height; y += span) {
     for (let x = Math.floor(limites.x / span) * span; x < limites.x + limites.width; x += span) {
-      if (!s.tiles[tile(x, y)]) continue
+      const active = s.tiles[tile(x, y)]
+      if (!active && !history) continue
       const key = x + ',' + y
       const old = previous.get(key)
       const markers = []
+      let mapped = false
       for (let i = x; i <= x + span; i += 8) {
         for (let j = y; j <= y + span; j += 8) {
           const k = cell(i, j)
-          const track = s.tracks?.[k]
-          markers.push(track && JSON.stringify(track), s.soil?.[k], s.wear?.[k] >= 500)
+          const past = history && rememberedCell(s, i, j)
+          const sample = past && s.known[k]
+          if (sample) mapped = true
+          if (past) markers.push('m', sample?.soil, sample?.umidade, sample?.elevation)
+          else {
+            const track = s.tracks?.[k]
+            const d = (i - s.body.x) ** 2 + (j - s.body.y) ** 2
+            const lod = d < 68 ** 2 ? 3 : d < 80 ** 2 ? 2 : d <= 145 ** 2 ? 1 : 0
+            markers.push(lod, track && JSON.stringify(track), s.soil?.[k], s.wear?.[k] >= 500)
+          }
         }
       }
+      if (!active && !mapped) continue
       const same = old && old.tag === tag && markers.every((value, i) => old.markers[i] === value)
       const batch = old?.batch ?? new MeshBatch(1000)
       if (!same) {
         batch.reset()
         batch.origin = lote.origin
         if (lote.pebbles) batch.pebbles = []
-        chao(batch, s, { x, y, width: span - 1, height: span - 1 }, false)
+        chao(batch, s, { x, y, width: span - 1, height: span - 1 }, false, history)
       }
       current.set(key, { tag, batch, markers })
       lote.append(batch)
@@ -407,28 +456,33 @@ export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 
 
 export function buildWorldMeshes(s, limites, memoria = false, aberto, lote = new MeshBatch()) {
   lote.reset()
-  if (lote.blocks && !memoria) terrainBlocks(lote, s, limites)
-  else chao(lote, s, limites, memoria)
+  const history = memoria || (mapView(s) && (s.known || s.seen)) ? rememberedSurface(s) : null
+  if (lote.blocks && !memoria) terrainBlocks(lote, s, limites, history)
+  else chao(lote, s, limites, memoria, history)
   const piso = lote.count
-  const itens = (memoria ? Object.values(s.seen) : s.items).filter((o) => !buried(o) &&
+  const itens = visibleObjects(s, memoria).filter((o) => !buried(o) &&
     o.x + radius(o) >= limites.x && o.x - radius(o) < limites.x + limites.width &&
     o.y + radius(o) >= limites.y && o.y - radius(o) < limites.y + limites.height)
   const rotores = []
+  const remembered = (o) => memoria || (history && s.seen?.[o.id] === o)
+  const level = (o) => remembered(o) ? o.observedZ ?? altitude(history.snapshot, o.x, o.y) : altitude(s, o.x, o.y)
   for (const o of itens) {
-    if (o.type === 'turbina_eolica') rotores.push(o)
+    const past = remembered(o)
+    if (o.type === 'turbina_eolica' && !past) rotores.push(o)
     else emitirObjeto(lote, o, {
-      seed: s.seed, surface: memoria ? null : s, corte: !s.visor && (aberto === o.id || s.body.inside?.id === o.id),
-      z: o.z ?? ((o.type === 'monte' ? altitude(s, o.x, o.y) : heightAt(s, o)) - (o.sand ?? 0) * 2),
+      seed: s.seed, surface: past ? null : s, corte: !s.visor && (aberto === o.id || s.body.inside?.id === o.id),
+      tempo: o.observedAt, vento: o.observedWind,
+      z: o.z ?? ((past || o.type === 'monte' ? level(o) : heightAt(s, o)) - (o.sand ?? 0) * 2),
     })
   }
   for (const o of itens) {
     if (!o.links?.length && !o.anchored) continue
-    const z = altitude(s, o.x, o.y)
+    const z = level(o)
     const m = new Montagem(lote, o.x, o.y, z)
     if (o.anchored) m.cilindro(0, 0, 0, 0.38, 2, amarelo, 8)
     for (const id of o.links ?? []) {
       const other = id > o.id && itens.find((it) => it.id === id)
-      if (other) m.tubo([0, 0, 0.8], [other.x - o.x, other.y - o.y, altitude(s, other.x, other.y) - z + 0.8], 0.26, aco)
+      if (other) m.tubo([0, 0, 0.8], [other.x - o.x, other.y - o.y, level(other) - z + 0.8], 0.26, aco)
     }
   }
   return { lote, piso, rotores, itens }
