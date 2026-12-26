@@ -1,0 +1,151 @@
+#carga {
+  --inset: max(12px, env(safe-area-inset-top), (100dvh - 620px) / 2);
+  --pad-x: 17px;
+  margin: var(--inset) auto auto;
+  padding: 14px 0 0;
+  width: min(92vw, 472px);
+  max-height: min(710px, 100dvh - var(--inset) - max(12px, env(safe-area-inset-bottom)));
+  overflow: hidden;
+  background: #121d24;
+  border: 1px solid #394951;
+  border-radius: 21px;
+  box-shadow: 0 17px 42px #03070b80;
+  line-height: 1.4;
+}
+#carga[open] { display: flex; flex-direction: column }
+#carga::backdrop { background: #04101dbf; backdrop-filter: blur(6px) }
+#carga button { min-height: 44px; font-size: 14px; border-radius: 10px }
+#carga button:where(:not(.cargo-action)) { padding: 0; border: 0; background: none }
+#carga button:focus-visible, #carga summary:focus-visible { outline-offset: -2px }
+#carga button:not(.cargo-action):hover:enabled { background: #223641 }
+#carga .error { margin: 0 var(--pad-x) 12px }
+.cargo-head, #cargo-tabs { flex: none; display: flex; align-items: center; margin-inline: var(--pad-x) }
+.cargo-head { gap: 6px; margin-bottom: 12px }
+#titulo-carga { font-size: 19px; letter-spacing: -0.5px; font-weight: 650; flex: 1 }
+.cargo-head button { width: 44px; color: #c6d5d9 }
+.cargo-head button svg { width: 21px; height: 21px }
+.cargo-head [data-close] { margin-right: -9px }
+#cargo-back { margin-left: -9px }
+#cargo-tabs, .cargo-switch { display: flex; gap: 2px; border-radius: 12px; background: #0b151d; padding: 3px }
+#carga :is(#cargo-tabs, .cargo-switch) button { flex: 1; color: #adc1c7; font-weight: 500 }
+#carga :is(#cargo-tabs, .cargo-switch) [aria-pressed='true'] { background: #263942; color: #92e9d2; font-weight: 600 }
+.cargo-switch { margin-top: 12px }
+#cargo-body { min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 var(--pad-x) 18px }
+#cargo-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.72fr;
+  gap: 16px;
+  padding: 15px 0 16px;
+  border-bottom: 1px solid #293943;
+}
+#cargo-stats [data-icon] { display: flex; justify-content: flex-start; gap: 5px; font-weight: 500; font-size: 12px }
+#cargo-stats svg { width: 16px; height: 16px; color: #91c6c2 }
+#cargo-stats [data-icon=solar] { border-left: 1px solid #33414d; justify-content: flex-end }
+#cargo-stats [data-icon=solar] svg { color: var(--copper) }
+#cargo-stats progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin-top: 7px;
+  display: block;
+  border: none;
+  border-radius: 4px;
+  background: #30424f;
+  overflow: hidden;
+  --tint: #78e1c9;
+}
+#cargo-stats progress.full { --tint: var(--copper) }
+#cargo-stats progress::-webkit-progress-bar { background: #30424f }
+#cargo-stats progress::-webkit-progress-value { background: var(--tint); border-radius: 4px }
+#cargo-stats progress::-moz-progress-bar { background: var(--tint); border-radius: 4px }
+.cargo-art { width: 41px; height: 41px; flex: none; object-fit: contain }
+.cargo-matrix { display: grid; margin-top: 12px; gap: 1px; --columns: minmax(0, 1fr) 72px }
+.cargo-matrix.compare { --columns: minmax(0, 1fr) 20% 24% }
+.cargo-columns, #carga .cargo-row {
+  display: grid;
+  grid-template-columns: var(--columns);
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  width: 100%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.cargo-columns { font-size: 12px; color: #aac0c6 }
+.cargo-columns :first-child, .cargo-cell { padding-left: 4px; text-align: left }
+.cargo-cell { display: flex; gap: 11px; align-items: center }
+#carga .cargo-row, #carga .cargo-project, .cargo-part {
+  min-height: 58px;
+  border-bottom: 1px solid #263640;
+  border-radius: 0;
+}
+.cargo-quantity {
+  min-width: 37px;
+  padding-inline: 6px;
+  margin: auto;
+  border-radius: 8px;
+  text-align: center;
+  line-height: 30px;
+  font-weight: 600;
+}
+.cargo-quantity.carried { color: #92eed4; background: #1d4142 }
+.cargo-quantity.stored { color: #f0cc9c; background: #3d352c }
+.cargo-none { color: #79929f }
+.cargo-status {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 18px;
+  padding: 7px 10px;
+  border-radius: 16px;
+  border: 1px solid #32545a;
+  background:
+    radial-gradient(circle, #90ede51c 1px, transparent 1px) 0 0 / 14px 14px,
+    radial-gradient(ellipse at 80% 50%, #2a5f63, transparent 70%),
+    linear-gradient(130deg, #173238, #18313c);
+}
+.cargo-status .cargo-art { width: 63px; height: 50px }
+.cargo-status small { display: flex; align-items: center; gap: 6px; color: #8ce8ce }
+.cargo-status small::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #89f4c8 }
+.cargo-status b { display: block; font-size: 16px; letter-spacing: -0.4px }
+.cargo-ring {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-left: auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: conic-gradient(#91e9d1 var(--fill), #406068 0);
+}
+.cargo-ring span { display: grid; place-items: center; background: #1e373e; width: 37px; height: 37px; font-size: 13px; border-radius: 50% }
+.cargo-empty, .cargo-tip { color: #b6cdd0; text-align: center; padding: 12px 0 }
+.cargo-choices { display: flex; gap: 8px }
+.cargo-choices button { flex: 1 }
+#cargo-content > .cargo-action { width: 100%; margin-top: 12px }
+#carga .cargo-project, .cargo-part, .cargo-intro { display: flex; align-items: center; text-align: left; gap: 12px; width: 100% }
+#carga .cargo-project { min-height: 74px }
+#carga .cargo-project small, .cargo-part small { display: block; margin-top: 3px }
+#carga .available small { color: var(--action-hi) }
+.cargo-materials { display: flex; margin-left: auto }
+.cargo-materials .cargo-art { width: 25px; height: 25px; margin-left: -3px }
+#cargo-content h3 { margin: 16px 0 4px; color: var(--action-hi) }
+#cargo-content summary { cursor: pointer; color: var(--action-hi); padding-block: 14px }
+.cargo-part { padding: 6px 0; flex-wrap: wrap }
+.cargo-part > div, .cargo-part > b { flex: 1; min-width: 96px; overflow-wrap: anywhere }
+.cargo-intro { background: #1a313b; border-radius: 14px; padding: 12px; color: #cbe1e3 }
+.cargo-intro .cargo-art { width: 72px; height: 68px }
+.cargo-intro p { margin: 0 }
+@media (max-width: 370px) {
+  #carga { --pad-x: 12px; width: 96vw }
+  #cargo-stats { gap: 6px }
+  .cargo-cell { gap: 6px }
+  .cargo-materials .cargo-art { width: 21px; height: 21px }
+}
+@media (max-height: 660px) {
+  #carga { padding-top: 6px }
+  .cargo-head { margin-bottom: 4px }
+  #carga .cargo-row { min-height: 47px }
+  .cargo-status { margin-top: 10px }
+  #cargo-stats { padding-block: 9px }
+}

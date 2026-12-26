@@ -3,6 +3,8 @@ import {
   PROTECAO_SEGUNDOS, RAIO_ESTUFA, RAIO_PROPAGACAO, UMIDADE_PLANTIO, UMIDADE_PROPAGACAO, VIGOR_MATRIZ,
 } from './nature.js'
 
+export const kitInicial = Object.freeze(['fio', 'circuito', 'chapa', 'peca', 'pilha', 'fio', 'circuito', 'chapa'])
+
 const metros = (raio) => (raio / UNIT).toLocaleString('pt-BR') + ' m'
 export const guiaCultivo = [
   'Escave e prepare um canteiro com água e substrato antes de retirar o broto.',

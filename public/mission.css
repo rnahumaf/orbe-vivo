@@ -78,7 +78,7 @@ header {
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-#station-menu:popover-open, #destinations, #assembly, #transfers {
+#station-menu:popover-open, #destinations {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
@@ -113,21 +113,13 @@ header {
 #cover p { margin: 6px 0 12px }
 #task { width: min(94vw, 410px) }
 #goal { font-size: 21px; margin-top: 8px }
-#guidance, #locker { color: #c2d4d8; white-space: pre-line }
+#guidance { color: #c2d4d8; white-space: pre-line }
 .eyebrow { font-size: 11px; letter-spacing: 1.45px; text-transform: uppercase; color: var(--copper); font-weight: 650 }
 .task-buttons { display: flex; gap: 8px; margin-top: 14px }
 #order { flex: 1 }
 #order:disabled { opacity: 1; background: #1d413e; color: #b5f4d8; cursor: default }
 #steer { min-width: 44px; color: var(--action-hi) }
-#assembly, #storage { margin-bottom: 16px }
-#assembly button, #transfers button { overflow-wrap: anywhere; min-height: 46px }
-#storage summary { cursor: pointer; padding-block: 12px; border-block: 1px solid var(--line) }
-#known, #storage summary { color: #90dfcd }
-#workbench { color: #f9d299 }
-#shared-stock { color: var(--muted) }
-#carga .tablewrap { max-height: none }
-#inventario { margin-bottom: 10px }
-#station-menu button, #zoom-mode, #more-nav, #radio-button, #task button, #assembly button { min-height: 46px }
+#station-menu button, #zoom-mode, #more-nav, #radio-button, #task button { min-height: 46px }
 button, select { touch-action: manipulation }
 #waiting {
   background: radial-gradient(ellipse at 36% 157%, #d2996c 6%, #7d4c39 23%, #203036 41%, #0a181f 58%);
@@ -168,7 +160,7 @@ button, select { touch-action: manipulation }
 #research h3 { color: var(--action-hi) }
 .disconnected :is(#cmd, #stop, #order) { opacity: 0.55; pointer-events: none }
 @media (max-width: 780px) {
-  #observations .hd, #team .hd, #research .hd, #carga .hd {
+  #observations .hd, #team .hd, #research .hd {
     position: sticky;
     top: -15px;
     padding-block: 6px;

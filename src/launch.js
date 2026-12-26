@@ -1,10 +1,10 @@
 import { canCarryMore, door, medidasConteiner } from '../public/land.js'
+import { kitInicial } from '../public/receitas.js'
 import { selecionarInsumos } from './crafting.js'
 import { identify } from './parts.js'
 import { cabeNoSolo, object } from './ruinas.js'
 import { berth, departure } from './interior.js'
 
-const manifest = ['fio', 'circuito', 'chapa', 'peca', 'pilha', 'fio', 'circuito', 'chapa']
 const plans = ['controlador', 'explorador', 'peca', 'painel_solar']
 
 // O armário faz parte da expedição. A chave é o contêiner físico e a
@@ -33,7 +33,7 @@ export function embark(s) {
   Object.assign(s.body, point, { angle: medidasConteiner.giro,
     inside: { id: module.id, saida: door(module, 12) } })
   s.recipes = [...plans]
-  s.launch = { module: module.id, stock: manifest.map((type) =>
+  s.launch = { module: module.id, stock: kitInicial.map((type) =>
     identify(s, { id: ++s.serial, type, born: s.t }, type === 'pilha' ? 2 : undefined)), preparing: true }
   s.wake = 'No contêiner de pouso. Armário de partida disponível.'
 }

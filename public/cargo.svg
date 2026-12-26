@@ -1,0 +1,189 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="fio" viewBox="0 0 64 64">
+    <ellipse cx="31" cy="55" rx="24" ry="4" fill="#061017" opacity=".56"/>
+    <path fill="#ea9653" d="M12 17h38v31q-19 11-38 0z"/>
+    <path d="M12 17h38v31q-7 5-14 5V26Z" fill="#b95832"/>
+    <path d="M18 24v27l7 2V25z" fill="#ffbe67"/>
+    <path d="M10 42q21 12 42 0v6q-21 14-42 0z" fill="#476072"/>
+    <g fill="none" stroke-linecap="round" stroke-width="2.5">
+      <path d="M13 27q19 11 36 0m-36 6q19 11 36 0m-36 6q19 11 36 0" stroke="#893f33"/>
+      <path d="M16 27q15 8 31 0m-31 6q15 8 31 0m-31 6q15 8 31 0" stroke="#ffc376"/>
+      <path d="M47 39q9-4 10 6v9" stroke="#ff9b54"/>
+      <path d="M57 53v4" stroke="#fbeac1"/>
+    </g>
+    <ellipse cx="31" cy="18" rx="22" ry="10" fill="#263747"/>
+    <ellipse cx="31" cy="16" rx="22" ry="10" fill="#a5b9c4"/>
+    <ellipse cx="31" cy="16" rx="17" ry="7" fill="#567386"/>
+    <ellipse cx="31" cy="16" rx="10" ry="5" fill="#132433" stroke="#d5e0dc" stroke-width="2.5"/>
+  </symbol>
+  <symbol id="circuito" viewBox="0 0 64 64">
+    <ellipse cx="32" cy="54" rx="25" ry="4" fill="#071320"/>
+    <g transform="rotate(-12 32 32)">
+      <rect x="8" y="12" width="48" height="42" rx="5" fill="#0b5458"/>
+      <rect x="8" y="8" width="48" height="42" rx="5" fill="#269c8f"/>
+      <path d="M9 13q0-4 4-4h38l-38 40q-4 0-4-4Z" fill="#41baa2"/>
+      <path stroke="#b4efb1" stroke-width="2.5" fill="none" d="M13 19h9l8 8m0 3H18v8h-5m38-6H40m-1-6 7-7h5M29 15v8m7-7v6"/>
+      <path d="M16 51v-7m6 7v-7m6 7v-7m6 7v-7m6 7v-7m6 7v-7" stroke="#ffd578" stroke-width="4"/>
+      <rect x="22" y="19" width="19" height="19" rx="2" fill="#152b3c"/>
+      <path d="M25 22h13L25 35z" fill="#375368"/>
+      <g fill="#ffdc85">
+        <circle cx="14" cy="14" r="2"/>
+        <circle cx="50" cy="14" r="2"/>
+        <circle cx="49" cy="39" r="3"/>
+      </g>
+    </g>
+  </symbol>
+  <symbol id="chapa" viewBox="0 0 64 64">
+    <ellipse cx="32" cy="53" rx="25" ry="4" fill="#08111a"/>
+    <path fill="#546a86" d="M4 36l41-9 15 10v5L19 54 4 42z"/>
+    <path fill="#a1b6c2" d="M4 36l41-10 15 11-41 12z"/>
+    <path fill="#637d98" d="M4 26l41-10 15 11v5L19 44 4 32Z"/>
+    <path fill="#a2b6c6" d="M4 26l41-10 15 11-41 12z"/>
+    <path fill="#758fa9" d="M4 19v5l15 10 41-11v-5Z"/>
+    <path d="M4 19 45 8l15 10-41 12Z" fill="#d8e4df"/>
+    <path d="m12 17 16-4 15 10-16 4Zm23-6 5-1 15 10-5 1Z" fill="#9db8c8"/>
+    <path d="M5 19l14 11 40-12" stroke="#f8f2e1" stroke-width="2.2" fill="none"/>
+  </symbol>
+  <symbol id="peca" viewBox="0 0 64 64">
+    <ellipse cx="32" cy="55" rx="22" ry="4" fill="#061017"/>
+    <path d="M25 9h14l2 7 7-2 8 10-4 8 6 6-5 11-9-1-3 8H25l-3-8-10 1-5-11 5-7-4-7 8-10 7 2Z" fill="#4c637a"/>
+    <path d="M25 6h14l1 8 9-3 8 11-6 7 7 6-6 12-9-2-4 8H25l-4-8-9 2-6-12 7-6-6-7 8-11 9 3Z" fill="#c2d6db"/>
+    <path fill="#91a9bc" d="M51 29l7 6-6 12-9-2-4 8H25l-4-8Z"/>
+    <circle cx="32" cy="30" r="16" fill="#5b7483"/>
+    <circle cx="32" cy="30" r="12" fill="#ffbd71"/>
+    <circle cx="32" cy="30" r="7" fill="#122333"/>
+  </symbol>
+  <symbol id="pilha" viewBox="0 0 64 64">
+    <ellipse cx="32" cy="55" rx="17" ry="4" fill="#061017"/>
+    <rect x="24" y="6" width="16" height="8" rx="3" fill="#ffcc81"/>
+    <rect x="15" y="11" width="34" height="44" rx="7" fill="#445c72"/>
+    <rect x="15" y="10" width="33" height="41" rx="6" fill="#b2c9d1"/>
+    <path fill="#237978" d="M15 18h33v27H15z"/>
+    <path d="M20 18h19v27H20Z" fill="#32b39b"/>
+    <path d="M35 19 23 34h8l-2 10 12-15h-8Z" fill="#fff39c"/>
+    <path d="M19 14h19" stroke="#f8f0d7" stroke-width="3" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="controlador" viewBox="0 0 64 64">
+    <path d="M7 17h50v32H7z" fill="#7795a7"/>
+    <path d="M9 15h46v29H9z" fill="#becfce"/>
+    <path d="M12 18h40v22H12z" fill="#263a4e"/>
+    <path d="M20 2v13m22-9v9" stroke="#c5d5da" stroke-width="4"/>
+    <path d="M15 49v8m11-8v8m11-8v8m11-8v8" stroke="#ffc37a" stroke-width="6"/>
+    <path d="M16 30h6l4-7 6 12 6-9 4 4h5" stroke="#71ecd2" fill="none" stroke-width="3"/>
+  </symbol>
+  <symbol id="painel_solar" viewBox="0 0 64 64">
+    <path d="M29 39v13l-12 5h31l-13-5V39" fill="#9bb5c6"/>
+    <path fill="#304c78" stroke="#bbd4e3" stroke-width="3" d="M12 10h41l7 32H5Z"/>
+    <path d="M9 26h47M25 10l-3 32m17-32 3 32" stroke="#8bbee2" stroke-width="2"/>
+    <path fill="#a4d4fb" opacity=".26" d="M12 10h29L7 35z"/>
+  </symbol>
+  <symbol id="explorador" viewBox="0 0 140 110">
+    <ellipse cx="72" cy="98" rx="61" ry="9" fill="#071925" opacity=".52"/>
+    <path d="m82 36 8-23" stroke="#aec8c8" stroke-width="4"/>
+    <circle cx="91" cy="12" r="6" fill="#ffad56" stroke="#273744" stroke-width="2"/>
+    <circle cx="90" cy="10" r="2.5" fill="#ffec9b"/>
+    <g stroke="#101d30" stroke-width="4" stroke-linejoin="round">
+      <path fill="#69849a" d="M22 72q-8-14 2-26l13-17 44-3 28 17v26l-14 17H31Z"/>
+      <path fill="#ffc172" d="M18 55 34 30l41-4 30 13-14 24-63 7Z"/>
+      <path fill="#e28a49" d="m24 48 26 7-6 21-25-9Z"/>
+      <rect x="32" y="49" width="79" height="30" rx="9" fill="#d6e3db"/>
+      <rect x="37" y="53" width="68" height="21" rx="6" fill="#23394c"/>
+      <path d="m41 34 4-9 42-3 17 10v22H52Z" fill="#afbfbc"/>
+      <rect x="52" y="28" width="64" height="37" rx="14" fill="#f6efd8"/>
+      <rect x="59" y="34" width="53" height="25" rx="11" fill="#193446"/>
+      <rect x="10" y="68" width="73" height="29" rx="14.5" fill="#384c61"/>
+      <rect x="93" y="67" width="34" height="29" rx="12" fill="#384c61"/>
+    </g>
+    <path d="M28 47l7-11 11 3-5 11Z" fill="#f6dc88"/>
+    <g fill="#79f7d9">
+      <rect x="70" y="40" width="7" height="13" rx="3.5"/>
+      <rect x="94" y="40" width="7" height="13" rx="3.5"/>
+    </g>
+    <g fill="#899da6" stroke="#132436" stroke-width="3">
+      <circle cx="26" cy="82" r="10"/>
+      <circle cx="47" cy="82" r="8"/>
+      <circle cx="67" cy="82" r="10"/>
+      <circle cx="109" cy="82" r="9"/>
+    </g>
+    <g fill="#ffc276">
+      <circle cx="26" cy="82" r="4"/>
+      <circle cx="67" cy="82" r="4"/>
+      <circle cx="109" cy="82" r="4"/>
+    </g>
+    <path d="M22 58h9m-8 5h7" stroke="#663c2e" stroke-width="3"/>
+  </symbol>
+  <symbol id="microssonda" viewBox="0 0 64 64">
+    <path d="M36 37 9 58l18-31" fill="#78ecdb"/>
+    <path d="m36 37-27 21 21-27" fill="#35a8b3"/>
+    <path d="m25 30 9-14 14 13-13 10Z" fill="#59758e"/>
+    <path d="M24 25 41 6q3-3 7 0l11 10q2 3-1 6L39 40Z" fill="#c5d7db"/>
+    <path d="m24 25 7-8 16 15-8 8Z" fill="#e9a04e"/>
+    <path d="M35 16l7-8 13 12-7 8Z" fill="#40576e"/>
+    <path d="m44 14 5 5" stroke="#72efd7" stroke-width="3"/>
+  </symbol>
+  <symbol id="sucata" viewBox="0 0 64 64">
+    <path d="M8 34 25 20l5 6L43 9l9 16-2 12 9 7-12 10-32-1Z" fill="#8199ab"/>
+    <path d="m6 40 8-23 19-8 6 8-12 13-4 16 27-5 8 10-36 7Z" fill="#c8764a"/>
+    <path d="M13 21 30 11 21 25Zm17 29 21-6 3 4Z" fill="#ffbf73"/>
+    <circle cx="41" cy="30" r="7" fill="#223543"/>
+  </symbol>
+  <symbol id="platina" viewBox="0 0 64 64">
+    <path d="M4 43 17 24l32-11 11 24-37 16Z" fill="#677c98"/>
+    <path d="M4 43 17 24l20 8-14 21Z" fill="#9db8cc"/>
+    <path d="M20 22 49 13l7 13-28 11Z" fill="#e0f0e8"/>
+    <path d="m34 19 11-5 4 14-11 4z" fill="#9dc9e3"/>
+  </symbol>
+  <symbol id="broto" viewBox="0 0 64 64">
+    <path d="m6 19 18 4 9 15 9-22 16-9-4 18-17 14-2 13h-6l-2-13L9 30Z" fill="#80dba8"/>
+    <path d="M31 39 58 7l-4 18-17 14-2 13h-4Zm-3 0L6 19l5 14Z" fill="#2d9585"/>
+    <path d="m13 50 13-7 17 3 9 9H12Z" fill="#ba7d54"/>
+  </symbol>
+  <symbol id="residuo" viewBox="0 0 64 64">
+    <path fill="#ab7650" d="M9 41 25 21l13 15L45 8l12 17-19 26-25 5z"/>
+    <path fill="#eab66c" d="m9 41 16-20-2 21 12 7-22 7zm34-7 2-26 12 17z"/>
+  </symbol>
+  <symbol id="substrato" viewBox="0 0 64 64">
+    <path fill="#af865a" d="M14 12 49 10l-5 9 11 31-10 6H17l-9-5 11-32z"/>
+    <path fill="#e8ba80" d="m19 19 15-1 7 37H18l-7-6Z"/>
+    <rect fill="#344e5c" x="16" y="16" width="31" height="5" rx="2"/>
+    <path fill="#297c60" d="m21 38 5-10 12 9 5-13 2 15-11 8Z"/>
+  </symbol>
+  <symbol id="agua" viewBox="0 0 64 64">
+    <path d="M32 4C25 17 11 30 11 40a21 21 0 0 0 42 0C53 30 39 17 32 4Z" fill="#55c1e2"/>
+    <path d="M32 4C59 42 40 52 20 56 43 70 69 45 41 18Z" fill="#3081b7"/>
+    <path d="M26 27 20 38" stroke="#d4f9fc" stroke-width="5" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="capsula" viewBox="0 0 64 64">
+    <rect x="16" y="6" width="32" height="52" rx="16" fill="#7ecad2"/>
+    <path d="M16 31h32v11a16 16 0 0 1-32 0Z" fill="#ea9154"/>
+    <path d="M24 17v10" stroke="#def9ef" stroke-width="6" stroke-linecap="round"/>
+  </symbol>
+  <symbol id="turbina_eolica" viewBox="0 0 64 64">
+    <path d="M30 29h5l3 26h6v4H21v-4h6Z" fill="#769eb6"/>
+    <path d="M30 29 7 39 4 34l25-9 7-22h6l-5 24 18 16-4 4Z" fill="#d6e8df"/>
+    <circle cx="33" cy="28" r="7" fill="#ffb761"/>
+    <circle cx="33" cy="28" r="3" fill="#283543"/>
+  </symbol>
+  <symbol id="conteiner" viewBox="0 0 64 64">
+    <path d="M4 17 41 9l19 5v35L21 56 4 48Z" fill="#526d86"/>
+    <path d="m4 17 37-8 19 5-38 8Z" fill="#dce7da"/>
+    <path d="m21 22 39-8v35l-39 7Z" fill="#9bb4c3"/>
+    <path d="M8 24 17 28v20l-9-5Z" fill="#ffb054"/>
+    <path d="M28 23v28m7-30v28m7-29v28m7-29v28m7-29v28" stroke="#49627c" stroke-width="3"/>
+  </symbol>
+  <symbol id="estufa" viewBox="0 0 64 64">
+    <path d="M6 45a26 30 0 1 1 52 0Z" fill="#3e9999"/>
+    <path d="M6 45a26 30 0 1 1 52 0Zm26-30c-15 2-15 30-15 30m15-30c15 2 15 30 15 30M32 15v30M9 31h46" fill="none" stroke="#b7dfdf" stroke-width="3"/>
+    <path d="M4 45h56v9H4z" fill="#738ba4"/>
+  </symbol>
+  <symbol id="condensador" viewBox="0 0 64 64">
+    <path d="M10 13h44v32l-9 9H19l-9-9Z" fill="#42748f"/>
+    <path d="M9 11h46v8H9Zm4 34h38v5H13Z" fill="#bfd7d7"/>
+    <path d="M32 20q-18 22 0 22t0-22Z" fill="#82e4ee"/>
+  </symbol>
+  <symbol id="mala" viewBox="0 0 64 64">
+    <rect x="8" y="15" width="48" height="40" rx="7" fill="#829eb3"/>
+    <path d="M22 15V8h20v7M8 33h48" stroke="#c1d4d5" fill="none" stroke-width="5"/>
+    <path d="M16 17h6v37h-6Zm26 0h6v37h-6Z" fill="#ffc479"/>
+  </symbol>
+</svg>

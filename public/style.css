@@ -309,19 +309,6 @@ footer .vital.alerta {
   font-size: 13.5px;
   color: #f9e0bb;
 }
-#montagens small {
-  display: block;
-}
-#montagens td {
-  white-space: normal;
-}
-#inventario {
-  margin-bottom: 22px;
-  color: #f1ce9b;
-}
-#montagens .aprendida b {
-  color: var(--action-hi);
-}
 #feed,
 #details,
 .log {

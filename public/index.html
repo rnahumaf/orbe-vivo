@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="./style.css" />
     <link rel="stylesheet" href="./mission.css" />
     <link rel="stylesheet" href="./lab.css" />
+    <link rel="stylesheet" href="./cargo.css" />
     <script type="module" src="./app.js"></script>
   </head>
   <body class="opening">
@@ -197,29 +198,26 @@
       <p class="error" role="status"></p>
     </dialog>
     <dialog id="carga" aria-labelledby="titulo-carga">
-      <div class="hd">
+      <div class="cargo-head">
+        <button id="cargo-back" data-icon="back" aria-label="Voltar" hidden></button>
         <h2 id="titulo-carga">Carga e montagem</h2>
-        <button data-close>Fechar</button>
+        <button data-close data-icon="close" aria-label="Fechar"></button>
       </div>
-      <p id="massa"></p>
-      <div id="inventario"></div>
-      <p id="locker"></p>
-      <p id="workbench"></p>
-      <div id="assembly"></div>
-      <details id="storage" hidden>
-        <summary>Retirar e guardar peças</summary>
-        <p id="shared-stock"></p>
-        <div id="transfers"></div>
-      </details>
-      <h3>Manual de campo</h3>
-      <p id="known"></p>
-      <p>Retorne à bancada externa com uma amostra para montar a microssonda. Nos contêineres, você pode se abrigar e guardar peças.</p>
-      <p id="guia-cultivo"></p>
-      <div class="tablewrap">
-        <table>
-          <thead><tr><th>Montagem</th><th>Componentes</th></tr></thead>
-          <tbody id="montagens"></tbody>
-        </table>
+      <nav id="cargo-tabs" aria-label="Carga e montagem">
+        <button id="cargo-items" aria-pressed="true">Inventário</button>
+        <button id="cargo-projects" aria-pressed="false">Projetos</button>
+      </nav>
+      <div id="cargo-body">
+        <div id="cargo-stats">
+          <div><span data-icon="weight"><span id="cargo-weight"></span></span>
+            <progress id="weight-bar" aria-label="Massa"></progress>
+          </div>
+          <div><span data-icon="volume"><span id="cargo-volume"></span></span>
+            <progress id="volume-bar" aria-label="Volume"></progress>
+          </div>
+          <span data-icon="solar" title="Consumo com a carga"><span id="cargo-energy"></span></span>
+        </div>
+        <div id="cargo-content"></div>
       </div>
       <p class="error" role="status"></p>
     </dialog>

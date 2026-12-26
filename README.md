@@ -16,7 +16,11 @@ Use [Node.js 22.16 ou posterior](https://nodejs.org/). Na pasta do projeto, exec
 4. Volte à rocha com a ferramenta. Consulte a resistência, a condutividade térmica, os instrumentos e os primeiros registros em **Descobertas**. Cada porção pode ser retirada uma única vez na sala.
 5. Em **Programar**, carregue um exemplo, edite o texto e use **Validar** e **Simular**. Compare o resultado com a fábrica. **Transmitir** envia o código ao seu orbe. Aguarde a confirmação e abra o histórico das decisões. O [SDK Orbe 1](docs/sdk.md) explica a linguagem, os ensaios, os limites e a restauração.
 
-Cada nova expedição começa com um armário próprio no contêiner. Ele guarda dois fios, duas placas de circuito, duas chapas, uma peça de reposição e uma bateria. O orbe conhece os projetos do controlador, do minirrobô, do painel solar e da peça de reposição. Depois de montar o minirrobô, sobra material para um painel solar. Na superfície, abra o menu e escolha **Construir** para montar o painel ou programar e lançar o minirrobô.
+Cada nova expedição começa com um armário próprio no contêiner. Ele guarda dois fios, duas placas de circuito, duas chapas, uma peça de reposição e uma bateria. O orbe conhece os projetos do controlador, do minirrobô, do painel solar e da peça de reposição. Depois de montar o minirrobô, sobra material para um painel solar.
+
+Em **Menu → Construir**, abra **Inventário** para comparar a mala com o armário. Toque em uma peça para ver os detalhes e as ações disponíveis. Na superfície, você também pode programar e lançar o minirrobô por ali.
+
+Em **Projetos**, toque no painel solar para conferir os componentes e montá-lo. Se o piloto mudar de direção enquanto a ordem viaja pelo rádio, o orbe pode recusá-la. Para manter o rumo, toque em **Frear primeiro** e espere a confirmação na própria receita.
 
 O depósito comum continua disponível para a equipe. Reconectar a conta preserva o que resta no armário. Expedições anteriores mantêm a posição e a carga, sem repetir o pouso.
 

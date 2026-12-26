@@ -7,7 +7,7 @@ import { observeHistory } from './observatory.js'
 import { controls } from './console.js'
 import { diary } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
-import { guiaCultivo, receitas } from './receitas.js'
+import { cargoPanel } from './cargo.js'
 import { camera } from './illustration.js'
 import { bagLoad, HAND_MAX_ITEMS, stamp, label, clamp } from './land.js'
 import { createSoundscape } from './audio.js'
@@ -21,8 +21,7 @@ const canvas = $('view'),
 const num = (n) => n.toLocaleString('pt-BR')
 let state,
   scene,
-  lastMap,
-  lastAssembly
+  lastMap
 let lastScene = '',
   lastError = '',
   lastDiary = '',
@@ -108,58 +107,13 @@ function listaCarga(itens) {
   }
   return Array.from(quantidades, ([nome, n]) => n > 1 ? `${n}× ${nome}` : nome).join(', ')
 }
-$('guia-cultivo').textContent = guiaCultivo
-for (const [tipo, receita] of Object.entries(receitas)) {
-  const linha = $('montagens').insertRow()
-  linha.id = 'montagem-' + tipo
-  linha.insertCell().append(node('b', label[tipo]), node('small', receita.uso))
-  linha.insertCell().textContent = listaCarga(receita.insumos.map((type) => ({ type })))
-}
-function atualizarCarga() {
-  const p = state.body, carga = bagLoad(p.items, p.bagWorn)
-  $('guia-cultivo').hidden = !state.expedition.legacy
-  $('massa').textContent = `${p.bagWorn ? 'Mala' : 'Pinças'} · ${num(carga.weightKg)} de ${num(carga.maxKg)} kg · ` +
-    `${num(carga.volumeL)} de ${carga.maxVol} L · Energia ${num(carga.energyMult)}×`
-  $('inventario').textContent = listaCarga(p.items) || 'Sem carga.'
-  const locker = state.expedition?.locker ?? []
-  const box = scene.items.find((o) => o.id === state.inside?.id)
-  const inventory = locker.map((it) => it.type === 'circuito' ? { name: 'Placa de circuito' } : it)
-  updateText('locker', locker.length ? 'Armário de partida · ' + listaCarga(inventory) : '')
-  updateText('shared-stock', box?.estoque?.length ? 'Depósito comum · ' + listaCarga(box.estoque) : '')
-  const { phase, objective, engineering: gear, firmware } = state.expedition
-  const preparing = phase === 'prepare' && state.pilot.auto && firmware.factory
-  updateText('workbench', preparing ? 'O piloto retira as peças, monta o controlador e instala a bateria no minirrobô.' :
-    phase === 'prepare' ? objective : gear?.tool ? 'Microssonda · ' + gear.tool.durability + ' de ' +
-    gear.tool.maxDurability + ' leituras disponíveis.' : gear?.samples ? objective : '')
-  updateText('known', 'Projetos conhecidos · ' + (state.recipes.map((type) => label[type]).join(', ') || 'Nenhum'))
-  const options = preparing ? [] : state.options.filter(({ code }) =>
-    /^(construir|expedition\/craft|lancar|sair|entrar|retirar|depositar)(\/|$)/.test(code))
-  const key = JSON.stringify(options)
-  if (key !== lastAssembly) {
-    lastAssembly = key
-    const unique = new Map(options.map((o) => [o.title, o]))
-    $('assembly').replaceChildren()
-    $('transfers').replaceChildren()
-    for (const { code, title } of unique.values()) {
-      const button = node('button', title)
-      const transfer = /^(retirar|depositar)\//.test(code)
-      if (code.startsWith('construir/') || code === 'expedition/craft') button.className = 'primary'
-      button.onclick = () => {
-        $('carga').close()
-        controller.useTool(code)
-      }
-      $(transfer ? 'transfers' : 'assembly').append(button)
-    }
-    $('storage').hidden = !$('transfers').childElementCount
-  }
-  for (const button of all('#assembly button, #transfers button')) button.disabled = $('tool').disabled
-  for (const tipo of Object.keys(receitas))
-    $('montagem-' + tipo).classList.toggle('aprendida', state.recipes.includes(tipo))
-}
-$('bag').onclick = () => {
-  atualizarCarga()
-  modal('carga')
-}
+const cargo = cargoPanel({ modal, useTool: controller.useTool, estadoBroto,
+  sendBrake: async () => {
+    await lock(() => command('brake'))
+    if ($('carga').open) cargo.update(state, scene)
+  },
+})
+$('bag').onclick = () => cargo.open(state, scene)
 async function api(path, body) {
   if (network) return network.request(path, body)
   const response = await fetch('/' + path, {
@@ -418,7 +372,7 @@ function refresh() {
     ? `Mala · ${num(carga.weightKg)}/${carga.maxKg} kg`
     : `Pinças · ${p.items.length}/${HAND_MAX_ITEMS} itens`
   $('bag').title = listaCarga(p.items) || 'Ver carga e guia de montagem'
-  if ($('carga').open) atualizarCarga()
+  if ($('carga').open) cargo.update(state, scene)
   if (!lastError) notify()
   sound.update(state, state.body, 0)
   if (state.percepcoes) log.observe(state.percepcoes)

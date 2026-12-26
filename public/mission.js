@@ -4,6 +4,10 @@ const $ = (id) => document.getElementById(id)
 const fmt = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format
 const meters = (s, p) => fmt(dist(s.body, p) / UNIT) + ' m'
 const icons = {
+  weight: 'M3 20 6 8h12l3 12ZM9 5a3 3 0 1 0 6 0 3 3 0 1 0-6 0Z',
+  volume: 'm12 2 9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10',
+  back: 'm15 6-6 6 6 6',
+  close: 'm6 6 12 12M18 6 6 18',
   compass: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20 M16 8l-2.8 5.2L8 16l2.8-5.2z',
   scan: 'M3 3h5M3 3v5M16 3h5v5M21 16v5h-5M8 21H3v-5 M12 8a4 4 0 1 0 0 8 4 4 0 1 0 0-8',
   wrench: 'M14 6l4 4 3-3a6 6 0 0 1-8 7l-7 7a2.1 2.1 0 0 1-3-3l7-7a6 6 0 0 1 7-8z',
