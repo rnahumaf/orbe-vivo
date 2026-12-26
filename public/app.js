@@ -11,6 +11,7 @@ import { diary } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
 import { cargoPanel } from './cargo.js'
 import { camera } from './illustration.js'
+import { motionCamera } from './orientation.js'
 import { bagLoad, HAND_MAX_ITEMS, stamp, label, clamp } from './land.js'
 import { createSoundscape } from './audio.js'
 
@@ -19,6 +20,7 @@ const all = (selector) => [...document.querySelectorAll(selector)]
 const token = document.querySelector('meta[name="orbe"]').content
 const canvas = $('view'),
   viewport = camera(canvas),
+  motion = motionCamera(viewport.orient),
   sound = createSoundscape()
 const num = (n) => n.toLocaleString('pt-BR')
 let state,
@@ -54,6 +56,7 @@ function connection(text) {
   if (text) sound.silence()
 }
 function signal(now) {
+  motion(now)
   document.body.classList.toggle('waiting', !!now.waiting)
   $('waiting').hidden = !now.waiting
   $('observatory').disabled = !now.link || !!now.waiting
@@ -104,7 +107,7 @@ function receipt(link) {
 }
 observeHistory(api)
 const lab = laboratory({ command, lock, modal })
-const chart = expeditionMap(api)
+const chart = expeditionMap(api, viewport.cover)
 const deck = mission({ modal, lab, transmit: (args) => lock(() => command('firmware', args)) })
 const board = onboard(api, lock, modal)
 function estadoBroto(o) {

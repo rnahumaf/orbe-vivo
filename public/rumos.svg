@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+  width="2100" height="402" viewBox="0 0 700 134" stroke="#132438" stroke-width="4"
+  stroke-linejoin="round" stroke-linecap="round" fill="#293546">
+  <defs>
+    <linearGradient id="shell" x2=".4" y2="1">
+      <stop stop-color="#fffbe0"/><stop offset=".62" stop-color="#eadfc9"/>
+      <stop offset=".63" stop-color="#a7bfc6"/><stop offset="1" stop-color="#617d91"/>
+    </linearGradient>
+    <linearGradient id="visor" x2=".3" y2="1">
+      <stop stop-color="#365265"/><stop offset=".5" stop-color="#183441"/><stop offset="1" stop-color="#0b202e"/>
+    </linearGradient>
+    <g id="head">
+      <path d="M44 34 33 18"/>
+      <circle cx="32" cy="16" r="6" fill="#ffba56"/>
+      <circle cx="31" cy="14" r="2" stroke="none" fill="#fff6ba"/>
+      <circle cx="60" cy="62" r="40" fill="url(#shell)"/>
+    </g>
+    <g id="ear">
+      <rect y="54" width="17" height="24" rx="7" fill="#567384"/>
+      <path stroke="#78fadb" d="M8 61v10"/>
+    </g>
+    <g id="wheel">
+      <rect x="-12" y="87" width="24" height="32" rx="11"/>
+      <path stroke="#61768a" d="M-7 109H7"/>
+    </g>
+    <g id="body">
+      <rect x="30" y="75" width="60" height="33" rx="15" fill="#537588"/>
+      <path stroke="#9cffd8" d="M49 100h22"/>
+    </g>
+    <g id="straight">
+      <use xlink:href="#wheel" x="36"/><use xlink:href="#wheel" x="84"/>
+      <use xlink:href="#body"/>
+    </g>
+    <g id="diagonal">
+      <use xlink:href="#wheel" x="44"/><use xlink:href="#wheel" x="76" y="-3"/>
+      <use xlink:href="#body"/>
+    </g>
+  </defs>
+  <!-- Frente, diagonal, perfil, diagonal traseira e costas. O lado esquerdo é simétrico. -->
+  <g transform="translate(10 0)">
+    <use xlink:href="#straight"/><use xlink:href="#head"/>
+    <rect x="23" width="74" rx="22" y="41" height="45" fill="url(#visor)"/>
+    <path stroke="#7fffe0" stroke-width="8" d="M46 56v14m28-14v14"/>
+  </g>
+  <g transform="translate(150 0)">
+    <use xlink:href="#diagonal"/>
+    <g transform="translate(7 -1)">
+      <use xlink:href="#head"/>
+      <path fill="url(#visor)" d="M37 61Q37 41 60 41H80Q101 41 101 63T83 86H55Q37 84 37 61"/>
+      <path stroke="#7fffe0" stroke-width="8" d="M64 56v14m23-13v13"/>
+      <use xlink:href="#ear" x="18"/>
+    </g>
+  </g>
+  <g transform="translate(290 0)">
+    <use xlink:href="#wheel" x="49"/><use xlink:href="#wheel" x="71"/>
+    <use xlink:href="#body"/>
+    <g transform="translate(13 -3)">
+      <use xlink:href="#head"/>
+      <path fill="url(#visor)" d="M69 44Q96 36 101 59L102 70Q101 88 77 86Q68 81 67 63Z"/>
+      <path stroke="#7fffe0" stroke-width="8" d="M89 56v15"/>
+      <use xlink:href="#ear" x="32"/>
+    </g>
+  </g>
+  <g transform="translate(430 0)">
+    <use xlink:href="#diagonal" transform="translate(120 0) scale(-1 1)"/>
+    <g transform="translate(9 -6)">
+      <use xlink:href="#head"/>
+      <path fill="url(#visor)" d="M95 45Q110 70 95 80Z"/>
+      <path fill="#365061" d="M20 62Q36 58 41 62V81L22 78Z"/>
+      <path stroke="#ffb963" d="M23 69h12"/>
+      <use xlink:href="#ear" x="53"/>
+    </g>
+  </g>
+  <g transform="translate(570 0)">
+    <use xlink:href="#straight"/>
+    <g transform="translate(0 -7)">
+      <use xlink:href="#head"/>
+      <rect x="35" y="46" width="50" height="35" rx="10" fill="#33485b"/>
+      <path stroke="#7894a4" d="M45 55h30M45 62h30"/>
+      <path stroke="#ffaf60" d="M50 72h20"/>
+    </g>
+  </g>
+</svg>

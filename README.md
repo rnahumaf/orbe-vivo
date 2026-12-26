@@ -30,7 +30,11 @@ Após três composições com análise avançada, o piloto de fábrica retorna a
 
 ### Mapa e prospecção
 
-Toque em **Mapa**, acima do zoom. O círculo verde marca o orbe, a casa marca a base e a linha tracejada mostra até 3.000 pontos do trajeto. Losangos vazios indicam sinais em estudo. Os preenchidos indicam composições confirmadas. As áreas escuras ainda não têm observações do seu orbe. Toque em qualquer ponto para voltar à câmera.
+Toque em **Mapa**, acima do zoom. O círculo verde marca o orbe, a casa marca a base e a linha tracejada mostra até 3.000 pontos do trajeto. Losangos vazios indicam sinais em estudo. Os preenchidos indicam composições confirmadas. As áreas escuras ainda não têm observações do seu orbe. Toque em **Câmera** ou no terreno para voltar ao orbe.
+
+Na barra inferior, escolha **Visão geral**, **Fraturas**, **Temperatura**, **Hidratação** ou **Potencial mineral**. Cada ponto colorido marca uma leitura da superfície. A escala térmica acompanha os valores medidos em °C. As outras escalas vão de 0 a 100. O potencial indica onde investigar. Só uma análise confirma a composição.
+
+O mapa conserva a última medição de cada célula. Em missões antigas, ele aproveita os perfis e laudos disponíveis. A temperatura aparece onde o orbe já registrou o valor em graus.
 
 Use **Programar → Editar código → Exportar contexto** para comparar as leituras do solo com as composições confirmadas. Por exemplo, se suspeitar que uma rocha aparece perto de fraturas úmidas, compare os índices de fratura e hidratação nos pontos medidos. Programe uma rota em outra área para testar a hipótese. O [exemplo do SDK](docs/sdk.md#prospecção-por-gradiente) segue o gradiente local. O [ensaio de prospecção](docs/prospeccao.md) compara três estratégias.
 
@@ -38,7 +42,7 @@ A geologia 2 vale para regiões novas de Nival. O pouso e as regiões que já ex
 
 ### Entender o rádio
 
-A estação fica a 4.500.000 km. O sinal leva cerca de 15 s por trecho. A imagem e os relatórios mostram o passado. O motor valida o código na estação, ativa a versão quando ela chega ao orbe e devolve o recibo pelo rádio. Tempestades podem interromper o enlace. O piloto continua a bordo. Abra o indicador do rádio para ver a idade da imagem e as transmissões pendentes.
+A estação exibe a primeira imagem assim que ela chega. O navegador reserva 550 ms para suavizar o movimento. Com sinal, o motor valida o firmware, processa a fila a cada passo da simulação e confirma a ativação. Se uma tempestade cortar o sinal, a estação conserva a última imagem e o piloto continua a bordo. Abra o indicador do rádio para ver a idade da imagem e as transmissões pendentes.
 
 ## Jogar no iPhone ou no navegador
 
@@ -62,9 +66,9 @@ npm run dev:cloud
 
 Abra [Nival local](http://127.0.0.1:8787/) em perfis de navegador diferentes. Crie uma conta em cada perfil. Duas abas do mesmo perfil compartilham a sessão.
 
-Toque no menu do canto inferior esquerdo para abrir **Missão**, **Descobertas**, **Carga**, **Programar**, **A bordo** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. A câmera acompanha o orbe em perspectiva fixa.
+Toque no menu do canto inferior esquerdo para abrir **Missão**, **Descobertas**, **Carga**, **Programar**, **A bordo** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. A câmera acompanha o orbe. A cabeça aponta para uma das oito direções conforme ele se desloca.
 
-Os programas levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação web mostra a primeira foto assim que chega e acumula cerca de 2 s de movimento para suavizar oscilações da rede. Em boas condições, espere cerca de 32 s entre o envio e a confirmação do orbe. A idade da imagem inclui essa reserva. Se o sinal cair, a estação para na última pose recebida e o piloto continua trabalhando.
+Em celulares compatíveis, toque no ícone de celular acima do menu e permita o acesso ao movimento. Segure o aparelho na posição inicial. Na superfície, vire para os lados para mudar de direção ou incline para ver mais céu ou solo. O orbe permanece no centro e segue o firmware. Toque no mesmo ícone para voltar à câmera fixa. As leituras de orientação ficam no aparelho.
 
 O endereço 127.0.0.1 só atende o computador local. Veja [publicação, limites e custos da sala](docs/cloudflare.md). Os mundos do Worker e as missões do servidor Windows usam bancos independentes.
 
@@ -75,7 +79,7 @@ Use [Node.js 22.16 ou posterior](https://nodejs.org/). O servidor usa os módulo
 - Para jogar no navegador, execute `npm start` e abra [127.0.0.1:48576](http://127.0.0.1:48576/).
 - Para usar a versão instalada, abra **Orbe Vivo** no menu Iniciar. A janela requer o .NET Desktop Runtime 8 e o Microsoft Edge WebView2. As duas formas de acesso compartilham a porta e o banco. Use uma de cada vez.
 
-Clique em **Iniciar missão**. O orbe sai do módulo com o firmware de fábrica. A aderência, a inclinação e a carga influenciam o trajeto. Abra **A bordo** para consultar a última imagem e **Rádio** para conferir os tempos de viagem e os recibos.
+Clique em **Iniciar missão**. O orbe sai do módulo com o firmware de fábrica. A aderência, a inclinação e a carga influenciam o trajeto. Abra **A bordo** para consultar a última imagem e **Rádio** para conferir a idade da imagem e os recibos.
 
 Ao recuperar uma missão salva com o freio manual acionado, o jogo retoma o firmware que já estava instalado. A atualização conserva o inventário, os programas e o histórico. O rádio recusa ordens manuais pendentes e mantém as transmissões de firmware.
 
@@ -124,7 +128,7 @@ As missões existentes mantêm o terreno e as regras da sua geração. O marcado
 
 A missão continua mesmo com todas as abas fechadas enquanto o servidor estiver ativo. **Pausar** interrompe o mundo para todos. Use `Ctrl+C` para encerrar o servidor. A janela instalada encerra seu próprio servidor ao fechar. Uma missão recuperada reabre pausada. **Histórico → Novo mundo** encerra a missão após confirmação.
 
-O banco `orbe.sqlite` e os relatórios finais `run-*.json` ficam em `%LOCALAPPDATA%\OrbeVivo`. **Exportar JSON** fica disponível depois do encerramento e do tempo de transmissão final. Conversas, leituras e imagens ficam em texto aberto. Para conferir a sequência e os hashes de um relatório original, execute
+O banco `orbe.sqlite` e os relatórios finais `run-*.json` ficam em `%LOCALAPPDATA%\OrbeVivo`. **Exportar JSON** fica disponível depois do encerramento da missão. Conversas, leituras e imagens ficam em texto aberto. Para conferir a sequência e os hashes de um relatório original, execute
 
 ```powershell
 node .\src\audit.js "$env:LOCALAPPDATA\OrbeVivo\run-000001.json"

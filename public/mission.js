@@ -1,5 +1,5 @@
 import { journey, reconnaissance } from './journey.js'
-import { icon, mountIcons, node, picture, pointCompass, row, text } from './panels.js'
+import { icon, mountIcons, node, picture, pointCompass, reception, row, text } from './panels.js'
 import { description, dist, label, stamp, UNIT } from './land.js'
 
 const $ = (id) => document.getElementById(id)
@@ -11,22 +11,29 @@ function link(data) {
   $('radio-button').disabled = !data
   const { seconds, signal, age, distance } = data ?? {}
   text('signal', signal ?? '')
-  const ageLabel = age == null ? 'Aguardando' : 'Imagem há ' + Math.floor(age) + ' s'
-  const strength = signal === 'Sinal fraco' ? 'Fraco · ' : signal === 'Sinal interrompido' ? 'Sem sinal · ' : ''
-  text('reception', !data ? 'Rádio' : strength + ageLabel)
-  text('image-age', strength + (age == null ? 'Aguardando' : 'Há ' + Math.floor(age) + ' s'))
-  $('radio-button').setAttribute('aria-label', 'Rádio da estação · ' + strength + ageLabel)
+  const status = data ? reception(data) : 'Rádio'
+  text('reception', status)
+  text('image-age', status)
+  $('radio-button').setAttribute('aria-label', 'Rádio da estação · ' + status)
   $('radio-button').classList.toggle('degraded', !!data && signal !== 'Conectado')
   if (!data) return
-  text('age', age == null ? '—' : Math.floor(age) + ' s')
+  text('age', age == null ? '—' : age < 1 ? Math.round(age * 1000) + ' ms' : fmt(age) + ' s')
+  $('flight-out').parentElement.hidden = $('flight-total').parentElement.hidden = !seconds
   text('flight-out', fmt(seconds) + ' s')
   text('flight-total', '≥ ' + fmt(2 * seconds) + ' s')
-  text('range-info', fmt(distance) + ' km')
+  text('range-info', seconds ? fmt(distance) + ' km' : 'Enlace direto')
   $('radio-state').classList.toggle('weak', signal !== 'Conectado')
   text('radio-warning', signal === 'Sinal interrompido' ? 'Imagem parada. As entregas aguardam sinal.' :
     signal === 'Sinal fraco' ? 'A resposta pode demorar mais.' : '')
-  text('link-detail', 'A idade da imagem inclui a viagem do sinal e a espera para suavizar o movimento.')
+  text('link-detail', seconds ? 'A idade da imagem inclui a viagem do sinal e a espera para suavizar o movimento.' :
+    'A estação mostra a última imagem recebida. Sem sinal, o orbe continua sozinho.')
   if (age == null) {
+    $('flight').hidden = !seconds
+    if (!seconds) {
+      text('travel', 'Conectando ao orbe')
+      text('arrival', 'Aguardando sinal dos sensores.')
+      return
+    }
     const left = data.earliest ?? 0
     $('flight').style.setProperty('--traveled', 100 * (1 - Math.min(1, left / seconds)) + '%')
     text('travel', fmt(distance) + ' km até a nave · ' + fmt(seconds) + ' s por trecho')

@@ -37,7 +37,7 @@ header {
   text-transform: uppercase;
   text-shadow: 0 2px 5px #0a0c25;
 }
-#radio-button, #more-nav, #zoom-mode, #station-menu, #cover, #notice, #receipt {
+#radio-button, #more-nav, #zoom-mode, #station-menu, #cover, #notice, #receipt, #motion-note {
   background: var(--glass);
   border: 1px solid #e2f1ff3d;
   border-radius: 16px;
@@ -93,7 +93,7 @@ header {
 #station-menu svg, #station-menu #status { color: #93e8d8 }
 #destinations { padding: 8px 0; border-block: 1px solid #92adc032 }
 #destinations button { font-size: 14px; font-weight: 560; background: #33415c99 }
-#cover, #notice, #receipt {
+#cover, #notice, #receipt, #motion-note {
   position: absolute;
   left: 50%;
   transform: translateX(-50%);
@@ -108,6 +108,7 @@ header {
 #notice, #receipt { pointer-events: none }
 #notice { top: calc(var(--top) + 52px); color: #ffe5b5 }
 #receipt { bottom: calc(var(--bottom) + 56px) }
+#motion-note { pointer-events: none; bottom: calc(var(--bottom) + 116px); color: #edf7fa }
 #cover { bottom: calc(var(--bottom) + 56px); padding: 16px; width: min(380px, 90vw) }
 #cover h2 { margin: 0 }
 #cover p { margin: 6px 0 12px }
@@ -162,7 +163,7 @@ button, select { touch-action: manipulation }
 }
 
 /* A estação mostra a etapa da imagem recebida e uma única próxima ação. */
-#mission-action, #map-open, #map-close, #mission-state {
+#mission-action, #map-open, #map-close, #motion-toggle, #layers button, #mission-state {
   position: absolute;
   display: flex;
   gap: 7px;
@@ -184,13 +185,18 @@ button, select { touch-action: manipulation }
   background: #80e0bd;
 }
 #mission-action:hover { background: #9cf2d5 }
-#map-open, #map-close, #mission-state {
+#map-open, #map-close, #motion-toggle, #layers button, #mission-state {
   color: #edf7fa;
   background: #141e32f5;
   border: 1px solid #c2dff53d;
 }
 #zoom-mode, #map-open, #map-close { width: 95px; padding-inline: 6px }
-#map-open, #map-close { right: var(--right); bottom: calc(var(--bottom) + 56px) }
+#map-open, #motion-toggle { bottom: calc(var(--bottom) + 56px) }
+#map-open { right: var(--right) }
+#motion-toggle, #layers button { width: 46px; padding: 0; color: #82eed9; transition: none }
+#motion-toggle { left: var(--left) }
+#motion-toggle svg, #layers svg { width: 21px; height: 21px }
+#motion-toggle[aria-pressed="true"], #layers [aria-pressed="true"] { color: #113634; background: #86e4c5 }
 #map-open svg, #map-close svg, #mission-state svg { color: #82eed9 }
 #mission-state {
   top: calc(var(--top) + 60px);
@@ -242,17 +248,23 @@ button, select { touch-action: manipulation }
   cursor: pointer;
   touch-action: manipulation;
 }
-#chart-view { position: absolute; inset: calc(var(--top) + 48px) var(--right) calc(var(--bottom) + 124px) var(--left);
+#chart-view { position: absolute; top: calc(var(--top) + 48px); left: var(--left);
   width: calc(100% - var(--left) - var(--right));
-  height: calc(100% - var(--top) - var(--bottom) - 172px) }
-.chart-top, .legend, .chart-hint, #chart-info {
+  height: calc(100% - var(--top) - var(--bottom) - 202px) }
+.chart-top, .legend, .chart-controls, #layer-scale, #chart-info {
   position: absolute;
   left: var(--left);
   right: var(--right);
   display: flex;
   align-items: center;
-  pointer-events: none;
 }
+.chart-controls { bottom: calc(var(--bottom) + 56px); margin: auto; max-width: 410px; justify-content: space-between }
+#layers { display: flex; gap: 5px }
+#layers button, #map-close { position: static; border-radius: 14px }
+#layer-scale { justify-content: center; gap: 8px; bottom: calc(var(--bottom) + 117px);
+  min-height: 22px; font-size: 12px; color: #bdd0dd; cursor: default; font-variant-numeric: tabular-nums }
+#layer-name { font-size: 14px; color: #e6f4fa }
+#layer-scale i { width: min(25vw, 128px); height: 8px; border-radius: 5px }
 .chart-top { top: calc(var(--top) + 14px); justify-content: space-between; font-size: 13px; color: #bdceda }
 .chart-top b { font-weight: 850; letter-spacing: .26em; text-transform: uppercase; color: #fffcf1 }
 .legend { bottom: calc(var(--bottom) + 6px); justify-content: center; gap: 16px; color: #cae0e9; font-size: 12px }
@@ -261,20 +273,29 @@ button, select { touch-action: manipulation }
 .legend span:first-child::before { width: 8px; height: 8px; transform: rotate(45deg); background: #92f8d3 }
 .legend span:nth-child(2)::before { width: 20px; border-bottom: 2px dashed #ffcf80 }
 .legend span:last-child::before { width: 12px; height: 12px; border: 1px solid #446179; background: #121f30 }
-.chart-hint, #chart-info { justify-content: center; color: #93b0c0; font-size: 13px; text-align: center }
-.chart-hint { right: calc(var(--right) + 108px); bottom: calc(var(--bottom) + 70px) }
-#chart-info { top: calc(var(--top) + 38px) }
+#chart-info { top: calc(var(--top) + 38px); justify-content: center; color: #93b0c0; font-size: 13px; text-align: center }
 @media (max-width: 560px) {
-  #receipt { left: var(--left); transform: none; max-width: calc(100% - var(--left) - var(--right) - 106px) }
+  #receipt { left: calc(var(--left) + 57px); transform: none; max-width: calc(100% - var(--left) - var(--right) - 163px); padding-inline: 9px }
+}
+@media (max-width: 388px) {
+  #layers { gap: 3px }
+  #layers button { width: 44px }
 }
 @media (max-width: 370px) {
+  #map-close { width: 46px }
+  #map-close span { display: none }
+  #layer-scale { gap: 5px }
+  #layer-name { font-size: 13px }
+  #layer-scale i { width: 20vw }
   #mission-state, #mission-action { padding-inline: 8px; font-size: 12px }
   .legend { gap: 9px; font-size: 11px }
 }
-@media (max-height: 500px) and (min-width: 600px) {
+@media (max-height: 500px) and (min-width: 540px) {
   #mission-state { top: var(--top); max-width: 42%; padding-block: 6px }
-  #chart-view { top: calc(var(--top) + 40px); height: calc(100% - var(--top) - var(--bottom) - 90px); width: calc(100% - var(--left) - var(--right) - 110px) }
-  .chart-hint { bottom: calc(var(--bottom) + 8px); left: auto; right: var(--right); width: 110px; font-size: 11px }
-  .legend { right: calc(var(--right) + 114px) }
-  #chart-info { top: var(--top); margin: auto; max-width: 46% }
+  #chart-view { top: calc(var(--top) + 40px); height: calc(100% - var(--top) - var(--bottom) - 126px) }
+  .chart-controls { bottom: var(--bottom) }
+  #layer-scale { bottom: calc(var(--bottom) + 54px) }
+  .legend { bottom: auto; top: calc(var(--top) + 14px); font-size: 11px; gap: 10px; width: fit-content; margin: auto }
+  #chart-age { max-width: calc(50% - 132px); text-align: right }
+  #chart-info { top: calc(var(--top) + 34px); font-size: 11px }
 }

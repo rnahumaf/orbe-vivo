@@ -62,6 +62,7 @@ export function measureFrames() {
   started = true
   const doc = window.document
   const entry = doc.getElementById('entry'), selector = doc.getElementById('mode'), waiting = doc.getElementById('waiting')
+  const chart = doc.getElementById('chart')
   const browser = family(window.navigator.userAgent)
   let sample, raf, draw, motion, start, frame, sent = 0, after = 0, direction = orientation()
 
@@ -87,7 +88,8 @@ export function measureFrames() {
     delete window.orbeFrame
   }
   function active(mode) {
-    return !doc.hidden && !entry?.open && waiting?.hidden !== false && (!selector || selector.value === mode)
+    return !doc.hidden && !entry?.open && !chart?.open &&
+      waiting?.hidden !== false && (!selector || selector.value === mode)
   }
   function tick() {
     frame = null

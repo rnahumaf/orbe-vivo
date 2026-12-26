@@ -2,6 +2,7 @@ import { boxPoint, clamp, noise, vivo } from './land.js'
 import { local } from './planet.js'
 import { centro } from './soil.js'
 import { Tracking } from './tracking.js'
+import { octant } from './orientation.js'
 
 const paths = new Map()
 function shape(ctx, color, path) {
@@ -85,10 +86,11 @@ export function camera(canvas) {
   const art = {}
   const tracking = new Tracking()
   let frame, state, scene, zoom, w, h, dpr, hits = []
+  let yaw = 0, pitch = 0, dynamic = false, facing, covered = false
   function schedule() {
-    if (!frame && state) frame = requestAnimationFrame(draw)
+    if (!covered && !frame && state) frame = requestAnimationFrame(draw)
   }
-  for (const name of ['horizonte', 'planicie', 'viajante', 'mineral', 'modulo']) {
+  for (const name of ['horizonte', 'planicie', 'rumos', 'mineral', 'modulo']) {
     const image = art[name] = new Image()
     image.onload = () => {
       if (name === 'horizonte' || name === 'planicie') sky.width = 0
@@ -101,7 +103,7 @@ export function camera(canvas) {
     w = canvas.clientWidth
     h = canvas.clientHeight
     // A resolução nativa evita reamostragem em telas Retina. O teto vale
-    // também para a camada de fundo, que só muda com o tamanho da tela.
+    // também para o fundo, que muda apenas com a tela ou a vista discreta.
     dpr = Math.min(devicePixelRatio || 1, 3, Math.sqrt(4100000 / (w * h)))
     const width = Math.round(w * dpr), height = Math.round(h * dpr)
     if (width !== canvas.width || height !== canvas.height) {
@@ -112,27 +114,34 @@ export function camera(canvas) {
     sky.width = width
     sky.height = height
     const layer = sky.getContext('2d')
-    const split = Math.ceil(height * 0.38), sw = Math.max(width, split * 2400 / 360)
-    const gw = Math.max(width, (height - split) * 1000 / 660)
+    const split = Math.ceil(height * (0.38 + pitch * 0.05))
+    const sw = Math.max(width * 1.5, split * 2400 / 360)
+    const gw = Math.max(width * 1.15, (height - split) * 1000 / 660)
+    const offset = (yaw > 4 ? yaw - 8 : yaw) / 8
     layer.fillStyle = '#222438'
     layer.fillRect(0, 0, width, height)
-    if (art.horizonte.naturalWidth) layer.drawImage(art.horizonte, (width - sw) / 2, 0, sw, split)
-    if (art.planicie.naturalWidth) layer.drawImage(art.planicie, (width - gw) / 2, split, gw, height - split)
+    if (art.horizonte.naturalWidth) layer.drawImage(art.horizonte, (width - sw) * (0.5 + offset), 0, sw, split)
+    if (art.planicie.naturalWidth) layer.drawImage(art.planicie, (width - gw) * (0.5 + offset), split, gw, height - split)
   }
 
   function hit(screen, id, x, y, width, height) {
     hits.push({ screen, id, x, y, rx: Math.max(22, width / 2), ry: Math.max(22, height / 2) })
   }
   function robot(x, y, size, angle, phase, screen) {
+    const direction = octant(90 - angle * 180 / Math.PI + yaw * 45, screen === 'explore' ? facing : null)
+    if (screen === 'explore') facing = direction
+    const sprite = art.rumos, slot = sprite.naturalWidth / 5
     ctx.save()
     ctx.translate(x, y)
-    ctx.scale(Math.cos(angle) < 0 ? -size : size, size)
-    ellipse(ctx, '#2b1a3388', 0.09, 0.025, 0.51, 0.12)
-    if (art.viajante.naturalWidth) ctx.drawImage(art.viajante, -0.5, -1 + 0.013 * Math.sin(phase), 1, 130 / 120)
+    ctx.scale(size / 120, size / 120)
+    ellipse(ctx, '#2b1a3388', 4, 1, 58, 10)
+    if (direction > 4) ctx.scale(-1, 1)
+    if (slot) ctx.drawImage(sprite, Math.min(direction, 8 - direction) * slot, 0, slot, sprite.naturalHeight,
+      -70, -119 + 1.6 * Math.sin(phase), 140, 134)
     ctx.restore()
     hit(screen, null, x, y - size * 0.46, size * 0.84, size)
   }
-  function cabin({ body, phase }) {
+  function cabin({ body, heading, phase }) {
     const size = Math.min(w * 0.96, h * 0.86, 730) * zoom
     const k = size / 440, x = (w - size) / 2, y = h * 0.495 - 155 * k
     ctx.save()
@@ -151,24 +160,30 @@ export function camera(canvas) {
     hit('build', null, x + 279 * k, y + 117 * k, 180 * k, 94 * k)
     const room = scene.items.find((o) => o.id === state.inside.id)
     const exit = room && state.body.crossing ? clamp((boxPoint(body, room).x - 38) / 22, 0, 1) : 0
-    robot(x + (154 + exit * 252) * k, y + (232 - exit * 42) * k, 100 * k, body.angle, phase, 'explore')
+    robot(x + (154 + exit * 252) * k, y + (232 - exit * 42) * k, 100 * k, heading, phase, 'explore')
   }
 
-  function landscape({ body, center, phase }) {
+  function landscape({ body, center, heading, phase }) {
     const scale = Math.min(w / 55, h / 90, 10) * zoom
-    const depth = h * 0.245
+    if (dynamic) center = body
+    const anchor = dynamic ? h / 2 + scale * 7.2 : h * 0.625
+    const depth = anchor - h * (0.38 + pitch * 0.05)
+    const cos = Math.cos(yaw * Math.PI / 4), sin = Math.sin(yaw * Math.PI / 4)
     function project(p) {
       const q = local(center, p)
-      const distance = (q.y - center.y) * scale * 0.74
+      const dx = q.x - center.x, dy = q.y - center.y
+      const distance = (dy * cos - dx * sin) * scale * 0.74
       const ratio = distance < 0 ? depth / (depth - distance) : 1 + distance / (depth * 2)
-      return { x: w * 0.5 + (q.x - center.x) * scale * ratio,
-        y: h * 0.625 + distance * Math.min(1, ratio), size: scale * ratio }
+      return { x: w * 0.5 + (dx * cos + dy * sin) * scale * ratio,
+        y: anchor + distance * Math.min(1, ratio), size: scale * ratio }
     }
     // As pedras acompanham o solo. Só os sinais já transmitidos pelos
     // instrumentos aparecem como cristais que o jogador pode investigar.
     const col = Math.floor(center.x / 13), row = Math.floor(center.y / 13)
-    const count = Math.ceil(w / scale / 13)
-    for (let j = row - 11; j <= row + 8; j++) for (let i = col - count; i <= col + count; i++) {
+    const count = Math.ceil(w / scale / 13), far = Math.max(11, Math.ceil(h / scale / 13))
+    const cols = Math.ceil(Math.abs(cos) * count + Math.abs(sin) * far)
+    const rows = Math.ceil(Math.abs(sin) * count + Math.abs(cos) * far)
+    for (let j = row - rows; j <= row + rows; j++) for (let i = col - cols; i <= col + cols; i++) {
       if (noise(i, j, 12) < 0.45) continue
       const q = project({ x: (i + noise(i, j, 4)) * 13, y: (j + noise(i, j, 7)) * 13 })
       if (q.x < -32 || q.x > w + 32 || q.y > h + 32) continue
@@ -198,7 +213,7 @@ export function camera(canvas) {
     function add(item, type) {
       const p = project(item)
       const pad = (type === 'conteiner' ? 55 : 20) * p.size
-      if (p.y < h * 0.395 || p.y > h + pad || p.x < -pad || p.x > w + pad) return
+      if (p.y < anchor - depth + h * 0.015 || p.y > h + pad || p.x < -pad || p.x > w + pad) return
       objects.push({ ...p, item, type })
     }
     for (const item of scene.items) add(item, item.type)
@@ -230,7 +245,7 @@ export function camera(canvas) {
       }
     }
     const p = project(body)
-    robot(p.x, p.y, p.size * 15.6, body.angle, phase, 'explore')
+    robot(p.x, p.y, p.size * 15.6, heading, phase, 'explore')
   }
 
   function draw() {
@@ -254,7 +269,23 @@ export function camera(canvas) {
   }
   new ResizeObserver(schedule).observe(canvas)
   return {
+    cover(open) {
+      covered = open
+      if (covered) {
+        cancelAnimationFrame(frame)
+        frame = null
+      } else schedule()
+    },
+    orient(direction, tilt, enabled) {
+      if (direction === yaw && tilt === pitch && dynamic === enabled) return
+      if (direction !== yaw || tilt !== pitch) sky.width = 0
+      yaw = direction
+      pitch = tilt
+      dynamic = enabled
+      schedule()
+    },
     update(map, view, level) {
+      if (view.sceneId !== state?.sceneId || view.player !== state?.player) facing = undefined
       if (view !== state) tracking.receive(view, performance.now())
       scene = map
       state = view

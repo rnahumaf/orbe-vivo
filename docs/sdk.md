@@ -37,7 +37,7 @@ A primeira linha útil declara `orbe 1`. Cada linha seguinte contém uma regra. 
 
 - Combine condições com `and`. Anteponha `not` para negar uma condição. Para obter alternativas, escreva regras sucessivas.
 - Compare sensores numéricos e registradores com `==`, `!=`, `<`, `<=`, `>` ou `>=`. Os números literais admitem sinal negativo, até nove dígitos inteiros e três casas decimais.
-- Antes da ação, separe instruções com `;`. `set r0 distance` grava um valor. `add r0 15` soma 15. `report r0` envia uma leitura numérica ao diário do próprio orbe, sujeita ao atraso do rádio. Se houver vários relatórios na regra, vale o último. Há um intervalo mínimo de 30 s simulados entre envios, inclusive entre instalações.
+- Antes da ação, separe instruções com `;`. `set r0 distance` grava um valor. `add r0 15` soma 15. `report r0` envia uma leitura numérica ao diário do próprio orbe, sujeita à disponibilidade do sinal. Se houver vários relatórios na regra, vale o último. Há um intervalo mínimo de 30 s simulados entre envios, inclusive entre instalações.
 - Os oito registradores `r0` a `r7` começam em zero. Cada gravação arredonda para três casas e satura em ±1 bilhão. Eles pertencem a uma única expedição e persistem ao fechar a estação.
 - `orbe 1 memory 2` declara o formato de memória 2. Use um número de 0 a 255. O padrão é 0. Instalações com o mesmo formato mantêm os registradores. Trocar o número os zera. A fábrica deixa os registradores em repouso. Voltar a uma versão recupera o código e mantém a memória atual quando compatível.
 
@@ -118,7 +118,7 @@ O motor seleciona o primeiro minirrobô da carga. Ele confere a bateria, a saíd
 
 O piloto de fábrica retorna ao módulo após a análise avançada de três composições diferentes. Com 45% ou menos de integridade ou oxidação a partir de 25, procura uma peça de reposição. Ele só tenta retirar a peça ao alcance da porta. Se o estoque acabar, tenta se abrigar. Uma regra própria pode escolher outra rota quando a emergência meteorológica terminar.
 
-Em **Nova missão → Transmitir programa**, a estação envia um programa Orbe 1 que mede o percurso pelo odômetro. No primeiro envio ele ocupa uma versão. Repetir o reconhecimento com essa versão ativa reinicia o percurso sem criar outra versão. O orbe aguarda luz, tenta avançar a 20° por até 24 trechos e delega o retorno ao piloto quando atinge 20 m ou o limite de tentativas. A distância total inclui a volta. O clima e a integridade podem antecipar o retorno. A ativação ocorre depois da viagem do rádio.
+Em **Nova missão → Transmitir programa**, a estação envia um programa Orbe 1 que mede o percurso pelo odômetro. No primeiro envio ele ocupa uma versão. Repetir o reconhecimento com essa versão ativa reinicia o percurso sem criar outra versão. O orbe aguarda luz, tenta avançar a 20° por até 24 trechos e delega o retorno ao piloto quando atinge 20 m ou o limite de tentativas. A distância total inclui a volta. O clima e a integridade podem antecipar o retorno. Com sinal, a ativação ocorre assim que o motor processa o envio.
 
 O exemplo a seguir sai do módulo, percorre pelo menos um trecho e busca uma superfície escavável. A escavação superficial segue a orientação do chassi. Ajuste `cavar/L` à direção disponível. Ao alcançar dois metros de cabo, o programa registra a pressão em r1 e permanece medindo. A cadência do relatório é limitada.
 
@@ -149,7 +149,7 @@ O rádio do jogador aceita somente a operação `firmware` com exatamente um cam
 | `{"version":1}` | Reativa o código de uma versão ainda disponível no orbe |
 | `{"factory":true}` | Seleciona a fábrica, identificada pela versão zero |
 
-A estação verifica o formato e a linguagem antes de enfileirar. Uma transmissão válida precisa atravessar a distância até o orbe. A confirmação faz a viagem de volta. Uma interrupção do sinal pode adiar as duas etapas. O firmware passa a decidir a próxima ação assim que o orbe estiver disponível. O programa respeita as operações físicas em andamento, como atravessar uma porta.
+A estação verifica o formato e a linguagem antes de enfileirar. A cada passo de 50 ms, o motor verifica a fila. Com sinal e a simulação em dia, ele pode instalar o programa no próximo passo. O recibo aparece na imagem correspondente à ativação. Uma interrupção do sinal pode adiar a instalação e a confirmação. O firmware passa a decidir a próxima ação assim que o orbe estiver disponível. O programa respeita as operações físicas em andamento, como atravessar uma porta.
 
 O orbe mantém as oito últimas versões enviadas e 64 entradas de histórico. Cada quadro de rádio informa o fonte ativo, a lista de versões sem seus fontes anteriores, as seis entradas mais recentes, o número acumulado de decisões do programa, as falhas e o último erro. Três falhas consecutivas ativam a fábrica. Uma ação aceita interrompe essa sequência. Um programa que só pede ações válidas, como esperar indefinidamente, exige intervenção do jogador.
 

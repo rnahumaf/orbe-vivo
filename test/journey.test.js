@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { progress, reconnaissance } from '../public/journey.js'
 import { projectChart } from '../public/map.js'
+import { collectSamples, layerScale } from '../public/layers.js'
 import { connectAtlas, overview } from '../src/atlas.js'
 import { Life } from '../src/life.js'
 import { C, Station } from '../src/station.js'
@@ -13,6 +14,70 @@ function launch() {
   app.start()
   return app
 }
+
+test('a câmera não mede o solo distante e o mapa conserva mais que as 32 leituras do firmware', () => {
+  const app = launch(), s = app.s
+  const radio = app.station = new Station(app)
+  assert.equal(radio.view(s).waiting, false)
+  assert.equal(radio.view(s).link.seconds, 0)
+  assert.equal(radio.chart(s, 0).samples, undefined)
+  app.tick(80)
+  const state = radio.view(s)
+  const { samples, spans } = radio.chart(s, 0)
+  assert.equal(state.expedition.science.transect.length, 32)
+  assert.ok(samples.length > 32 && samples.length < spans.reduce((sum, a) => sum + a[2], 0))
+  for (const [x, y, at, fault, temp, water, grade] of samples) {
+    assert.ok(spans.some(([a, b, n]) => b === y && x >= a && x < a + n))
+    assert.ok(at <= state.t && Number.isFinite(temp))
+    assert.ok([fault, water, grade].every((v) => v >= 0 && v <= 100))
+  }
+})
+
+test('uma missão antiga recupera apenas perfis observados e nunca converte o fluxo térmico em graus', () => {
+  const row = { x: -0.25, y: 0.25, at: 5, depth: 0, fracture: 0, heat: 81, hydration: 37, grade: 100 }
+  const science = { transect: [row, { ...row, x: 1.25, depth: 1.5 }, { ...row, x: 1.75, at: 6 },
+    { ...row, x: 42 }], signals: [{ survey: { ...row, x: 0.25 } }] }
+  const table = new Map(), state = { t: 5, expedition: { science } }
+  const spans = [[-1, 0, 5]]
+  collectSamples(table, {}, state, spans)
+  assert.deepEqual([...table.keys()], ['-1,0', '0,0'])
+  assert.equal(layerScale(table, 2).count, 0)
+  assert.equal(layerScale(table, 2).color(table.get('-1,0')), undefined)
+  assert.equal(layerScale(table, 1).count, 2)
+  assert.notEqual(layerScale(table, 1).color(table.get('0,0')), layerScale(table, 4).color(table.get('0,0')))
+  collectSamples(table, { samples: [[0, 0, 5, 0, -3.2, 37, 100], [1, 0, 6, 0, 4, 3, 0]] }, state, spans)
+  const scale = layerScale(table, 2)
+  assert.deepEqual([scale.count, scale.low, scale.high], [1, -3.2, -3.2])
+  assert.ok(scale.color(table.get('0,0')))
+})
+
+test('o enlace direto preserva o relógio de recuperação e a fila durante uma interrupção', () => {
+  const app = launch(), s = app.s
+  const radio = app.station = new Station(app)
+  const program = { source: 'orbe 1\nelse -> wait' }
+  assert.throws(() => radio.send(s, 'firmware', { source: 'inválido' }, 1))
+  radio.send(s, 'firmware', program, 1, 'um', 0.6)
+  app.tick(0.5)
+  assert.equal(radio.view(s).link.receipts[0].status, 'aguardando confirmação')
+  assert.equal(s.transmission.queue.length, 1)
+  s.body.desligado = true
+  s.t = 4
+  radio.receive(s)
+  radio.capture(s)
+  assert.equal(radio.view(s).link.signal, 'Sinal interrompido')
+  assert.equal(s.transmission.queue.length, 1)
+  s.body.desligado = false
+  s.t = 5
+  radio.receive(s)
+  radio.capture(s)
+  const live = radio.view(s)
+  assert.equal(live.link.age, 0)
+  assert.equal(live.link.receipts[0].status, 'recebido')
+  assert.equal(live.link.receipts[0].at, 5)
+  assert.equal(live.expedition.firmware.source, program.source)
+  radio.send(s, 'firmware', program, 1, 'um')
+  assert.equal(s.transmission.queue.length, 0)
+})
 
 test('armário vazio durante a montagem não antecipa a próxima saída, que depende do rádio', () => {
   const app = launch(), s = app.s

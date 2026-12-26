@@ -83,7 +83,7 @@ export function journey({ select, modal, transmit }) {
     if (label !== next?.label) button.replaceChildren(icon(page === 'uplink' ? 'radio' : 'route'), label)
     next = info
     if (page === 'sortie') {
-      text('sortie-delay', 'Transmitir programa · ' + Math.round(s.link.seconds) + ' s')
+      text('sortie-delay', 'Transmitir programa' + (s.link.seconds ? ' · ' + Math.round(s.link.seconds) + ' s' : ''))
       const fw = s.expedition.firmware
       text('sortie-program', fw.factory || survey(fw) ? '' :
         'O reconhecimento substituirá o firmware v' + fw.version + '. Você pode restaurá-lo no laboratório.')

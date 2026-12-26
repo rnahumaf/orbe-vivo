@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Playback, RESERVE_MS } from '../public/playback.js'
+import { LIVE_MS, Playback, RESERVE_MS } from '../public/playback.js'
 import { Tracking } from '../public/camera.js'
 
 const snapshot = (t, x = t * 10) => ({
@@ -18,6 +18,21 @@ function player(t) {
   const at = (time) => t.mock.timers.tick(time - Date.now())
   return { frames, queue, at, track }
 }
+
+test('o enlace direto mostra a primeira imagem de imediato e interpola com a reserva curta', (t) => {
+  const { frames, queue, at, track } = player(t)
+  const live = (time) => ({ ...snapshot(time), link: { age: 0, seconds: 0, signal: 'Conectado', receipts: [] } })
+  queue.push(live(0), 'base')
+  assert.equal(frames[0].time, 0)
+  at(300)
+  queue.push(live(0.3), 'saída')
+  assert.equal(LIVE_MS, 550)
+  at(LIVE_MS)
+  assert.equal(track.sample(LIVE_MS + 150).x, 1.5)
+  at(LIVE_MS + 300)
+  assert.equal(frames.at(-1).map, 'saída')
+  assert.ok(frames.at(-1).s.link.age < 1)
+})
 
 test('a reserva absorve uma rajada atrasada sem adiantar cenário, som ou recibo', (t) => {
   const { frames, queue, at, track } = player(t)

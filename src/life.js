@@ -206,7 +206,7 @@ export class Life {
     } finally {
       if (!this.archive.current()) {
         // As últimas observações de uma missão continuam em trânsito.
-        this.preview = this.station?.distanceKm ? this.create(52) : s
+        this.preview = this.station ? this.create(52) : s
         this.s = null
       }
     }

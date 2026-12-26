@@ -25,8 +25,18 @@ export function recordTransect(s, data) {
   const rows = data.transect ??= []
   const index = data.sampleIndex ?? 0
   const last = rows[(index + 31) % 32]
-  if (last?.x === x / UNIT && last.y === y / UNIT && last.depth === depth) return
-  // Substitua só uma linha do histórico por vez para manter os deltas de rádio pequenos.
-  rows[index] = instrument(s, x, y, depth)
-  data.sampleIndex = (index + 1) % 32
+  const same = last?.x === x / UNIT && last.y === y / UNIT && last.depth === depth
+  const sample = same ? last : instrument(s, x, y, depth)
+  if (!same) {
+    // Substitua só uma linha do histórico por vez para manter os deltas de rádio pequenos.
+    rows[index] = sample
+    data.sampleIndex = (index + 1) % 32
+  }
+  // A camada térmica mostra a temperatura real do solo em °C. O índice
+  // geológico de calor e as medições da sonda pertencem a outros instrumentos.
+  const ground = s.known[key]
+  if (depth || !ground || !Number.isFinite(data.climate?.temperature)) return
+  const temperature = Math.round(data.climate.temperature * 10) / 10
+  if (same && ground.profile?.[2] === temperature) return
+  ground.profile = [s.t, sample.fracture, temperature, sample.hydration, sample.grade]
 }

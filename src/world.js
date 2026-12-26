@@ -170,7 +170,8 @@ export function look(s, leg = null, emit) {
       const chave = cell(a, b), solo = terrain(s, a, b), agua = moisture(s, a, b)
       const elevation = Math.round(altitude(s, x * 8, y * 8) * 100) / 100
       const observado = { soil: solo, umidade: agua, at: s.t, elevation: elevation === 0 ? 0 : elevation }
-      s.known[chave] = observado
+      const profile = s.known[chave]?.profile
+      s.known[chave] = profile ? { ...observado, profile } : observado
       if (leg) leg.known[chave] = { ...observado, heat: Math.round(surfaceHeat(ceu, a, b, solo, agua)) }
     }
   const atuais = {}

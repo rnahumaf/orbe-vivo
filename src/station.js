@@ -5,7 +5,9 @@ import { measure, observe, series } from './telemetry.js'
 import { atlas, overview } from './atlas.js'
 
 export const C = 299792.458
-export const DISTANCE = 4500000
+// No jogo o enlace é direto. A bancada ainda aceita distâncias explícitas
+// para reproduzir sessões antigas e ensaiar o transporte de pacotes.
+export const DISTANCE = 0
 // Os ensaios físicos do simulador clássico ainda usam o rádio de bancada.
 // A estação dos jogadores transmite exclusivamente firmware.
 const benchOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice'])
@@ -67,7 +69,7 @@ function channel(s) {
 export class Station {
   constructor(app, distanceKm = DISTANCE, codec) {
     this.codec = codec
-    if (!Number.isFinite(distanceKm) || distanceKm <= 0 || distanceKm > 12000000)
+    if (!Number.isFinite(distanceKm) || distanceKm < 0 || distanceKm > 12000000)
       throw new Error('Distância da estação inválida.')
     this.app = app
     this.distanceKm = distanceKm
@@ -77,7 +79,7 @@ export class Station {
     if (app.s) this.start(app.s)
   }
   start(root) {
-    root.distanceKm ??= this.distanceKm
+    root.distanceKm = this.distanceKm
     const saved = this.codec && this.app.archive.takeRadio?.()
     for (const s of [root, ...root.team]) {
       if (s.standby) continue
@@ -86,9 +88,12 @@ export class Station {
     }
   }
   add(s, packets = []) {
-    stateOf(s)
-    // Até a última imagem recebida passa pela mesma barreira de chegada.
-    const pending = packets.slice()
+    const tx = stateOf(s)
+    // Ao retomar uma missão, inclusive da reserva, retire só o tempo de voo.
+    // A data de envio continua protegendo as ações durante a recuperação.
+    if (!this.distanceKm) for (const item of tx.queue) item.due = item.sent
+    const pending = this.distanceKm ? packets.slice() : packets.map((packet) =>
+      ({ ...packet, arrival: Math.min(s.t, packet.arrival) }))
     this.frames.set(s, { pending, received: [], next: s.t, activeUntil: s.t + 3,
       history: [], segment: [], poses: [], start: -1 })
     this.capture(s)
@@ -145,7 +150,8 @@ export class Station {
     this.app.archive.delivered?.()
     const receipt = tx.receipts.find((o) => o.id === item.id)
     receipt.at = s.t
-    tx.nextTx = s.t + (strength === 1 ? 1 : 0.1)
+    tx.nextTx = s.t + (strength === 1 && this.distanceKm ? 1 : 0.1)
+    if (!this.distanceKm) this.frames.get(s).next = s.t
     try {
       // Um pacote de pilotagem pode ter partido antes da atualização.
       checkTransmission(this.app, item.op)
@@ -157,10 +163,7 @@ export class Station {
       this.app.flush()
     }
   }
-  capture(s) {
-    observe(s)
-    const f = this.frames.get(s)
-    if (!f) return
+  deliver(s, f) {
     while (f.pending.length && f.pending[0].arrival <= s.t) {
       const next = f.pending.shift()
       // Na recuperação, vários quadros podem chegar entre dois envios.
@@ -188,6 +191,12 @@ export class Station {
       f.received.push(packet)
       if (f.received.length > 8) f.received.shift()
     }
+  }
+  capture(s) {
+    observe(s)
+    const f = this.frames.get(s)
+    if (!f) return
+    this.deliver(s, f)
     if (!this.codec && s.t < f.next) return
     const strength = channel(s)
     if (this.codec) tracePose(f, s, strength)
@@ -195,7 +204,8 @@ export class Station {
     // O enlace ruim diminui a frequência e exige mais tempo para codificar
     // o lote. Nunca mude o tempo de propagação de um pacote.
     const idle = this.idle || s.t > f.activeUntil
-    f.next = round(s.t + (strength === 2 ? idle ? 1 : 0.2 : 1.25))
+    const interval = strength === 2 ? 0.2 : this.distanceKm ? 1.25 : 0.3
+    f.next = round(s.t + (idle ? Math.max(1, interval) : interval))
     if (!strength) return
     const view = this.app.view(true, s)
     const map = this.app.scene(s, 'global')
@@ -206,7 +216,8 @@ export class Station {
     }
     const acknowledgements = s.transmission.receipts.filter((o) => o.at != null)
     const packet = { view, map, acknowledgements, sound: measure(s), strength }
-    const arrival = Math.max(f.pending.at(-1)?.arrival ?? 0, s.t + flight(s) + (strength === 1 ? 0.6 : 0))
+    const arrival = this.distanceKm ? Math.max(f.pending.at(-1)?.arrival ?? 0,
+      s.t + flight(s) + (strength === 1 ? 0.6 : 0)) : s.t
     const data = this.codec ? this.codec.encode(packet) : clone(packet)
     const next = { data, arrival, memory: f.memory.data }
     if (this.codec) {
@@ -217,6 +228,7 @@ export class Station {
       f.lost = false
     }
     f.pending.push(next)
+    if (arrival <= s.t) this.deliver(s, f)
     if (f.next === 0.2) f.next += (s.player % 4) * 0.05
   }
   packet(s, at) {
@@ -258,7 +270,7 @@ export class Station {
     const receipts = tx.receipts.slice(-12).map(({ id, op, sent }) => {
       const ack = packet?.acknowledgements.find((o) => o.id === id)
       const status = ack ? ack.error ? 'recusado' : 'recebido' :
-        s.t < sent + flight(s) ? 'em trânsito' : 'aguardando confirmação'
+        this.distanceKm && s.t < sent + flight(s) ? 'em trânsito' : 'aguardando confirmação'
       return { id, op, sent, status, at: ack?.at, error: ack?.error }
     })
     const age = packet ? round(s.t - packet.view.t) : null

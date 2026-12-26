@@ -57,6 +57,8 @@
       <button id="more-nav" data-icon="menu" popovertarget="station-menu" aria-label="Menu da estação"></button>
       <div id="mission-state" hidden></div>
       <button id="mission-action" class="primary" hidden></button>
+      <button id="motion-toggle" data-icon="motion" aria-label="Câmera dinâmica" title="Câmera dinâmica" aria-pressed="false" hidden></button>
+      <output id="motion-note" role="status" hidden></output>
       <button id="map-open" data-icon="map" hidden>Mapa</button>
       <button id="zoom-mode" data-icon="zoom" title="Alternar distância da câmera">
         <span id="scale" aria-live="polite">Padrão</span>
@@ -103,8 +105,19 @@
       <canvas id="chart-view" role="img" aria-label="Área explorada e trajeto do orbe"></canvas>
       <div class="chart-top"><b id="chart-world"></b><span id="chart-age"></span></div>
       <div id="chart-info" role="status"></div>
-      <button id="map-close" data-icon="camera" autofocus>Câmera</button>
-      <div class="chart-hint">Toque para voltar à câmera</div>
+      <div id="layer-scale" role="status" aria-atomic="true">
+        <b id="layer-name"></b><span id="layer-low"></span><i hidden></i><span id="layer-high"></span>
+      </div>
+      <div class="chart-controls">
+        <div id="layers" role="group" aria-label="Camadas do mapa">
+          <button data-icon="map" aria-label="Visão geral" aria-pressed="true"></button>
+          <button data-icon="fracture" aria-label="Fraturas" aria-pressed="false"></button>
+          <button data-icon="heat" aria-label="Temperatura" aria-pressed="false"></button>
+          <button data-icon="drop" aria-label="Hidratação" aria-pressed="false"></button>
+          <button data-icon="gem" aria-label="Potencial mineral" aria-pressed="false"></button>
+        </div>
+        <button id="map-close" data-icon="camera" aria-label="Câmera" autofocus><span>Câmera</span></button>
+      </div>
       <div class="legend">
         <span>Descobertas</span><span>Trajeto</span><span>Desconhecido</span>
       </div>

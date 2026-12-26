@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { PlanetStore } from '../cloud/storage.js'
 import { TILE, cell, tile } from '../public/land.js'
 import { SIDE } from '../public/planet.js'
-import { atlas } from '../src/atlas.js'
+import { atlas, overview } from '../src/atlas.js'
 import { attach, newOrb } from '../src/crew.js'
 import { connectRegions, splitRegions, storeRegions } from '../src/regions.js'
 
@@ -36,6 +36,30 @@ function database(t, path = ':memory:') {
   db.exec('CREATE TABLE regions(run INTEGER, region TEXT, data TEXT, PRIMARY KEY(run,region))')
   return db
 }
+
+test('camadas preservam a leitura privada no SQLite e respeitam a data inclusive depois de uma revisita', (t) => {
+  const s = world(), db = database(t)
+  connectRegions(s, { db })
+  visit(s)
+  const profile = [18, 39, -8.1, 72, 0]
+  s.known['0,0'].profile = profile
+  s.team[0].known['0,0'] = { at: 10, profile: [12, 4, 20, 7, 15] }
+  const packet = { known: s.known, seen: s.seen }
+  assert.equal(overview(s, packet, 17).samples, undefined)
+  assert.equal(atlas(s, area, 17, packet).known['0,0'].profile, undefined)
+  assert.deepEqual(overview(s, packet, 18).samples, [[0, 0, ...profile]])
+  storeRegions(s, db)
+  const restored = world(40)
+  connectRegions(restored, { db })
+  for (const orb of [restored, ...restored.team]) orb.mappedRegions = { '0,0': 10 }
+  const emptyMap = { known: {} }
+  assert.equal(overview(restored, emptyMap, 17).samples, undefined)
+  assert.deepEqual(overview(restored, emptyMap, 40).samples, [[0, 0, ...profile]])
+  assert.deepEqual(overview(restored.team[0], emptyMap, 40).samples, [[0, 0, 12, 4, 20, 7, 15]])
+  assert.ok(restored.inactiveTiles.has('0,0'))
+  restored.loadTile('0,0')
+  assert.deepEqual(restored.known['0,0'].profile, profile)
+})
 
 test('o SQLite preserva a memória de cada jogador sem adiantar o rádio ou reativar o terreno', (t) => {
   const folder = mkdtempSync(join(tmpdir(), 'orbe-atlas-'))

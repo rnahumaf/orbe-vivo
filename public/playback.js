@@ -1,6 +1,7 @@
-// O rádio só entrega capturas que já fizeram a viagem. A estação guarda
-// mais dois segundos para absorver atrasos, inclusive com sinal fraco.
+// No enlace direto, uma reserva curta absorve a variação entre capturas.
+// A bancada pode transmitir lotes espaçados em até 1,25 s.
 export const RESERVE_MS = 2000
+export const LIVE_MS = 550
 const horizon = 2500
 const interrupted = (s) => s.link?.signal === 'Sinal interrompido'
 
@@ -60,14 +61,15 @@ export class Playback {
       return
     }
     const now = this.arrived = performance.now()
+    const reserve = state.link?.seconds === 0 ? LIVE_MS : RESERVE_MS
     const last = this.queue.at(-1)
     const dt = last && Math.round((state.t - last.state.t) * 1000)
     if (!last || state.sceneId !== last.state.sceneId || state.player !== last.state.player ||
         motion === null || dt < 0 || dt > horizon || this.queue.length >= 24 ||
-        now - last.due > horizon || last.due - now > RESERVE_MS + horizon) {
+        now - last.due > horizon || last.due - now > reserve + horizon) {
       this.reset()
       this.latest = state
-      this.queue.push({ state, scene, due: now + RESERVE_MS })
+      this.queue.push({ state, scene, due: now + reserve })
       this.show(this.queue[0])
       return
     }

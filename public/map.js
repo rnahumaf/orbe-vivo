@@ -1,7 +1,8 @@
 import { UNIT } from './land.js'
 import { local } from './planet.js'
 import { spacing } from './soil.js'
-import { text } from './panels.js'
+import { reception, text } from './panels.js'
+import { collectSamples, layers } from './layers.js'
 
 const $ = (id) => document.getElementById(id)
 const ink = '#091323', mint = '#92f8d3', blue = '#acbeff'
@@ -39,7 +40,7 @@ export function projectChart(state, route, spans, width, height) {
   return { xy, scale, turn, bands, points, signals, home, origin }
 }
 
-function draw(canvas, state, route, spans) {
+function draw(canvas, state, route, spans, samples, layer) {
   const w = canvas.clientWidth, h = canvas.clientHeight
   if (!w || !h || !state?.body) return
   const ratio = Math.min(2, window.devicePixelRatio || 1)
@@ -52,12 +53,12 @@ function draw(canvas, state, route, spans) {
   ctx.clearRect(0, 0, w, h)
   const { xy, scale, turn, bands, points, signals, home, origin } = projectChart(state, route, spans, w, h)
   ctx.save()
-  ctx.beginPath()
+  const surveyed = new Path2D()
   for (const [a, b] of bands) {
     const [u, v] = xy(a), [x, y] = xy(b)
-    ctx.rect(u, v, x - u, y - v)
+    surveyed.rect(u, v, x - u, y - v)
   }
-  ctx.clip()
+  ctx.clip(surveyed)
   const ocean = ctx.createLinearGradient(0, 0, w, h)
   ocean.addColorStop(0, '#153647')
   ocean.addColorStop(0.5, '#21586b')
@@ -77,11 +78,11 @@ function draw(canvas, state, route, spans) {
     else ctx.lineTo(...xy(p))
   }
   ctx.lineCap = ctx.lineJoin = 'round'
-  ctx.lineWidth = 4
+  ctx.lineWidth = layer ? 2 : 4
   ctx.strokeStyle = '#112a3a'
   ctx.stroke()
   ctx.setLineDash([6, 5])
-  ctx.lineWidth = 2.2
+  ctx.lineWidth = layer ? 1.3 : 2.2
   ctx.strokeStyle = '#ffd08a'
   ctx.stroke()
   ctx.setLineDash([])
@@ -94,6 +95,18 @@ function draw(canvas, state, route, spans) {
     ctx.strokeStyle = stroke
     ctx.lineWidth = 1.6
     ctx.stroke()
+  }
+  if (layer?.count) {
+    ctx.save()
+    ctx.clip(surveyed)
+    const radius = Math.max(2.3, Math.min(7, scale * spacing * 0.44))
+    for (const sample of samples.values()) {
+      const color = layer.color(sample)
+      if (!color) continue
+      const p = { x: (sample[0] + 0.5) * spacing, y: (sample[1] + 0.5) * spacing }
+      circle(...xy(local(origin, p)), radius, color, ink)
+    }
+    ctx.restore()
   }
   function name(x, y, label, preferLeft = false) {
     ctx.font = '600 13px system-ui, sans-serif'
@@ -152,7 +165,7 @@ function draw(canvas, state, route, spans) {
     name(x, y, 'Base', x < ox)
     leftLabel = x > ox
   }
-  circle(ox, oy, 21, '#132e39b0', mint)
+  circle(ox, oy, 21, layer ? '#132e3926' : '#132e39b0', mint)
   circle(ox, oy, 8, mint, '#f9fffc')
   name(ox, oy, 'Orbe', leftLabel)
 
@@ -174,16 +187,20 @@ function draw(canvas, state, route, spans) {
   ctx.fillText(meters + ' m', 8 + length / 2, h - 10)
 }
 
-export function expeditionMap(request) {
+export function expeditionMap(request, cover) {
   const dialog = $('chart'), canvas = $('chart-view'), open = $('map-open')
   let state, identity, generation = 0, loading, timer, drawing, next = 0
   let route = [], spans = [], cursor = 0, last = -Infinity, lastPosition, loaded = false
+  // Trocas de camada e leituras novas atualizam os pontos e a legenda
+  // na mesma tarefa. Só o movimento e o redimensionamento ficam para o quadro.
+  const samples = new Map(), controls = layers(samples, render)
+  function render() {
+    if (drawing) cancelAnimationFrame(drawing)
+    drawing = null
+    if (dialog.open) draw(canvas, state, route, spans, samples, controls.scale)
+  }
   function paint() {
-    if (!dialog.open || drawing) return
-    drawing = requestAnimationFrame(() => {
-      drawing = null
-      if (dialog.open) draw(canvas, state, route, spans)
-    })
+    if (dialog.open && !drawing) drawing = requestAnimationFrame(render)
   }
   function schedule() {
     if (!dialog.open || !state?.body || timer || loading === generation) return
@@ -212,12 +229,13 @@ export function expeditionMap(request) {
         const key = band.join(',')
         if (!known.has(key)) { known.add(key); spans.push(band) }
       }
+      collectSamples(samples, result, state, spans)
+      controls.refresh()
       // A primeira leitura inclui as regiões arquivadas. Nas atualizações
       // seguintes basta unir a memória ativa ao que já foi desenhado.
       cursor = loaded ? 0 : result.next ?? 0
       loaded = !cursor
       text('chart-info', cursor ? 'Lendo setores…' : !spans.length ? 'Terreno ainda não observado' : '')
-      paint()
     } catch {
       if (generation !== token) return
       next = Date.now() + 2500
@@ -236,6 +254,7 @@ export function expeditionMap(request) {
     last = -Infinity
     lastPosition = null
     known.clear()
+    samples.clear()
     route = []
     spans = []
     canvas.width = 0
@@ -244,6 +263,7 @@ export function expeditionMap(request) {
     const id = s?.id ? s.sceneId + '/' + s.player : null
     if (identity !== id || s?.t < state?.t) {
       reset()
+      controls.reset()
       if (dialog.open) dialog.close()
       identity = id
     }
@@ -253,7 +273,7 @@ export function expeditionMap(request) {
     open.hidden = !id
     if (!dialog.open || !s) return
     text('chart-world', s.expedition?.legacy ? 'Orbe Vivo' : 'Nival')
-    text('chart-age', s.link?.age == null ? 'Aguardando sinal' : 'Imagem há ' + Math.floor(s.link.age) + ' s')
+    text('chart-age', reception(s.link))
     if (!s.body) text('chart-info', 'Aguardando a primeira imagem…')
     if (changed) paint()
     schedule()
@@ -261,11 +281,18 @@ export function expeditionMap(request) {
   open.onclick = () => {
     text('chart-info', 'Lendo o mapa…')
     dialog.showModal()
+    cover(true)
     update(state)
-    paint()
+    controls.refresh()
   }
-  dialog.onclick = () => dialog.close()
-  dialog.onclose = reset
+  dialog.onclick = (e) => {
+    if (!e.target.closest('#layers, #layer-scale')) dialog.close()
+  }
+  dialog.onclose = () => {
+    if (dialog.open) return
+    reset()
+    cover(false)
+  }
   new ResizeObserver(paint).observe(canvas)
   return { update }
 }

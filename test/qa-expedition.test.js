@@ -53,6 +53,8 @@ test('Nival retoma o firmware de cada orbe sem executar manobras de uma sessão 
   const pending = { id: 1, sent: first.t, op: 'brake' }
   first.transmission = { cursor: 1, receipts: [{ ...pending }], queue: [{ ...pending, due: first.t + 1, args: {} }] }
   room.radio.send(first, 'firmware', { source: source + '\n# revisão' }, 2, 'atualização')
+  first.distanceKm = 4500000
+  first.transmission.queue[1].due = first.t + 15
   room.save()
 
   const restored = open()
@@ -63,14 +65,18 @@ test('Nival retoma o firmware de cada orbe sem executar manobras de uma sessão 
   assert.equal(s.team[0].pilot.auto, true)
   assert.deepEqual(s.body.items, inventory)
   assert.throws(() => restored.radio.send(s, 'brake', {}, 3), /firmware/)
-  restored.app.tick(2)
+  assert.equal(s.distanceKm, 0)
+  restored.app.tick(0.05)
   assert.match(s.transmission.receipts[0].error, /firmware/)
   assert.equal(s.transmission.cursor, 2)
   assert.equal(s.transmission.queue.length, 1)
   assert.equal(s.firmware.version, 1)
-  assert.ok(s.firmware.decisions > 0)
-  restored.app.tick(15)
+  restored.app.tick(0.25)
   assert.equal(s.firmware.version, 2)
+  assert.equal(s.transmission.queue.length, 0)
+  assert.ok(s.transmission.receipts[1].at <= 0.3)
+  restored.app.tick(2)
+  assert.ok(s.firmware.decisions > 0)
   assert.equal(s.firmware.versions[0].source, source)
   assert.equal(s.transmission.receipts[1].error, undefined)
   assert.equal(s.team[0].transmission.cursor, 0)

@@ -1,4 +1,8 @@
 const icons = {
+  motion: 'M8 3h8v18H8zM3 8q-2 4 0 8m18-8q2 4 0 8M11 18h2',
+  drop: 'M12 2Q5 11 5 15a7 7 0 0 0 14 0Q19 11 12 2ZM9 15q0 3 3 3',
+  gem: 'm12 2 7 7-7 13L5 9zM5 9h14M12 2v20',
+  fracture: 'M8 3H3v18h6m7-18h5v18h-6M13 2 9 10l6 2-4 10',
   map: 'M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16',
   camera: 'M3 7h4l2-3h6l2 3h4v13H3zM8 13a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z',
   restore: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
@@ -50,6 +54,14 @@ export function icon(name) {
 
 export function mountIcons() {
   for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon))
+}
+
+export function reception({ seconds, signal, age } = {}) {
+  if (age == null) return 'Aguardando sinal'
+  if (signal === 'Recuperando simulação') return 'Sincronizando'
+  if (seconds === 0 && age < 1.5 && signal !== 'Sinal interrompido') return 'Ao vivo'
+  const strength = signal === 'Sinal fraco' ? 'Fraco · ' : signal === 'Sinal interrompido' ? 'Sem sinal · ' : ''
+  return strength + 'Imagem há ' + Math.floor(age) + ' s'
 }
 
 export function node(tag, className, text) {

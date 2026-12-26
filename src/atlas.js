@@ -32,6 +32,13 @@ function windowKeys({ x, y, radius = 2 } = {}) {
   return keys
 }
 
+// Uma leitura do instrumento pode ser posterior à última foto do solo.
+function observed(cell, at) {
+  if (!cell.profile || cell.profile[0] <= at) return cell
+  const { profile, ...ground } = cell
+  return ground
+}
+
 // A estação fornece o instante do pacote recebido. Não use o instante
 // do pedido do cliente nem reative uma região para consultar a lembrança.
 export function atlas(orb, area, at, packet) {
@@ -50,7 +57,7 @@ export function atlas(orb, area, at, packet) {
       for (let i = 0; i < side; i++) for (let j = 0; j < side; j++) {
         const cell = (x * side + i) + ',' + (y * side + j)
         const observation = packet.known[cell]
-        if (observation && (observation.at ?? cutoff) <= cutoff) result.known[cell] = observation
+        if (observation && (observation.at ?? cutoff) <= cutoff) result.known[cell] = observed(observation, cutoff)
       }
     }
     for (const [id, object] of Object.entries(packet.seen))
@@ -85,7 +92,7 @@ function cold({ players, read, resumedAt }, root, player, keys, cutoff, result) 
     // As primeiras versões não datavam os objetos. A gravação ou a
     // retomada da missão dá um limite superior seguro para essas leituras.
     for (const [cell, observation] of Object.entries(memory.known))
-      if ((observation.at ?? entry.archivedAt) <= cutoff) result.known[cell] = observation
+      if ((observation.at ?? entry.archivedAt) <= cutoff) result.known[cell] = observed(observation, cutoff)
     for (const [id, object] of Object.entries(memory.seen))
       if ((object.observedAt ?? entry.archivedAt) <= cutoff) result.seen[id] = object
   }
@@ -93,11 +100,12 @@ function cold({ players, read, resumedAt }, root, player, keys, cutoff, result) 
 
 // O mapa geral transmite faixas contíguas de células observadas. Nenhum
 // objeto, altura ou dado do gerador é necessário para desenhar a cobertura.
-function coverage(known, at) {
+function coverage(known, at, samples) {
   const rows = new Map()
   for (const [key, observation] of Object.entries(known)) {
     if (observation.at > at) continue
     const [x, y] = key.split(',').map(Number)
+    if (observation.profile?.[0] <= at) samples.push([x, y, ...observation.profile])
     if (!rows.has(y)) rows.set(y, [])
     rows.get(y).push(x)
   }
@@ -126,10 +134,10 @@ export function overview(orb, packet, at, cursor = 0) {
   const root = orb.root ?? orb
   const archive = archives.get(root)
   const route = (packet.route ?? []).filter((p) => p.at <= at)
-  const result = {}
+  const result = {}, samples = []
   if (!cursor) {
     result.route = route.map((p) => p.cut ? [p.x, p.y, 1] : [p.x, p.y])
-    result.spans = coverage(packet.known, at)
+    result.spans = coverage(packet.known, at, samples)
   }
   if (archive) {
     const keys = new Set()
@@ -145,8 +153,9 @@ export function overview(orb, packet, at, cursor = 0) {
     const page = [...keys].slice(cursor, cursor + reads)
     const memory = { known: {}, seen: {} }
     cold(archive, root, orb.player, page, at, memory)
-    result.spans = (result.spans ?? []).concat(coverage(memory.known, at))
+    result.spans = (result.spans ?? []).concat(coverage(memory.known, at, samples))
     if (cursor + reads < keys.size) result.next = cursor + reads
   }
+  if (samples.length) result.samples = samples
   return result
 }

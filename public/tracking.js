@@ -80,8 +80,8 @@ export class Tracking {
     const p = point(s.body)
     const gap = now - this.receivedAt
     const interval = (s.t - this.time) * 1000
-    // A estação também captura a cada 1 s em repouso e 1,25 s com
-    // sinal fraco. Meça no atlas para nunca ligar duas faces opostas.
+    // A estação também captura a cada 1 s em repouso. Não ligue duas
+    // faces distantes do atlas com uma trajetória fictícia.
     const jump = !this.to || changed || interval <= 0 || interval > 2500 ||
       gap < 0 || gap > 2500 || Math.hypot(p.x - this.to.x, p.y - this.to.y) > Math.max(14, 0.06 * interval)
     const reset = jump || stopped || this.stopped || this.buffered
@@ -96,6 +96,7 @@ export class Tracking {
         Math.max(14, 0.06 * (now - (this.last ?? now)))
       if (!this.to || changed || interval < 0 || relocated) {
         this.center = this.previous = p
+        this.heading = p.angle
         this.phase = 0
       }
       this.playback(s, p)
@@ -107,6 +108,7 @@ export class Tracking {
       this.to = p
       this.start = now
       this.previous = p
+      this.heading = p.angle
       if (jump || !stopped) this.center = p
       this.phase = 0
       return
@@ -131,12 +133,21 @@ export class Tracking {
     const elapsed = clamp(now - (this.last ?? now), 0, 64)
     if (this.buffered && (this.last ?? -Infinity) < this.cutAt && now >= this.cutAt) {
       this.center = this.previous = body
+      this.heading = body.angle
       this.phase = 0
     }
     this.last = now
     const movendo = ['deslocamento', 'pulso', 'passagem'].includes(s.plan?.kind) && !this.stopped
     const interpolating = now < (this.buffered ? this.until : this.start + this.duration)
-    this.phase += dist(this.previous, body) * 0.75
+    const travel = dist(this.previous, body)
+    // A cabeça acompanha o deslocamento, inclusive em marcha a ré. Durante
+    // um giro parado siga o chassi. Nunca use o salto entre duas cenas.
+    if (travel > 0.0001 && travel < 14) {
+      this.heading = Math.atan2(body.y - this.previous.y, body.x - this.previous.x)
+    } else if (travel >= 14 || this.previous.angle !== body.angle) {
+      this.heading = body.angle
+    }
+    this.phase += travel * 0.75
     this.previous = body
     const delta = dist(body, this.center)
     const still = this.stopped
@@ -150,6 +161,7 @@ export class Tracking {
       }
     } else if (!still && !gap) this.center = body
     if (!movendo && !interpolating) this.phase = 0
-    return { body, center: this.center, phase: this.phase, active: interpolating || shifting }
+    return { body, center: this.center, heading: this.heading ?? body.angle,
+      phase: this.phase, active: interpolating || shifting }
   }
 }

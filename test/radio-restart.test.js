@@ -23,7 +23,7 @@ function laboratory(t) {
   return () => {
     const app = new Life(new PlanetStore(storage), { demonstration: true })
     if (app.s) Object.assign(app.s, { pause: false, reason: '' })
-    app.station = new Station(app, undefined, codec)
+    app.station = new Station(app, 4500000, codec)
     app.station.idle = true
     return app
   }

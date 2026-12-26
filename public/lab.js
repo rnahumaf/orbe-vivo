@@ -244,7 +244,8 @@ export function laboratory({ command, lock }) {
     const receipt = link?.receipts.find((r) => r.id === sent && r.op === 'firmware')
     if (!receipt) return
     el('radio').textContent = receipt.error || (receipt.status === 'recebido' ?
-      'Ativação confirmada pelo orbe.' : 'Firmware ' + receipt.status + '. A confirmação leva pelo menos ' +
+      'Ativação confirmada pelo orbe.' : !link.seconds ? 'Aguardando confirmação do orbe.' :
+      'Firmware ' + receipt.status + '. A confirmação leva pelo menos ' +
       format(2 * link.seconds) + ' s desde o envio.')
   }
   function buttons() {
@@ -272,7 +273,7 @@ export function laboratory({ command, lock }) {
       if (!entry) el('report').append(row(symbol, label, value))
       else if (entry.lastChild.textContent !== String(value)) entry.lastChild.textContent = value
     })
-    text('lab-send-title', 'Transmitir · ' + format(s.link.seconds) + ' s')
+    text('lab-send-title', s.link.seconds ? 'Transmitir · ' + format(s.link.seconds) + ' s' : 'Transmitir')
     const key = fw.versions.map((v) => v.version).join('/') + ':' + fw.version
     if (lastVersions !== key) {
       lastVersions = key
