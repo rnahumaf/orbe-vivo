@@ -6,7 +6,8 @@ import { Advisor, advisorView, chooseBranch, connectAdvisor, disconnectAdvisor, 
 import { decodeChoices, decisionRequest, MODEL } from '../src/jev-request.js'
 import { installFirmware } from '../src/firmware.js'
 import { create } from '../src/world.js'
-import { progress } from '../public/journey.js'
+import { progress, reconnaissance } from '../public/journey.js'
+import { objectiveActivity } from '../public/objective.js'
 import { Station } from '../src/station.js'
 import { Life } from '../src/life.js'
 import { scienceView } from '../src/science.js'
@@ -220,4 +221,87 @@ test('o visor olha por oito eixos, aproxima objetos e preserva uma silhueta até
   assert.ok(far.y > 290 && far.size > 0 && far.size < 1)
   const ne = projection(center, 390, 6, 290, 480, 1, 310)
   assert.ok(Math.abs(ne({ x: 70, y: -15 }).x - 195) < 0.01)
+})
+
+test('a mesma meta pode ser guardada ou iniciar uma saída com o reconhecimento ainda instalado', () => {
+  const app = expedition(205, 103), s = app.s
+  app.objectives = true
+  const radio = app.station = new Station(app)
+  radio.send(s, 'firmware', { source: reconnaissance }, 1, 'reconhecimento')
+  app.tick(85)
+  assert.equal(progress(app.view()).title, 'Reconhecimento concluído')
+  const distance = s.distance
+  const text = 'Saia do contêiner e explore o planeta.'
+  radio.send(s, 'objective', { text }, 2, 'guardar')
+  app.tick(6)
+  assert.equal(s.firmware.version, 1)
+  assert.ok(s.body.inside)
+  assert.equal(s.distance, distance)
+  assert.equal(advisorView(s).goal, text)
+  assert.equal(objectiveActivity(radio.view(s)), 'Guardado · Firmware v1 ativo')
+  const prior = structuredClone(s.firmware.memory)
+  const request = { text, activateFrom: 1 }
+  radio.send(s, 'objective', request, 3, 'sair')
+  radio.send(s, 'objective', request, 3, 'sair')
+  assert.equal(s.firmware.version, 1)
+  app.tick(0.05)
+  assert.equal(s.plan.kind, 'passagem')
+  assert.equal(s.plan.entering, false)
+  assert.equal(s.firmware.version, 0)
+  assert.equal(s.firmware.versions[0].source, reconnaissance)
+  assert.deepEqual(s.firmware.memory, prior)
+  assert.equal(advisorView(s).revision, 2)
+  assert.equal(radio.view(s).link.receipts.at(-1).status, 'recebido')
+  assert.equal(objectiveActivity(radio.view(s)), 'Saindo do contêiner')
+  app.tick(8)
+  assert.ok(!s.body.inside && s.distance > distance + 1)
+  assert.equal(objectiveActivity(radio.view(s)), 'Em exploração')
+  assert.ok(advisorView(s).sortie)
+  assert.equal(s.brief.goal, text)
+  radio.send(s, 'firmware', { version: 1 }, 4, 'restaurar')
+  app.tick(1)
+  assert.equal(s.firmware.version, 1)
+  assert.equal(s.firmware.errors, 0)
+})
+
+test('a troca de piloto exige a versão observada e não substitui uma atualização anterior na fila', () => {
+  const app = expedition(2), s = app.s
+  app.objectives = true
+  const radio = app.station = new Station(app)
+  const program = { source: 'orbe 1\nelse -> wait' }
+  radio.send(s, 'firmware', program, 1, 'original')
+  app.tick(1)
+  const text = 'Explore o vale.'
+  for (const args of [{ text, activateFrom: 2 }, { text, activateFrom: true }, { text, activateFrom: 0 },
+    { text, activateFrom: 1, extra: true }, { text: '  ', activateFrom: 1 }])
+    assert.throws(() => radio.send(s, 'objective', args, 2, 'invalida'))
+  radio.send(s, 'firmware', program, 2, 'outra-aba')
+  radio.send(s, 'objective', { text, activateFrom: 1 }, 3, 'versao-vista')
+  app.tick(1)
+  assert.equal(s.firmware.version, 2)
+  assert.equal(advisorView(s).goal, '')
+  const result = radio.view(s).link.receipts.at(-1)
+  assert.equal(result.status, 'recusado')
+  assert.match(result.error, /firmware mudou/)
+})
+
+test('a saída fica pendente na porta durante uma tempestade e só começa a contar no exterior', () => {
+  const app = expedition(205, 103), s = app.s
+  app.objectives = true
+  const radio = app.station = new Station(app)
+  s.weather = 'Tempestade de água'
+  s.climateAt = s.t + 500
+  const start = s.distance
+  radio.send(s, 'objective', { text: 'Explore assim que estiver seguro.' }, 1, 'pendente')
+  app.tick(160)
+  assert.ok(s.pilot.evacuating && s.body.inside)
+  assert.equal(objectiveActivity(app.view()), 'Sob proteção')
+  assert.equal(s.distance, start)
+  assert.equal(s.brief.sortie.start, undefined)
+  assert.ok(advisorView(s).sortie)
+  s.weather = 'Céu aberto'
+  app.tick(12)
+  assert.ok(!s.body.inside && s.distance > start)
+  assert.ok(s.brief.sortie.start >= 365)
+  assert.ok(advisorView(s).sortie)
 })

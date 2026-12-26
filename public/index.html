@@ -97,7 +97,10 @@
       <label for="objective-text">O que o orbe deve priorizar?</label>
       <textarea id="objective-text" maxlength="240" rows="3" placeholder="Procure minerais perto de fraturas úmidas." aria-describedby="objective-note" autocomplete="off"></textarea>
       <p id="objective-note">O JEV recebe o objetivo e as observações do orbe via OpenRouter.</p>
-      <button id="objective-send" class="primary" data-icon="send"><span id="objective-verb"></span></button>
+      <div id="objective-actions">
+        <button id="objective-save" hidden>Só guardar</button>
+        <button id="objective-send" class="primary" data-icon="send"><span id="objective-verb"></span></button>
+      </div>
       <p class="error" role="status"></p>
     </dialog>
     <dialog id="sortie" class="panel" aria-labelledby="sortie-heading">

@@ -178,6 +178,7 @@ dialog.panel::backdrop { background: #04101dbf; backdrop-filter: none }
 #objective { margin-bottom: 0; width: min(93vw, 416px); font-size: 14px }
 #objective::backdrop { background: #06152742 }
 #objective-status { margin-block: 10px; color: #97e4d6 }
+#objective-status.waiting { color: #ffcf89 }
 #objective-route {
   display: flex;
   align-items: center;
@@ -207,7 +208,14 @@ dialog.panel::backdrop { background: #04101dbf; backdrop-filter: none }
 }
 #objective-text:focus { outline: 2px solid #86e4c5 }
 #objective-note { color: #bbd0d8; font-size: 13px; margin: 8px 0 14px }
-#objective-send { width: 100% }
+#objective-actions { display: flex; gap: 10px }
+#objective-save { flex: 0 0 33%; padding-inline: 3px }
+#objective-send { flex: 1; padding-inline: 6px }
+#objective-send svg { flex-shrink: 0 }
+@media (max-width: 350px) {
+  #objective-actions { gap: 6px }
+  #objective-actions button { font-size: 13px }
+}
 @media (max-height: 500px) {
   #objective { padding-block: 8px; margin-block: auto }
   #objective .hd { top: -8px; margin: 0 }

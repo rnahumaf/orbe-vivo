@@ -165,6 +165,20 @@ test('Nival público reúne contas antigas e novas no mesmo planeta e retoma cad
         await waitFor(() => again.state.expedition?.jev)
         assert.equal(again.state.expedition.jev.goal, i === 1 ? goal.args.text : '')
         assert.equal(again.leak, undefined)
+        if (i === 2) {
+          const fw = again.state.expedition.firmware
+          assert.equal(fw.version, 1)
+          const active = { ...goal, args: { text: 'Explore o terreno.', activateFrom: fw.version },
+            serial: 2, nonce: crypto.randomUUID() }
+          const reply = await again.call('command', active)
+          assert.equal(reply.result.link.cursor, 2)
+          await waitFor(() => again.state.expedition.firmware.factory &&
+            again.state.link.receipts.at(-1)?.status === 'recebido')
+          assert.equal(again.state.expedition.jev.goal, active.args.text)
+          assert.equal(again.state.expedition.firmware.versions[0].version, 1)
+          const initial = again.state.expedition.metrics.distance
+          await waitFor(() => !again.state.inside && again.state.expedition.metrics.distance > initial + 0.5, 24000)
+        }
       }
     } finally {
       await mf.dispose()

@@ -11,7 +11,7 @@ import { diary } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
 import { cargoPanel } from './cargo.js'
 import { camera } from './illustration.js'
-import { objectivePanel } from './objective.js'
+import { objectiveActivity, objectivePanel } from './objective.js'
 import { motionCamera } from './orientation.js'
 import { bagLoad, HAND_MAX_ITEMS, stamp, label, clamp } from './land.js'
 import { createSoundscape } from './audio.js'
@@ -87,15 +87,17 @@ function flash(message) {
   $('receipt').hidden = !message
   if (message) timer = setTimeout(() => { $('receipt').hidden = true }, 3800)
 }
-function receipt(link) {
+function receipt(link, force = false) {
   const recent = link?.receipts.at(-1)
   const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', firmware: 'Firmware', objective: 'Objetivo', tool: 'Comando' }
   const format = (r) => (labels[r.op] ?? 'Envio') + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
-  const text = recent ? format(recent) : ''
-  flash(text)
   const key = link?.receipts.map(format).join('\n') ?? ''
-  if (key === receiptKey) return
+  if (!force && key === receiptKey) return
   receiptKey = key
+  // O histórico conserva o recibo do rádio. Na tela, mostre o que o
+  // piloto fez quando a confirmação chegou à reprodução, uma vez só.
+  const action = recent?.op === 'objective' && recent.status === 'recebido' && objectiveActivity(state)
+  flash(action ? 'Objetivo ' + recent.id + ' · ' + action : recent ? format(recent) : '')
   const rows = link?.receipts.slice().reverse().map((r) => {
     const symbol = r.error ? 'alert' : r.status === 'recebido' ? 'check' : 'time'
     const entry = row(symbol, (labels[r.op] ?? 'Envio') + ' ' + r.id, r.status)
@@ -114,8 +116,8 @@ const chart = expeditionMap(api, viewport.cover)
 const deck = mission({ modal, lab, transmit: (args) => lock(() => command('firmware', args)) })
 const objective = objectivePanel({
   modal,
-  transmit: (text, done) => lock(async () => {
-    await command('objective', { text })
+  transmit: (args, done) => lock(async () => {
+    await command('objective', args)
     done()
   }),
 })
@@ -184,7 +186,7 @@ async function command(op, args = {}, redraw = true) {
     response = await api('command', { op, args, run: state?.id, serial,
       nonce: network ? crypto.randomUUID() : undefined })
   } catch (error) {
-    if (transmitted) receipt(state?.link)
+    if (transmitted) receipt(state?.link, true)
     throw error
   }
   if (network || transmitted) {

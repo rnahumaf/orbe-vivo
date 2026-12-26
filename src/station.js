@@ -125,6 +125,8 @@ export class Station {
       if (s.t - (tx.receipts.findLast((r) => r.op === op)?.sent ?? -Infinity) < 5)
         throw new Error('Aguarde cinco segundos antes de mudar o objetivo.')
       args = validateObjective(args)
+      if (args.activateFrom && this.packet(s)?.view.expedition?.firmware.version !== args.activateFrom)
+        throw new Error('O firmware mudou. Confira o piloto ativo antes de reenviar.')
     } else if (op === 'firmware') {
       args = validateFirmware(args)
       if (args.version && !this.packet(s)?.view.expedition?.firmware.versions.some((v) => v.version === args.version))

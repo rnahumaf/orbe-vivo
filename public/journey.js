@@ -16,7 +16,7 @@ when r0 == 1 and r2 < 24 and distance < r1 -> add r2 1 ; explore 20
 else -> set r0 2 ; factory`
 
 const $ = (id) => document.getElementById(id)
-const pending = (r) => r.op === 'firmware' && ['em trânsito', 'aguardando confirmação'].includes(r.status)
+const pending = (r) => ['firmware', 'objective'].includes(r.op) && ['em trânsito', 'aguardando confirmação'].includes(r.status)
 const survey = (fw) => fw.source?.trim() === reconnaissance
 
 // A decisão de exibir uma missão usa somente a imagem já apresentada e os
@@ -41,10 +41,14 @@ export function progress(s) {
     return status('wrench', 'Manutenção', s.inside ? 'No abrigo' : 'Em busca de peças', 'Ver carga', 'build')
   if (s.body.crossing) return status('home', 'Travessia da porta', 'Automática')
   const jev = s.expedition.jev
+  if (fw.factory && jev?.blocked)
+    return status('time', s.inside ? 'Saída bloqueada' : 'Rota bloqueada', 'Tentando novamente')
   if (fw.factory && jev?.home && s.inside)
     return status('home', 'De volta à base', 'Saída concluída', 'Novo objetivo', 'objective')
-  if (fw.factory && jev?.sortie && !s.pilot.recovery)
-    return status('route', 'Nova saída', s.inside ? 'Preparando a saída' : 'Em exploração')
+  if (fw.factory && jev?.sortie && !s.pilot.recovery) {
+    const activity = s.inside ? 'Preparando a saída' : 'Em exploração'
+    return { ...status('route', 'Nova saída', activity), activity }
+  }
   const trip = survey(fw)
   if (s.inside && count >= 3 && phase !== 'prepare' && !s.meteo?.alert &&
       (phase === 'standby' || !trip && s.plan?.kind === 'espera')) {

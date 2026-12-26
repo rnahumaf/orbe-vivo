@@ -172,7 +172,12 @@ function recover(s, emit) {
   const ready = s.root.competition?.records.filter((o) => o.kind === 'probe' && o.credited.includes(s.player)).length >= 3
   const brief = s.firmware?.version ? undefined : s.brief
   const trip = brief?.sortie
-  if (trip && (s.distance - trip.distance >= 40 || s.t - trip.start >= 150)) brief.home = true
+  // A espera por uma porta livre, abrigo ou energia não consome a saída.
+  if (trip && trip.start == null && !p.inside && !damaged && p.solar >= 1.8) {
+    trip.start = s.t
+    trip.distance = s.distance
+  }
+  if (trip?.start != null && (s.distance - trip.distance >= 40 || s.t - trip.start >= 150)) brief.home = true
   if (!damaged && !brief?.home && (!ready || trip)) return false
   const reason = damaged ? 'Chassi em manutenção. Verifique as peças de reposição na base.' :
     brief?.home ? 'Fim da saída. Defina outro objetivo para continuar.' :

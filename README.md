@@ -50,7 +50,11 @@ Abra [Nival](https://orbe-vivo.rnahumaf.workers.dev/) no Safari ou em outro nave
 
 **Já tinha conta?** Abra Nival no navegador em que ainda está conectado. A estação mostra o nome da conta e oferece **Definir minha senha**. Se estiver desconectado, escolha **Já tenho um link pessoal** e cole o link completo. Sem sessão nem link, peça uma recuperação ao administrador. Criar outra conta inicia outra expedição. A [missão original](https://orbe-vivo.rnahumaf.workers.dev/?mundo=original) continua disponível para as contas anteriores.
 
-No mundo compartilhado, o **JEV 1.16** ajuda o piloto de fábrica assim que o orbe sai do módulo. Toque no indicador superior para abrir **Objetivo do orbe** e escrever uma prioridade de até 240 caracteres, como “Investigue fraturas úmidas a leste e volte se houver risco”. Toque em **Enviar objetivo**. O painel mostra a última decisão aplicada. Apague o texto e confirme para voltar à prospecção padrão. Após três análises, um novo objetivo inicia outra saída. O orbe começa o retorno ao atingir 40 m ou 150 s, ou antes por decisão do piloto.
+No mundo compartilhado, o **JEV 1.16** ajuda o piloto de fábrica assim que o orbe sai do módulo. Toque no indicador superior para abrir **Objetivo do orbe** e escrever uma prioridade de até 240 caracteres, como “Investigue fraturas úmidas a leste e volte se houver risco”. Com o JEV ativo, toque em **Enviar objetivo**. Apague o texto e confirme para voltar à prospecção padrão.
+
+Se o indicador mostrar **Piloto local** após o reconhecimento ou com um firmware próprio, abra o mesmo painel. **Ativar JEV e enviar** devolve a condução ao piloto de fábrica e aplica o objetivo em uma única transmissão. O programa anterior fica disponível em **Programar → Transmissão**. **Só guardar** grava o texto e mantém o programa atual no controle.
+
+Na tela da missão, acompanhe a ação ou o motivo da espera. O recibo **recebido** no rádio confirma a entrega. Após três análises, o envio ao piloto de fábrica inicia outra saída. O percurso começa fora do contêiner. O orbe inicia o retorno ao atingir 40 m ou 150 s, ou antes por decisão do piloto.
 
 O Worker envia ao JEV, via OpenRouter, o objetivo e observações do orbe, incluindo uma imagem da memória local. Evite informações pessoais. O programa que você instalar tem prioridade e desativa as consultas. Sem conexão, serviço ou cota, o piloto local continua a missão. A fase tem [limites diários de uso](docs/cloudflare.md#limites-de-gasto).
 

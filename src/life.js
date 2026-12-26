@@ -251,13 +251,16 @@ export class Life {
       emit('voz', { texto: message(args.text) })
     } else if (op === 'objective') {
       if (s.end || s.root.exoplanet !== 1) throw new Error('Orbe indisponível.')
-      setObjective(s, args)
-      if (!s.firmware?.version && !s.pilot.evacuating && s.pilot.recovery && s.body.inside &&
+      setObjective(s, args, emit)
+      if (!s.firmware?.version && !s.pilot.evacuating && !s.body.desligado &&
           s.body.integridade > 45 && s.body.oxidacao < 25) {
-        if (s.plan?.kind === 'espera') interrupt(s, emit, 'Novo objetivo')
+        const returning = s.pilot.recovery || args.activateFrom
+        if (s.plan?.kind === 'espera' || s.plan?.retry || returning && s.plan?.kind === 'deslocamento')
+          interrupt(s, emit, 'Novo objetivo')
         delete s.pilot.recovery
       }
-      emit('piloto', { texto: s.brief.goal ? 'Objetivo registrado a bordo.' : 'Objetivo de fábrica restaurado.' })
+      emit('piloto', { texto: !s.brief.goal ? 'Objetivo de fábrica restaurado.' :
+        s.firmware?.version ? 'Objetivo guardado. O programa continua ativo.' : 'Objetivo registrado a bordo.' })
     } else if (op === 'firmware') {
       if (s.end) throw new Error('Orbe inoperante.')
       installFirmware(s, args, emit)
