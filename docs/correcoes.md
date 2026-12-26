@@ -104,9 +104,16 @@ As marcações cobrem a implementação e as verificações descritas na [valida
 - [x] Preservar a última observação individual, escurecer o terreno fora do alcance e consultar trechos arquivados pela câmera de memória.
 - [x] Ajustar a resolução 3D conforme o custo dos quadros móveis e medir separadamente o navegador e a apresentação de novos quadros.
 
+## Fluidez na estação
+
+- [x] Medir a primeira sessão no Safari do iPhone e reproduzir o salto ao caminhar e girar com capturas de um segundo.
+- [x] Transmitir a trajetória dos passos de 50 ms, acumular dois segundos no navegador e separar a câmera da espera pelo diário.
+- [x] Conferir a integridade das imagens da oficina antes e depois e medir a cadência de poses distintas em movimento.
+- [x] Descartar efeitos de áudio de trechos interrompidos e consultas de uma abertura anterior do Observatório.
+
 ## Próximas verificações
 
-- [ ] Conferir em iPhone físico o áudio, a volta do bloqueio de tela, a rotação e a taxa de quadros. A emulação WebKit ficou abaixo de 60 FPS.
+- [ ] Medir a nova reprodução no iPhone físico a 60 FPS e p95 abaixo de 20 ms durante percurso e giro. Conferir áudio, volta do bloqueio de tela e rotação. O WebKit do Windows ficou abaixo de 60 FPS.
 - [ ] Medir uma sessão remota prolongada de dois jogadores. Reduzir gravações, tempo de compactação e custo de recuperar períodos longos antes de aumentar a lotação.
 - [ ] Validar a qualidade das respostas de um modelo real com memória e telemetria. O teste com modelo pequeno local errou unidades. O Worker segue sem chamadas pagas.
 

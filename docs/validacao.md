@@ -152,4 +152,27 @@ Durante um arrasto de 11,16 s em ambos os clientes, o Chrome apresentou 57,3 qua
 
 Na versão final, o Worker aceitou as amostras do Chrome e do WebKit no D1. Em 8,007 s de arrasto, o WebKit no Windows registrou 29,85 quadros 3D/s, intervalo p95 de 47 ms e nenhuma pausa de 100 ms ou mais. A área do navegador era 390 × 844 e a superfície 3D, 369 × 497. O teste usou dois clientes simultâneos. Ao fim, as duas contas temporárias e as cinco amostras de teste foram removidas.
 
-O Safari no iPhone físico ainda precisa de medição. Para repetir, abra a estação com `?medir=1` e mantenha cada modo em movimento por pelo menos 15 s. O ensaio separa intervalos de animação do navegador e apresentações da câmera. Uma mudança de modo, orientação ou resolução inicia uma nova amostra. O teste não força quadros em uma cena parada.
+## Movimento entre transmissões
+
+O Safari do iPhone físico registrou seis intervalos de 8 s na superfície, com janela de 390 × 645 e fator 1,15, antes desta mudança. O navegador ofereceu de 59,04 a 59,97 oportunidades de desenho por segundo. A câmera desenhou 16,48 e 23,97 quadros/s nos dois primeiros intervalos, com p95 de 215 e 202 ms e 32 e 24 pausas de pelo menos 100 ms. Nos quatro seguintes desenhou de 59,68 a 59,97 quadros/s com p95 de 18 ms. Essa versão não contava mudanças de posição. A quantidade de desenhos não basta para confirmar a fluidez do percurso.
+
+O [ensaio de renderização](../tools/render-bench.mjs) repete o mesmo percurso da oficina, com o motor local, para o commit `f61f44a` e a árvore atual. Com Playwright Core instalado, indique o diretório do módulo em `ORBE_PLAYWRIGHT` e, se quiser capturas, uma pasta fora do projeto em `ORBE_EVIDENCE`.
+
+```powershell
+node tools/render-bench.mjs f61f44a webkit global,visor,known
+node tools/render-bench.mjs f61f44a chrome global,visor
+```
+
+Cada célula mostra **poses diferentes por segundo e intervalo p95 em ms**. O ensaio mede a pose fornecida ao desenho, sem leitura dos pixels físicos da tela. Os dois trechos com capturas espaçadas duram 4 s cada. O trecho a 5 Hz dura 5 s. Os intervalos de aquecimento e a reserva de 2 s ficam fora da medição.
+
+| Vista | Andando a 1 Hz, antes → depois | Girando a 1 Hz, antes → depois | Andando a 5 Hz, antes → depois |
+| --- | --- | --- | --- |
+| WebKit Windows, superfície | 1 / 1.006 → 34,5 / 36 | 1 / 1.008 → 35,5 / 34 | 26,6 / 46 → 34 / 37 |
+| WebKit Windows, visor | 1 / 999 → 39,25 / 33 | 1 / 1.011 → 40 / 30 | 35,2 / 36 → 40,6 / 31 |
+| WebKit Windows, memória | 1 / 1.001 → 36,25 / 32 | 1 / 1.007 → 38,5 / 31 | 36 / 37 → 36,2 / 34 |
+| Chrome 1080p, superfície | 1 / 1.005 → 88,25 / 22,7 | 1 / 1.006 → 117,75 / 9,7 | 98,4 / 12,5 → 92,2 / 19,3 |
+| Chrome 1080p, visor | 1 / 999 → 120 / 8,5 | 1 / 1.012 → 120 / 8,4 | 120 / 8,8 → 120 / 8,7 |
+
+As cinco capturas iniciais, na mesma pose com as texturas carregadas, coincidiram byte a byte antes e depois. Durante o movimento o WebKit ajustou a resolução de acordo com a carga, entre 0,75 e 1,15. Os números representam uma passagem pareada em uma máquina compartilhada. Na superfície do Chrome houve piora no trecho a 5 Hz e o p95 excedeu 20 ms no primeiro trecho. No WebKit a contagem durante o giro variou de 28 a 47 poses/s entre ensaios de superfície e visor. O custo síncrono p95 da preparação de cada desenho ficou entre 1 e 2 ms na passagem final do WebKit. A composição, o processamento da GPU e o tempo até a apresentação física ficam fora desse custo.
+
+Para medir a nova versão no aparelho, abra a estação com `?medir=1` e mantenha cada modo em movimento por pelo menos 15 s. Uma mudança de modo, orientação ou resolução inicia uma nova amostra. O teste não força quadros em repouso. O objetivo de 60 FPS com p95 abaixo de 20 ms no iPhone continua em verificação.

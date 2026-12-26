@@ -122,9 +122,14 @@ test('WebKit agrupa o giro, reaproveita a sombra e compõe no canvas 2D após a 
   assert.equal(pedidos.length, 1)
   responder(pedidos[0])
   desenhar()
-  assert.deepEqual(dados, { copias: [[971, 448], [971, 448]], uploads: 3, sombras: 3, quadros: 4 })
+  assert.deepEqual(dados, { copias: [[971, 448], [971, 448]], uploads: 2, sombras: 3, quadros: 4 })
   assert.equal(apresentados.length, 4)
   assert.deepEqual(apresentados.at(-1), [971, 448, 'global', 1.15])
+  const girado = { ...estado, paused: true, body: { ...estado.body, angle: 0.2 } }
+  view.update(mapa, girado, 'global', 1, null, 0.01)
+  desenhar()
+  assert.equal(dados.uploads, 3)
+  assert.equal(dados.sombras, 4)
   ocioso()
 })
 

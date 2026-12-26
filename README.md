@@ -26,7 +26,7 @@ Abra [o convite local](http://127.0.0.1:8787/#convite=local) em dois perfis de n
 
 No computador, abra **Comandos do orbe** no rádio lateral. Em telas estreitas, alterne **Rádio** e **Comandos** abaixo da cena. Arraste o terreno com um dedo e use dois para ampliar e girar. O **Observatório** compara as últimas leituras recebidas. O Worker funciona com o piloto de fábrica, sem chaves de IA. O rádio informa quando não há modelo para responder.
 
-Os comandos e mensagens levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação mostra a idade da imagem, o estado do sinal e o recibo. A tempestade pode interromper a transmissão. O piloto continua trabalhando.
+Os comandos e mensagens levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação web mostra a primeira foto assim que chega e acumula cerca de 2 s de movimento para suavizar oscilações da rede. Em boas condições, espere cerca de 32 s entre o envio e a confirmação do orbe. A idade da imagem inclui essa reserva. Se o sinal cair, a estação para na última pose recebida e o piloto continua trabalhando.
 
 O endereço 127.0.0.1 só atende o computador local. No iPhone, use o endereço HTTPS da estação online. Veja [publicação, limites e custos da sala](docs/cloudflare.md). O planeta do Worker e as missões do servidor Windows usam bancos independentes.
 

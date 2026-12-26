@@ -21,6 +21,7 @@ const assets = new Map(
     'atlas.js',
     'benchmark.js',
     'link.js',
+    'playback.js',
     'delta.js',
     'observatory.js',
     'expedicao.mp3',

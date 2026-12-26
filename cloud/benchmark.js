@@ -3,13 +3,18 @@ import { failure, respond } from './auth.js'
 const fields = ['browser', 'mode', 'orientation', 'viewport_w', 'viewport_h', 'canvas_w', 'canvas_h',
   'factor', 'active_ms', 'raf_count', 'draw_count', 'raf_fps', 'draw_fps', 'raf_p95_ms', 'draw_p95_ms',
   'raf_pauses', 'draw_pauses']
-const insert = 'INSERT INTO measurements(bucket,' + fields.join(',') + ') VALUES(?' + ',?'.repeat(fields.length) + ')'
+const motion = ['pose_count', 'pose_p95_ms', 'pose_pauses', 'captures', 'render_p95_ms']
+const columns = [...fields, ...motion]
+const insert = 'INSERT INTO measurements(bucket,' + columns.join(',') + ') VALUES(?' + ',?'.repeat(columns.length) + ')'
 const limit = 768
 const integer = (n, min, max) => Number.isSafeInteger(n) && n >= min && n <= max
 const decimal = (n, max) => Number.isFinite(n) && n >= 0 && n <= max && Math.round(n * 100) / 100 === n
 
 function valid(data) {
-  if (!data || Object.keys(data).length !== fields.length || !fields.every((key) => Object.hasOwn(data, key)) ||
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return false
+  const extended = Object.hasOwn(data, 'pose_count')
+  const expected = extended ? columns : fields
+  if (Object.keys(data).length !== expected.length || !expected.every((key) => Object.hasOwn(data, key)) ||
       !['safari-iphone', 'webkit', 'outro'].includes(data.browser) ||
       !['visor', 'global', 'known'].includes(data.mode) ||
       !['viewport_w', 'viewport_h', 'canvas_w', 'canvas_h'].every((key) => integer(data[key], 1, 16384)) ||
@@ -21,6 +26,14 @@ function valid(data) {
         data[stream + '_fps'] !== Math.round(count * 100000 / data.active_ms) / 100 ||
         !integer(data[stream + '_pauses'], 0, count) ||
         (p95 === null ? count > 1 : !count || !decimal(p95, 120000))) return false
+  }
+  if (extended) {
+    const changes = Math.max(0, data.draw_count - 1)
+    if (!integer(data.pose_count, 0, changes) || !integer(data.captures, 0, changes)) return false
+    const intervals = Math.max(0, data.pose_count - 1)
+    if (!integer(data.pose_pauses, 0, Math.min(intervals, Math.floor(data.active_ms / 100))) ||
+        (intervals ? !decimal(data.pose_p95_ms, data.active_ms + 0.5) : data.pose_p95_ms !== null) ||
+        (data.draw_count ? !decimal(data.render_p95_ms, 120000) : data.render_p95_ms !== null)) return false
   }
   return true
 }
@@ -49,7 +62,7 @@ export async function measure(req, env, session) {
   const minute = Math.floor(Date.now() / 60000)
   await db.batch([
     db.prepare('DELETE FROM measurements WHERE bucket <= ?').bind(minute - 360),
-    db.prepare(insert).bind(minute, ...fields.map((key) => data[key])),
+    db.prepare(insert).bind(minute, ...columns.map((key) => data[key] ?? null)),
   ])
   return respond({ ok: true })
 }

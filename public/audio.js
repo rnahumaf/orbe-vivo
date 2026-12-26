@@ -26,7 +26,13 @@ function wheelSpeed(p, acoustic) {
 }
 
 function sameRun(last, s) {
-  return last && last.sceneId === s.sceneId && last.player === s.player && last.t <= s.t
+  return last && last.sceneId === s.sceneId && last.player === s.player && last.t <= s.t &&
+    (!s.playback || s.t === last.t || last.playback?.next?.t === s.t)
+}
+function repeated(last, s) {
+  // O primeiro trecho parte da foto mostrada ao preencher a reserva.
+  // Quando ele começa, retome o motor e anote o próximo instante.
+  return last?.t === s.t && (!s.playback?.next || last.playback?.next)
 }
 
 // WebKit de alguns ambientes oferece apenas o elemento de mídia. Nesse
@@ -65,7 +71,7 @@ function singleChannel() {
     update(s) {
       if (!enabled || !s.acoustic || s.paused || s.ended || s.link.signal === 'Sinal interrompido') return silence()
       if (last && !sameRun(last, s)) silence()
-      if (s.t === last?.t) return
+      if (repeated(last, s)) return
       const p = s.body
       if (last && p.impactAt > last.t) play('hit')
       else if (last && p.servoAt > last.t) play('servo')
@@ -140,7 +146,7 @@ export function createSoundscape() {
       silence()
       nextThunder = 0
     }
-    if (last?.t === s.t) return
+    if (repeated(last, s)) return
     clearTimeout(freeze)
     // Um recibo repetido não pode religar o som de uma exposição vencida.
     freeze = setTimeout(() => {

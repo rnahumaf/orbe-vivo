@@ -1,4 +1,5 @@
 import { applyDelta } from './delta.js'
+import { Playback } from './playback.js'
 
 const $ = (id) => document.getElementById(id)
 async function account(path, data) {
@@ -131,6 +132,11 @@ export function connectStation(refresh, status) {
   let binding, confirmed, previous, atlas
   const pending = new Map()
   const link = { request, start, state: null, scene: null, mode: 'global' }
+  const playback = new Playback((state, scene = link.scene) => {
+    link.state = state
+    link.scene = scene
+    refresh()
+  })
   function issue(item) {
     clearTimeout(item.timer)
     const ws = socket
@@ -140,6 +146,8 @@ export function connectStation(refresh, status) {
     }, 8000)
   }
   async function request(path, body) {
+    if ((path.startsWith('records?') || path.startsWith('atlas?')) && Number.isFinite(link.state?.t))
+      path += '&at=' + link.state.t
     if (!path.startsWith('atlas?')) return exchange(path, body)
     const base = atlas, ws = socket
     const packet = await exchange(path + '&since=' + (base?.version ?? 0))
@@ -168,6 +176,7 @@ export function connectStation(refresh, status) {
     }
   }
   function stop(text) {
+    playback.reset()
     active = false
     generation++
     clearTimeout(reconnect)
@@ -209,6 +218,7 @@ export function connectStation(refresh, status) {
     // No Safari, close pode só ser entregue depois de a página voltar do
     // segundo plano. Desvincule agora e ignore qualquer evento atrasado.
     previous = ws
+    playback.reset()
     confirmed = socket = null
     clearInterval(watchdog)
     if (ws.readyState <= WebSocket.OPEN) ws.close(4000)
@@ -221,6 +231,9 @@ export function connectStation(refresh, status) {
     clearTimeout(reconnect)
     generation++
     atlas = null
+    // Base de transporte privada. A tela e os comandos só leem a
+    // apresentação sincronizada, nunca a ponta mais nova dos deltas.
+    let state, scene
     const url = new URL('/api/radio', location.href)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     let ws
@@ -244,10 +257,11 @@ export function connectStation(refresh, status) {
             binding = msg.binding
             previous = null
             confirmed = ws
-            if (!msg.scene) link.scene = null
+            playback.reset()
+            if (!msg.scene) scene = null
           }
-          link.state = applyDelta(link.state, msg.state)
-          if (msg.scene) link.scene = applyDelta(link.scene, msg.scene)
+          state = applyDelta(state, msg.state)
+          if (msg.scene) scene = applyDelta(scene, msg.scene)
           if (msg.state.snapshot) {
             attempts = 0
             document.body.classList.remove('opening', 'disconnected')
@@ -256,7 +270,7 @@ export function connectStation(refresh, status) {
             if (!['global', 'visor', 'known'].includes(link.mode))
               request('mode?mode=' + link.mode).catch(() => {})
           }
-          refresh()
+          playback.push(state, scene, msg.motion)
           return
         }
         const item = pending.get(msg.id)
@@ -264,7 +278,10 @@ export function connectStation(refresh, status) {
         clearTimeout(item.timer)
         pending.delete(item.id)
         if (msg.error) item.reject(new Error(msg.error))
-        else item.resolve(msg.result)
+        else {
+          if (item.command && msg.result?.link?.receipts) msg.result.link = playback.command(msg.result.link)
+          item.resolve(msg.result)
+        }
       } catch { disconnected(ws) }
     }
     ws.onclose = (event) => disconnected(ws, event.code)

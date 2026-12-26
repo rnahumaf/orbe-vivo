@@ -1,7 +1,7 @@
 import { gravel } from './gravel.js'
 import { alcanceVisual, cell, clamp, dist, label, LIMITE_DEPOSITO, radius, relevo, tile, vivo } from './land.js'
 import { sky } from './environment.js'
-import { moisture, terrain } from './soil.js'
+import { moisture, spacing, terrain } from './soil.js'
 import { appearance, faseVegetal } from './nature.js'
 import { loadGroundMaterials } from './materials.js'
 import { buildWorldMeshes, emitirObjeto, MeshBatch, rememberedCell, VERTEX_STRIDE, visibleObjects } from './mesh3d.js'
@@ -77,7 +77,7 @@ function malha(gl, dinamica, instanciar = false) {
   }
 }
 
-function paisagemGL(gl) {
+function paisagemGL(gl, requestScene) {
   // Enfileire todos os programas antes da primeira consulta que espera
   // pela compilação. O céu do visor fica pronto junto com a superfície.
   const programas = [programa(gl, CEU_VS, CEU_FS), programa(gl, MESH3D_VS, MESH3D_FS), programa(gl, SOMBRA_VS, SOMBRA_FS)]
@@ -86,7 +86,7 @@ function paisagemGL(gl) {
   const pedras = malha(gl, false, true)
   pedras.carregar(gravel())
   const [sky, cena, sombra] = programas.map((p) => uniformes(gl, p))
-  const texturas = loadGroundMaterials(gl)
+  const texturas = loadGroundMaterials(gl, requestScene)
   const mapa = gl.createFramebuffer(), profundidade = gl.createTexture()
   texturas.push({ uniform: 'profundidade', texture: profundidade })
   const lado = globalThis.matchMedia?.('(pointer: coarse)').matches ? 768 : 1536
@@ -219,6 +219,59 @@ export function atmosfera(s) {
 const alturas = { ruina: 26, conteiner: medidasConteiner.altura, carcaca: 7, turbina_eolica: 31, painel_solar: 7, condensador: 9 }
 const vision = (cena, s) => s.visionRadius ?? cena.visionRadius ?? alcanceVisual(s)
 const physicalLayers = ['items', 'tiles', 'tracks', 'drift', 'soil', 'wear', 'moisture']
+// Os deltas preservam a identidade dos ramos intactos. Em uma nova base
+// recebida por inteiro, compare só os ramos que alimentam a malha.
+function same(a, b) {
+  if (a === b) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!same(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const keys = Object.keys(a), other = Object.keys(b)
+  if (keys.length !== other.length) return false
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]
+    if (key !== other[i] || !same(a[key], b[key])) return false
+  }
+  return true
+}
+
+const detail = (d) => d < 68 ** 2 ? 3 : d < 80 ** 2 ? 2 : d <= 145 ** 2 ? 1 : 0
+// O sombreamento acompanha a pose continuamente. A geometria só depende
+// do lado de cada limite em que estão os vértices, as células e os objetos.
+function poseAffectsMesh(before, after) {
+  const a = before.body, b = after.body, visor = after.visor
+  if (a.x === b.x && a.y === b.y && (visor || (before.visionRadius === after.visionRadius && a.desligado === b.desligado)))
+    return false
+  if (!visor && a.desligado !== b.desligado) return true
+  if (Math.abs(a.x - b.x) > spacing || Math.abs(a.y - b.y) > spacing) return true
+  if (!visor && after.seen && !b.desligado) {
+    const crossed = (o) => (dist(a, o) <= before.visionRadius) !== (dist(b, o) <= after.visionRadius)
+    if (after.items.some(crossed)) return true
+    for (const id in after.seen) if (crossed(after.seen[id])) return true
+  }
+  const mapped = !visor && after.known
+  const radius = mapped ? Math.max(before.visionRadius, after.visionRadius) + spacing : 145
+  if (radius > 160) return true
+  const x0 = Math.floor((Math.min(a.x, b.x) - radius) / spacing) * spacing
+  const y0 = Math.floor((Math.min(a.y, b.y) - radius) / spacing) * spacing
+  const x1 = Math.max(a.x, b.x) + radius, y1 = Math.max(a.y, b.y) + radius
+  for (let y = y0; y <= y1; y += spacing) {
+    const dyA = (y - a.y) ** 2, dyB = (y - b.y) ** 2
+    for (let x = x0; x <= x1; x += spacing) {
+      if (mapped) {
+        const past = rememberedCell(before, x, y)
+        if (past !== rememberedCell(after, x, y)) return true
+        if (past) continue
+      }
+      if (detail((x - a.x) ** 2 + dyA) !== detail((x - b.x) ** 2 + dyB)) return true
+    }
+  }
+  return false
+}
 const sensorView = (cena, s, modo) => ({
   body: s.body, visionRadius: vision(cena, s), visor: modo === 'visor', items: cena.items, known: cena.known, seen: cena.seen,
 })
@@ -294,33 +347,60 @@ function inspecionar(x, y, cena, s, modo, inclinacao, angulo) {
 }
 const percentual = (valor) => (valor * 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 
+// Entradas geométricas de robo3D. O tempo só move as pinças durante
+// uma ação. Um recibo, a carga elétrica e o relógio não mudam a malha.
+function robotPose(s, body, phase = 0) {
+  const p = s.body, grip = p.grasp, work = s.plan?.kind === 'escavação' || s.plan?.kind === 'desmontagem'
+  const giro = p.inside ? medidasConteiner.giro : (body.angle ?? p.angle ?? 0) - Math.PI / 2
+  const tilt = body.pitch == null ? p : body
+  return [
+    body.x, body.y, p.inside ? p.z : body.z ?? p.z, giro, Boolean(p.inside),
+    body.spinL ?? p.spinL ?? phase, body.spinR ?? p.spinR ?? phase,
+    Boolean(p.pitch || p.roll), tilt.pitch, tilt.roll, headTurn(s, giro),
+    p.oxidacao, p.integridade, p.dust, p.bagWorn, p.items, Boolean(p.desligado || s.ended),
+    s.other, s.distant, grip, grip || work ? s.t : undefined, work,
+  ]
+}
+
 // Os outros robôs recebem uma malha por amostra de rede. A placa gráfica
 // interpola a pose de cada um nos quadros intermediários, também nas sombras.
 function updatePeers(peers, s, origin, center, memory, now, rangeLimit) {
   const { batch } = peers
-  peers.changed = peers.team !== s.team || origin.x !== batch.origin?.x || origin.y !== batch.origin?.y ||
+  const check = peers.team !== s.team || peers.player !== s.player || peers.time !== s.t ||
+    origin.x !== batch.origin?.x || origin.y !== batch.origin?.y ||
     peers.memory !== memory || peers.rangeLimit !== rangeLimit || peers.px !== s.body.x || peers.py !== s.body.y ||
     Math.hypot(center.x - peers.x, center.y - peers.y) > 60
-  if (peers.changed) {
-    const previous = peers.members
-    peers.members = []
-    batch.reset()
-    batch.origin = origin
+  peers.changed = false
+  if (check) {
+    const models = [], key = [origin.x, origin.y]
     if (!memory) for (const member of s.team ?? []) {
       const target = member.body
       const range = dist(member, center)
       if (member.player === s.player || target.inside || range > 275 || dist(s.body, target) > rangeLimit) continue
-      const start = batch.count
-      robo3D(batch, { body: target, t: s.t, other: true, distant: range > 52, ended: member.ended }, target)
-      const last = previous.find((p) => p.player === member.player)?.pose
-      const from = last && !s.paused && Math.hypot(last.x - target.x, last.y - target.y) < 14 ? last : target
-      const delta = target.angle - from.angle
-      peers.members.push({ player: member.player, target, start, end: batch.count, from,
-        rotation: Math.atan2(Math.sin(delta), Math.cos(delta)) })
+      const model = { body: target, t: s.t, other: true, distant: range > 52, ended: member.ended }
+      models.push({ player: member.player, model })
+      key.push(member.player, robotPose(model, target))
     }
-    Object.assign(peers, { team: s.team, memory, at: now, x: center.x, y: center.y, rangeLimit, px: s.body.x, py: s.body.y })
+    if (!same(peers.key, key)) {
+      const previous = peers.members
+      peers.members = []
+      batch.reset()
+      batch.origin = origin
+      for (const { player, model } of models) {
+        const target = model.body, start = batch.count
+        robo3D(batch, model, target)
+        const last = previous.find((p) => p.player === player)?.pose
+        const from = last && !s.paused && Math.hypot(last.x - target.x, last.y - target.y) < 14 ? last : target
+        const delta = target.angle - from.angle
+        peers.members.push({ player, target, start, end: batch.count, from,
+          rotation: Math.atan2(Math.sin(delta), Math.cos(delta)) })
+      }
+      Object.assign(peers, { changed: true, key, at: now })
+    }
+    Object.assign(peers, { team: s.team, player: s.player, time: s.t, memory, x: center.x, y: center.y, rangeLimit, px: s.body.x, py: s.body.y })
   }
-  const t = Math.min(1, (now - peers.at) / 88)
+  if (!peers.changed && !peers.active) return peers
+  const t = s.paused ? 1 : Math.min(1, (now - peers.at) / 88)
   peers.active = false
   for (const peer of peers.members) {
     const { from, target, rotation } = peer
@@ -332,26 +412,43 @@ function updatePeers(peers, s, origin, center, memory, now, rangeLimit) {
   return peers
 }
 
-function montarMoveis(lote, cena, s, corpo, fase, vista) {
-  const { rotores, vento, memoria, visor, local, centro, alcance, rangeLimit } = vista
+function accessories(cena, s, corpo, rotores, vento, memoria, rangeLimit) {
+  const props = { rotors: [], scouts: [], cables: [] }
+  if (rotores.length) {
+    props.wind = vento
+    props.time = vento < 75 ? s.t : 0
+    for (const o of rotores) props.rotors.push([o, altitude(cena, o.x, o.y)])
+  }
+  if (!memoria) {
+    for (const scout of s.scouts ?? []) {
+      if (dist(s.body, scout) <= rangeLimit) props.scouts.push(scout)
+    }
+    for (const member of s.team ?? []) {
+      if (!member.body.tow || dist(s.body, member.body) > rangeLimit) continue
+      const item = cena.items.find((o) => o.id === member.body.tow.id)
+      if (!item || dist(s.body, item) > rangeLimit) continue
+      const p = member.player === s.player ? corpo : member.body
+      const q = contact(p, -4, 0)
+      props.cables.push([q.x, q.y, p.z, item.x - q.x, item.y - q.y, altitude(cena, item.x, item.y)])
+    }
+  }
+  return props
+}
+
+function montarMoveis(lote, s, corpo, fase, props, vista) {
+  const { memoria, visor, local, centro, alcance, rangeLimit } = vista
   lote.reset()
-  for (const o of rotores)
-    emitirObjeto(lote, o, { seed: s.seed, tempo: s.t, vento, z: altitude(cena, o.x, o.y) })
+  for (const [o, z] of props.rotors)
+    emitirObjeto(lote, o, { seed: s.seed, tempo: props.time, vento: props.wind, z })
   if (!memoria) {
     if (local) for (const member of s.team ?? []) {
       if (member.player === s.player || member.body.inside || dist(member, centro) > alcance || dist(s.body, member.body) > rangeLimit) continue
       robo3D(lote, { body: member.body, t: s.t, other: true, distant: dist(member, centro) > 52, ended: member.ended }, member.body)
     }
-    for (const scout of s.scouts ?? []) {
-      if (dist(s.body, scout) <= rangeLimit) emitirObjeto(lote, scout, { z: scout.z })
-    }
-    for (const member of s.team ?? []) {
-      const p = member.player === s.player ? corpo : member.body
-      const item = member.body.tow && cena.items.find((o) => o.id === member.body.tow.id)
-      if (!item || dist(s.body, member.body) > rangeLimit || dist(s.body, item) > rangeLimit) continue
-      const q = contact(p, -4, 0)
-      const m = new Montagem(lote, q.x, q.y, 0)
-      m.tubo([0, 0, p.z + 3], [item.x - q.x, item.y - q.y, altitude(cena, item.x, item.y) + 0.9], 0.18, 0x4c4c47)
+    for (const scout of props.scouts) emitirObjeto(lote, scout, { z: scout.z })
+    for (const [x, y, z, dx, dy, base] of props.cables) {
+      const m = new Montagem(lote, x, y, 0)
+      m.tubo([0, 0, z + 3], [dx, dy, base + 0.9], 0.18, 0x4c4c47)
     }
   }
   const inicioRobo = lote.count
@@ -362,33 +459,48 @@ function montarMoveis(lote, cena, s, corpo, fase, vista) {
 export function createRealisticRenderer(canvas, local = false, requestScene) {
   const touch = globalThis.matchMedia?.('(pointer: coarse)').matches
   const gl = !local && canvas.getContext('webgl2', { antialias: !touch, alpha: false })
-  let pintar = gl ? paisagemGL(gl) : paisagemLocal(canvas)
+  let pintar = gl ? paisagemGL(gl, requestScene) : paisagemLocal(canvas)
   const estaticos = new MeshBatch(180000), dinamicos = new MeshBatch(14000)
   const peers = { batch: new MeshBatch(1000), members: [] }
   estaticos.blocks = new Map()
   if (gl) estaticos.pebbles = []
-  let anterior, ultimoModo, limites, cenario, corte, chave, ultimaPose, inicioRobo
+  let anterior, ultimoModo, limites, cenario, corte, chave, ultimaPose, inicioRobo, sensor, mundo, seed
   let worker, busy = false, queued, result, reuse, version = 0, lost = false, enviado
+  let requestId = 0, uploaded = 0, reuseId = 0
+  function recycle(data) {
+    reuse = data.data
+    reuseId = data.requestId ?? 0
+  }
   const send = (request) => {
     const { view } = request
     const reset = !enviado || view.id !== enviado.id || view.seed !== enviado.seed
     // Calcule as diferenças no envio, pois uma requisição mais recente
     // pode substituir uma que ainda aguarda a vez na fila.
     const changes = {}
-    for (const key in view) if (reset || view[key] !== enviado[key]) changes[key] = view[key]
+    for (const key in view) if (reset || !same(view[key], enviado[key])) changes[key] = view[key]
     busy = true
-    worker.postMessage({ ...request, reset, view: changes, reuse }, reuse ? [reuse.buffer] : [])
+    // A última resposta pode ainda estar aguardando o próximo quadro.
+    // Identifique separadamente o buffer cedido e a malha já enviada à GPU.
+    worker.postMessage({ ...request, reset, view: changes, requestId: ++requestId, uploaded, reuseId, reuse },
+      reuse ? [reuse.buffer] : [])
     enviado = view
     reuse = undefined
+    reuseId = 0
   }
   if (gl && typeof Worker !== 'undefined') {
     worker = new Worker(new URL('./mesh-worker.js', import.meta.url), { type: 'module' })
     worker.onmessage = ({ data }) => {
       busy = false
-      if (data.version === version) {
+      if (data.version !== version || lost) {
+        if (!reuse) recycle(data)
+      } else if (data.unchanged && cenario && !result && same(data.rotores, cenario.rotores)) {
+        cenario = data
+        uploaded = data.requestId
+        recycle(data)
+      } else {
         result = data
         requestScene?.()
-      } else if (!reuse) reuse = data.data
+      }
       if (queued) send(queued)
       queued = undefined
     }
@@ -403,12 +515,14 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault()
     lost = true
+    version++
+    uploaded = 0
+    result = queued = enviado = null
   })
   canvas.addEventListener('webglcontextrestored', () => {
-    pintar = paisagemGL(gl)
+    pintar = paisagemGL(gl, requestScene)
     lost = false
     anterior = null
-    peers.team = null
     requestScene?.()
   })
   return {
@@ -433,22 +547,41 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
         area.x + area.width > limites.x + limites.width - 38 || area.y + area.height > limites.y + limites.height - 38
       // Use a pose confirmada para recortar a memória. As poses intermediárias
       // só deslocam o sensor no shader, sem refazer a malha a cada quadro.
-      const atual = [s.seed, s.inside?.id, s.ambienteEm, !visor && s.body.x, !visor && s.body.y,
-        !visor && rangeLimit, !worker || cena === s ? s.changed + '/' + s.turn : ''].join(':')
-      const novoMundo = !anterior || anterior.id !== cena.id || anterior.seed !== cena.seed
-      const mudouMapa = novoMundo || (anterior !== cena && (!worker || physicalLayers.some((key) => anterior[key] !== cena[key]) ||
-        (!visor && (anterior.known !== cena.known || anterior.seen !== cena.seen))))
+      const atual = [s.inside?.id, s.body.inside?.id, s.body.crossing, !memoria && s.ambienteEm,
+        !worker || cena === s ? s.changed + '/' + s.turn : ''].join(':')
+      const novoMundo = !anterior || anterior.id !== cena.id || anterior.seed !== cena.seed || mundo !== s.sceneId || seed !== s.seed
+      const mudouMapa = novoMundo || (anterior !== cena && (!worker ||
+        (!memoria && physicalLayers.some((key) => !same(anterior[key], cena[key]))) ||
+        (!visor && (!same(anterior.known, cena.known) || !same(anterior.seen, cena.seen)))))
+      const p = s.body
+      let recorte = false
+      if (!sensor || sensor.body.x !== p.x || sensor.body.y !== p.y || sensor.body.desligado !== p.desligado ||
+          sensor.visionRadius !== visionRadius || anterior !== cena || ultimoModo !== modo) {
+        const next = { ...sensorView(cena, s, modo), body: { x: p.x, y: p.y, desligado: p.desligado } }
+        recorte = !memoria && !mudouMapa && modo === ultimoModo && poseAffectsMesh(sensor, next)
+        sensor = next
+      }
+      if (novoMundo) {
+        mundo = s.sceneId
+        seed = s.seed
+        peers.key = peers.batch.origin = ultimaPose = enviado = null
+        peers.members = []
+        estaticos.blocks.clear()
+      }
+      anterior = cena
       // Em uma travessia longa, atualize a origem local junto com toda a
       // malha para manter a precisão dos vértices e do sensor na GPU.
       const distante = !novoMundo && (Math.abs(centro.x - estaticos.origin.x) > 1024 ||
         Math.abs(centro.y - estaticos.origin.y) > 1024)
       const troca = modo !== ultimoModo || corte !== aberto || distante
       let mudou = false
-      if (fora || troca || mudouMapa || chave !== atual) {
-        limites = { x: area.x - 58, y: area.y - 58, width: area.width + 116, height: area.height + 116 }
+      if (fora || troca || mudouMapa || recorte || chave !== atual) {
+        if (fora || troca || novoMundo)
+          limites = { x: area.x - 58, y: area.y - 58, width: area.width + 116, height: area.height + 116 }
         const local = !worker || novoMundo || (!requestScene && (fora || troca))
         if (local || troca) {
           version++
+          uploaded = 0
           result = queued = null
           estaticos.origin = dinamicos.origin = { x: Math.floor(centro.x / 512) * 512, y: Math.floor(centro.y / 512) * 512 }
         }
@@ -471,7 +604,6 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
           if (busy) queued = request
           else send(request)
         }
-        anterior = cena
         ultimoModo = modo
         corte = aberto
         chave = atual
@@ -479,20 +611,20 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
       if (result) {
         cenario = result
         result = null
-        mudou = true
+        mudou = !cenario.unchanged
+        if (!mudou) recycle(cenario)
       }
       if (!cenario) return null
       const fixos = cenario.lote ?? cenario
       const atmo = atmosfera(s)
       if (visor) atmo.neblina = Math.min(1, atmo.neblina + s.body.dust * 0.75)
       if (gl) updatePeers(peers, s, estaticos.origin, centro, memoria, inicio, rangeLimit)
-      // Girar a câmera ou atualizar a fala não altera a geometria. Só
-      // reutilize a malha de uma mesma amostra imutável recebida pelo rádio.
-      const pose = [s, cena.items, s.t, rangeLimit, corpo.x, corpo.y, corpo.z, corpo.angle, corpo.pitch, corpo.roll, corpo.spinL, corpo.spinR, fase]
-      const moveisMudaram = !gl || cena === s || mudou || !ultimaPose || pose.some((v, i) => v !== ultimaPose[i])
+      const props = accessories(cena, s, corpo, cenario.rotores, atmo.vento, memoria, rangeLimit)
+      const pose = [estaticos.origin.x, estaticos.origin.y, visor ? null : robotPose(s, corpo, fase), props]
+      const moveisMudaram = !gl || cena === s || !same(pose, ultimaPose)
       if (moveisMudaram) {
-        inicioRobo = montarMoveis(dinamicos, cena, s, corpo, fase, {
-          rotores: cenario.rotores, vento: atmo.vento, memoria, visor, local: !gl, centro, alcance: largura + altura, rangeLimit,
+        inicioRobo = montarMoveis(dinamicos, s, corpo, fase, props, {
+          memoria, visor, local: !gl, centro, alcance: largura + altura, rangeLimit,
         })
         ultimaPose = pose
       }
@@ -508,7 +640,10 @@ export function createRealisticRenderer(canvas, local = false, requestScene) {
       if (canvas.width !== pxW) canvas.width = pxW
       if (canvas.height !== pxH) canvas.height = pxH
       pintar(quadro, fixos, dinamicos, mudou)
-      if (mudou && fixos !== estaticos) reuse = fixos.data
+      if (fixos !== estaticos) {
+        uploaded = fixos.requestId ?? 0
+        if (mudou) recycle(fixos)
+      }
       return {
         atmo, peersMoving: peers.active || (busy && !requestScene), frameMs: performance.now() - inicio, meshRebuilt: mudou, meshVerts: fixos.count + dinamicos.count + peers.batch.count,
       }

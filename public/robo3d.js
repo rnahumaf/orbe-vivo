@@ -39,14 +39,14 @@ export function robo3D(lote, s, corpo, fase = 0) {
   m.caixa(0, 0, 4.45, 6, 6, 1.2, teal)
   m.caixa(0, 0, 5.18, 5.96, 5.92, 0.34, white)
   if (p.bagWorn) mala3D(m.junta(0, -3.6, 3), p.items.filter((o) => !o.pinca))
-  for (const k of [-1,1]) {
+  for (const k of [-1, 1]) {
+    const phase = k > 0 ? (corpo.spinL ?? p.spinL) : (corpo.spinR ?? p.spinR)
     for (const y of [-chassis.wheelbase / 2, chassis.wheelbase / 2]) {
       m.tubo([k * 2.56, y, 1.75], [k * 3.91, y, 1.75], 1.75, 0x1c292e, low ? 8 : 16, material.borracha)
       m.tubo([k * 3.92, y, 1.75], [k * 4, y, 1.75], 1.18, 0x7d9292, low ? 7 : 14)
       if (low) continue
       m.tubo([k * 4, y, 1.75], [k * 4.06, y, 1.75], 0.6, teal, 10)
-      for(let j=0; j<12; j++) {
-        const phase = k > 0 ? (corpo.spinL ?? p.spinL) : (corpo.spinR ?? p.spinR)
+      for (let j = 0; j < 12; j++) {
         const a = j * Math.PI / 6 + (phase ?? fase)
         m.caixa(k * chassis.track / 2, y + 1.66 * Math.sin(a), 1.75 + 1.66 * Math.cos(a), chassis.tire, 0.27, 0.16, 0x435356, material.borracha, -a)
       }
@@ -58,8 +58,8 @@ export function robo3D(lote, s, corpo, fase = 0) {
     if (p.grasp && !item && livres[0] === (k > 0 ? 1 : 2)) {
       const dx = p.grasp.x - corpo.x, dy = p.grasp.y - corpo.y
       const a = clamp((s.t - p.grasp.start) / 0.22, 0, 1)
-      x += (dx * Math.cos(giro) + dy * Math.sin(giro) - x) * a
-      y += (dy * Math.cos(giro) - dx * Math.sin(giro) - y) * a
+      x += (dx * m.c + dy * m.s - x) * a
+      y += (dy * m.c - dx * m.s - y) * a
       z += (p.grasp.z - base - z) * a
     }
     m.tubo([k * 2.5, 0.84, 5.1], [k * 3.44, 2.9, 6.2], 0.45, dark)
@@ -103,15 +103,17 @@ export function robo3D(lote, s, corpo, fase = 0) {
 function incline(lote, begin, m, p) {
   const d = lote.data, x = m.x - (lote.origin?.x ?? 0), y = m.y - (lote.origin?.y ?? 0)
   const c = Math.cos(p.pitch), s = Math.sin(p.pitch), a = Math.cos(p.roll), b = Math.sin(p.roll)
-  for (let i = begin * VERTEX_STRIDE; i < lote.count * VERTEX_STRIDE; i += VERTEX_STRIDE) {
-    for (const j of [i, i + 3]) {
-      const ox = j === i ? x : 0, oy = j === i ? y : 0, oz = j === i ? m.z : 0
-      const dx = d[j] - ox, dy = d[j + 1] - oy, z = d[j + 2] - oz
-      const u = m.c * dx + m.s * dy, v = -m.s * dx + m.c * dy
-      const rx = a * u - b * z, h = b * u + a * z, ry = c * v - s * h
-      d[j] = ox + m.c * rx - m.s * ry
-      d[j + 1] = oy + m.s * rx + m.c * ry
-      d[j + 2] = oz + s * v + c * h
-    }
+  const end = lote.count * VERTEX_STRIDE
+  function rotate(j, ox, oy, oz) {
+    const dx = d[j] - ox, dy = d[j + 1] - oy, z = d[j + 2] - oz
+    const u = m.c * dx + m.s * dy, v = -m.s * dx + m.c * dy
+    const rx = a * u - b * z, h = b * u + a * z, ry = c * v - s * h
+    d[j] = ox + m.c * rx - m.s * ry
+    d[j + 1] = oy + m.s * rx + m.c * ry
+    d[j + 2] = oz + s * v + c * h
+  }
+  for (let i = begin * VERTEX_STRIDE; i < end; i += VERTEX_STRIDE) {
+    rotate(i, x, y, m.z)
+    rotate(i + 3, 0, 0, 0)
   }
 }

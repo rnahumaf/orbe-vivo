@@ -2,6 +2,7 @@ import { clamp, dist, noise } from './land.js'
 import { render, sensory } from './pixels.js'
 import { createRealisticRenderer, surfaceElevation } from './realistic.js'
 import { medidasConteiner } from './geometria.js'
+import { chassis } from './relief.js'
 import { DEFAULT_PITCH, projectSurface, surfacePoint, unprojectGround, viewBounds } from './view.js'
 
 export function visibleSize(width, height, zoom) {
@@ -16,55 +17,139 @@ const cover = 18
 // Interpole somente o intervalo já observado. Nunca avance o corpo para
 // uma posição prevista, que poderia estar atrás de uma barreira.
 export class Tracking {
+  // O relógio local percorre apenas trechos já recebidos. Cada trecho
+  // conserva a duração física e as curvas passam pela pose intermediária.
+  cursor(now) {
+    const elapsed = clamp(now - this.start, 0, this.duration)
+    return elapsed === this.duration ? this.end : this.offset + elapsed * this.rate
+  }
   sample(now) {
-    const { from, to, start, duration } = this
-    const fraction = duration ? clamp((now - start) / duration, 0, 1) : 1
+    const t = this.cursor(now)
+    if (t >= this.end) return this.to
+    let i = 1
+    while (this.path[i].at < t) i++
+    const a = this.path[i - 1], b = this.path[i]
+    if (t === b.at) return b.pose
+    if (b.cut || t === a.at) return a.pose
+    const from = a.pose, to = b.pose
+    const fraction = (t - a.at) / (b.at - a.at)
     const mix = (key) => from[key] + (to[key] - from[key]) * fraction
-    const delta = to.angle - from.angle
     return { x: mix('x'), y: mix('y'), z: mix('z'), spinL: mix('spinL'), spinR: mix('spinR'),
       pitch: mix('pitch'), roll: mix('roll'),
-      angle: from.angle + Math.atan2(Math.sin(delta), Math.cos(delta)) * fraction }
+      angle: from.angle + b.turn * fraction }
+  }
+  append(at, pose, cut = false) {
+    const prev = this.to
+    const delta = pose.angle - prev.angle
+    let turn = Math.atan2(Math.sin(delta), Math.cos(delta))
+    // Os giros acumulados das rodas distinguem uma curva curta de
+    // uma rotação maior que meia volta entre duas capturas esparsas.
+    const wheels = ((pose.spinL - prev.spinL) - (pose.spinR - prev.spinR)) * chassis.radius / chassis.track
+    const extra = 2 * Math.PI * Math.round((wheels - turn) / (2 * Math.PI))
+    if (Math.abs(wheels - turn - extra) < 0.05) turn += extra
+    this.path.push({ at, pose, turn, cut })
+    this.to = pose
+    this.end = at
+  }
+  // A estação já reservou a janela de apresentação. Use seu relógio
+  // inclusive quando a liberação chega depois do início do segmento.
+  playback(s, origin) {
+    const { start, end, next, motion = [] } = s.playback
+    this.start = start
+    this.offset = this.end = this.duration = this.jitter = 0
+    this.until = this.cutAt = -Infinity
+    this.to = origin
+    this.path = [{ at: 0, pose: origin }]
+    if (this.stopped || !next || end <= start || next.t <= s.t) return
+    const elapsed = (t) => Math.round((t - s.t) * 1e6) / 1000
+    const span = elapsed(next.t)
+    if (!(span > 0)) return
+    this.duration = end - start
+    this.rate = span / this.duration
+    const add = (at, pose) => {
+      const cut = Math.hypot(pose.x - this.to.x, pose.y - this.to.y) > Math.max(14, 0.06 * (at - this.end))
+      const deadline = at === span ? end : start + at / this.rate
+      if (cut) this.cutAt = deadline
+      if (Object.keys(pose).some((k) => this.to[k] !== pose[k])) this.until = deadline
+      this.append(at, pose, cut)
+    }
+    for (const [t, x, y, z, angle, spinL, spinR, pitch, roll] of motion) {
+      const at = elapsed(t)
+      if (!(at > this.end && at < span)) continue
+      add(at, point({ x, y, z, angle, spinL, spinR, pitch, roll }))
+    }
+    add(span, point(next.body))
   }
   receive(s, now) {
     // A idade e os recibos do rádio podem mudar várias vezes durante a
     // mesma exposição. Só a chegada de outra pose reinicia a interpolação.
-    if (s.t === this.time && s.sceneId === this.run && !s.paused && !s.ended && !s.body.desligado) return
+    const stopped = Boolean(s.paused || s.ended || s.body.desligado || s.link?.signal === 'Sinal interrompido')
+    const changed = this.run !== s.sceneId || this.player !== s.player
+    const buffered = Boolean(s.playback)
+    if (!buffered && !this.buffered && s.t === this.time && !changed && stopped === this.stopped) return
     const p = point(s.body)
-    const next = now - this.receivedAt
-    const discontinuity =
-      this.run !== s.sceneId ||
-      !this.to ||
-      next > 900 ||
-      Math.abs(p.x - this.to.x) > 14 || dist(p, this.to) > 14 ||
-      s.t < this.time
+    const gap = now - this.receivedAt
+    const interval = (s.t - this.time) * 1000
+    // A estação também captura a cada 1 s em repouso e 1,25 s com
+    // sinal fraco. Meça no atlas para nunca ligar duas faces opostas.
+    const jump = !this.to || changed || interval <= 0 || interval > 2500 ||
+      gap < 0 || gap > 2500 || Math.hypot(p.x - this.to.x, p.y - this.to.y) > Math.max(14, 0.06 * interval)
+    const reset = jump || stopped || this.stopped || this.buffered
+    this.buffered = buffered
     this.run = s.sceneId
+    this.player = s.player
     this.time = s.t
     this.receivedAt = now
-    if (discontinuity || s.paused || s.ended || s.body.desligado) {
-      this.from = this.to = p
-      this.start = now
-      this.duration = 0
-      this.previous = p
-      if (discontinuity) this.center = p
-      this.phase = 0
-    } else if (p.x !== this.to.x || p.y !== this.to.y || p.z !== this.to.z || p.angle !== this.to.angle) {
-      this.avgGap = this.avgGap ? this.avgGap * 0.65 + clamp(next, 50, 380) * 0.35 : clamp(next, 80, 340)
-      this.from = this.sample(now)
+    this.stopped = stopped
+    if (buffered) {
+      const relocated = interval > 0 && Math.hypot(p.x - this.previous.x, p.y - this.previous.y) >
+        Math.max(14, 0.06 * (now - (this.last ?? now)))
+      if (!this.to || changed || interval < 0 || relocated) {
+        this.center = this.previous = p
+        this.phase = 0
+      }
+      this.playback(s, p)
+      return
+    }
+    if (reset) {
+      this.path = [{ at: 0, pose: p }]
+      this.end = this.duration = this.jitter = 0
       this.to = p
       this.start = now
-      this.duration = clamp(Math.max(next, this.avgGap) + 18, 85, 400)
+      this.previous = p
+      if (jump || !stopped) this.center = p
+      this.phase = 0
+      return
     }
+    const prev = this.to
+    if (Object.keys(p).every((k) => p[k] === prev[k])) return
+    this.offset = this.cursor(now)
+    while (this.path.length > 1 && this.path[1].at <= this.offset) this.path.shift()
+    this.append(this.end + interval, p)
+    this.start = now
+    // Uma pequena reserva absorve a variação do rádio. Na volta dos
+    // pacotes rápidos elimine a fila aos poucos, sem um salto de posição.
+    const pending = this.end - this.offset
+    this.jitter = 0.75 * this.jitter + 0.25 * Math.min(160, Math.abs(gap - interval))
+    const brake = s.body.left === 0 && s.body.right === 0 && !s.plan
+    const target = brake ? interval : interval + 18 + Math.min(100, interval * 0.07 + this.jitter)
+    this.duration = Math.min(1600, clamp(target, pending / 1.35, pending * 1.16))
+    this.rate = pending / this.duration
   }
   frame(now, s, allowance = margin) {
     const body = this.sample(now)
     const elapsed = clamp(now - (this.last ?? now), 0, 64)
+    if (this.buffered && (this.last ?? -Infinity) < this.cutAt && now >= this.cutAt) {
+      this.center = this.previous = body
+      this.phase = 0
+    }
     this.last = now
-    const movendo = ['deslocamento', 'pulso', 'passagem'].includes(s.plan?.kind) && !s.paused
-    const interpolating = now < this.start + this.duration
+    const movendo = ['deslocamento', 'pulso', 'passagem'].includes(s.plan?.kind) && !this.stopped
+    const interpolating = now < (this.buffered ? this.until : this.start + this.duration)
     this.phase += dist(this.previous, body) * 0.75
     this.previous = body
     const delta = dist(body, this.center)
-    const still = s.paused
+    const still = this.stopped
     const gap = movendo || interpolating ? allowance : 0
     const shifting = !still && delta > gap + 0.005
     if (shifting) {
@@ -284,6 +369,7 @@ export function camera(canvas) {
     idleMs,
     lastPresented = -Infinity,
     fadeTimer,
+    overlayKey,
     lastInfo,
     redraw = false,
     orientation = 0,
@@ -339,6 +425,16 @@ export function camera(canvas) {
     if (el.height !== h) el.height = h
   }
   function drawOverlays(w, h, focus, body, dpi, rotation, pitch, ceu, compose) {
+    // Em apresentação direta, o compositor mantém a camada transparente.
+    // No visor só as partículas mudam. Em um giro no mesmo eixo o retículo
+    // também fica parado, mesmo que as rodas e a paisagem se movam.
+    const key = compose || overlay.whisper ? null : [
+      mode, canvas.width, canvas.height, dpi, state.ended, state.body.desligado, !!state.inside,
+      mode !== 'known' && state.t, ceu.chuva, ceu.areia, ceu.vento,
+    ]
+    if (key && mode !== 'visor') key.push(w, h, pitch, rotation, body.x - focus.x, body.y - focus.y)
+    if (key && overlayKey && key.every((v, i) => v === overlayKey[i])) return
+    overlayKey = key
     if (mode === 'visor' && (state.body.desligado || state.ended)) {
       ctx.fillStyle = '#111c20'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
@@ -398,6 +494,7 @@ export function camera(canvas) {
     if (document.hidden || !scene || !state) return
     const { clientWidth, clientHeight } = canvas
     if (!clientWidth || !clientHeight) return
+    view.clientWidth = clientWidth
     const sensor = sensory(mode)
     const start = performance.now()
     const { body, center, phase, active } = track.frame(start, state, sensor ? 3 : margin)
@@ -460,7 +557,7 @@ export function camera(canvas) {
       const composeStart = performance.now()
       drawOverlays(w, h, focus, body, dpi, orientation, tilt, info.atmo, compose)
       perfComposeMs += performance.now() - composeStart
-      window.orbeFrame?.(glCanvas, mode, factor)
+      window.orbeFrame?.(glCanvas, mode, factor, body, state.t, performance.now() - start)
       perfFrames++
       perfSumMs += info.frameMs || 0
       if (info.meshRebuilt) perfRebuilds++
@@ -487,6 +584,7 @@ export function camera(canvas) {
     }
 
     lastInfo = null
+    overlayKey = null
     if (glCanvas && !glCanvas.hidden) glCanvas.hidden = true
     const bounds = viewBounds(focus, w, h, orientation)
     const sx = canvas.width / w,

@@ -73,6 +73,10 @@ document.body.classList.toggle('cloud', !!network)
 let credential = network ? null : sessionStorage.getItem('orbe-player')
 let range
 const compact = matchMedia('(max-width: 780px)')
+function updateText(id, text) {
+  const el = $(id)
+  if (el.textContent !== text) el.textContent = text
+}
 function showControls(open) {
   $('controls').open = open
   document.body.classList.toggle('driving', open)
@@ -93,11 +97,11 @@ function signal(now) {
   $('waiting').hidden = !now.waiting
   $('controls').hidden = !now.id || now.waiting
   $('observatory').disabled = !now.link || !!now.waiting
-  $('signal').textContent = now.link ? now.link.signal +
-    (now.link.age == null ? '' : ' · imagem há ' + Math.floor(now.link.age) + ' s') : ''
-  $('range-info').textContent = now.link ? num(now.link.distance / 1e6) + ' milhões de km · ' +
-    Math.round(now.link.seconds) + ' s por trecho' : ''
-  $('model-state').textContent = now.ready ? range ? 'Intervalo selecionado' : '' : 'Sem modelo conectado'
+  updateText('signal', now.link ? now.link.signal +
+    (now.link.age == null ? '' : ' · imagem há ' + Math.floor(now.link.age) + ' s') : '')
+  updateText('range-info', now.link ? num(now.link.distance / 1e6) + ' milhões de km · ' +
+    Math.round(now.link.seconds) + ' s por trecho' : '')
+  updateText('model-state', now.ready ? range ? 'Intervalo selecionado' : '' : 'Sem modelo conectado')
   receipt(now.link)
   if (!now.waiting) return
   $('welcome').textContent = ''
@@ -115,7 +119,7 @@ function receipt(link) {
   const recent = link?.receipts.at(-1)
   const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', voice: 'Mensagem', tool: 'Pinças' }
   const format = (r) => labels[r.op] + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
-  $('receipt').textContent = recent ? format(recent) : ''
+  updateText('receipt', recent ? format(recent) : '')
   $('receipt').title = link?.receipts.map(format).join('\n') || ''
 }
 observeHistory(api, (selection) => {
@@ -445,6 +449,36 @@ const log = diary(
   () => sync(true),
 )
 
+function showPage(channel, page) {
+  const latestSpeech = page.rows.findLast((r) => r.tipo === 'falar')
+  if (latestSpeech && latestSpeech.n > lastSpokenN) {
+    lastSpokenN = latestSpeech.n
+    if (log.newest) {
+      viewport.setOverlay({ whisper: { text: latestSpeech.texto, at: performance.now() } })
+      sound.playSpeak()
+    }
+  }
+  log.display(state.sceneId, channel, page)
+}
+
+// A leitura do diário pode demorar mais que um pacote de movimento.
+// Uma consulta por vez, limitada à sequência da imagem já recebida.
+let reading
+async function readRadio(channel, key) {
+  if (reading || lastDiary === key) return
+  const { sceneId, sequence, player } = state
+  const current = () => !state.waiting && sceneId === state.sceneId && player === state.player && log.key === channel
+  reading = true
+  try {
+    const page = await pageOf(sceneId, channel, sequence + 1, log.newest)
+    if (!current()) return
+    showPage(channel, page)
+    lastDiary = page.after ? '' : key
+  } catch (error) {
+    if (current() && !document.body.classList.contains('disconnected')) failure(error)
+  } finally { reading = false }
+}
+
 function selectTab(mode) {
   tab = mode
   if (network) {
@@ -508,23 +542,24 @@ viewport.setOverlay({
       return
     }
 
-    $('atmo-icon').textContent = info.atmo.chuva ? '☂' : info.atmo.dia < 0.1 ? '☾' : state.vento >= 50 ? '≋' : '☀'
-    $('atmo-text').textContent = (tab === 'known' ? 'Memória' : info.atmo.periodo) +
-      ` · ${state.vento} km/h · O₂ ${num(state.oxigenio)}%`
+    updateText('atmo-icon', info.atmo.chuva ? '☂' : info.atmo.dia < 0.1 ? '☾' : state.vento >= 50 ? '≋' : '☀')
+    updateText('atmo-text', (tab === 'known' ? 'Memória' : info.atmo.periodo) +
+      ` · ${state.vento} km/h · O₂ ${num(state.oxigenio)}%`)
+    if (tab === 'visor') return
 
     // Barra de escala física calibrada (16 px = 1 metro)
-    const pxPerWorld = canvas.clientWidth / Math.max(1, viewport.width)
+    const pxPerWorld = viewport.clientWidth / Math.max(1, viewport.width)
     const pxPerMeter = pxPerWorld * UNIT
-    const limite = Math.min(100, canvas.clientWidth * 0.22)
+    const limite = Math.min(100, viewport.clientWidth * 0.22)
     const meters = [10, 5, 2, 1, 0.5, 0.25, 0.1].find((m) => m * pxPerMeter <= limite) ?? 0.1
     $('scale-bar').style.width = Math.round(meters * pxPerMeter) + 'px'
-    $('scale-label').textContent = meters < 1 ? meters * 100 + ' cm' : meters + ' m'
+    updateText('scale-label', meters < 1 ? meters * 100 + ' cm' : meters + ' m')
 
     // Inspeção sob o ponteiro, separada dos sensores do Orbe.
-    const picked = ponto && tab !== 'visor' ? viewport.pick(ponto.x, ponto.y) : null
+    const picked = ponto ? viewport.pick(ponto.x, ponto.y) : null
     if (picked) {
-      $('inspect-title').textContent = picked.title
-      $('inspect-detail').textContent = picked.detail
+      updateText('inspect-title', picked.title)
+      updateText('inspect-detail', picked.detail)
       $('inspect-hud').hidden = false
     } else {
       $('inspect-hud').hidden = true
@@ -551,15 +586,15 @@ function refresh() {
     p = state.body
   const local = tab === 'global'
   document.body.classList.toggle('previa', !alive)
-  $('time').textContent = network && compact.matches ? 'Orbe ' + String(state.player).padStart(2, '0') :
+  updateText('time', network && compact.matches ? 'Orbe ' + String(state.player).padStart(2, '0') :
     (state.sceneId ? 'Orbe ' + String(state.player).padStart(2, '0') : 'Prévia') +
     ' · Dia ' +
     state.day +
     ' ' +
     stamp(state.clock) +
     ' · ' +
-    state.weather
-  $('status').textContent = state.status
+    state.weather)
+  updateText('status', state.status)
   $('pause').disabled = !alive
   $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
@@ -656,7 +691,7 @@ function paint() {
 function updateRotationUi() {
   const yawLbl = angleLabel(rotation)
   const pLbl = pitchLabel(pitch)
-  $('rotate-reset').textContent = Math.abs(pitch - DEFAULT_PITCH) > 0.03 ? yawLbl + ' · ' + pLbl : yawLbl
+  updateText('rotate-reset', Math.abs(pitch - DEFAULT_PITCH) > 0.03 ? yawLbl + ' · ' + pLbl : yawLbl)
   $('rotate-reset').setAttribute(
     'aria-label',
     'Orientação ' + yawLbl + ', inclinação ' + pLbl + '. Restaurar câmera 3D padrão',
@@ -800,9 +835,9 @@ async function finishDrag(e, cancel) {
     return
   }
   const action = gesture
-  const point = viewport.pontoNoMapa(e)
   gesture = null
   if (!cancel && tab === 'global' && Math.hypot(e.clientX - action.x, e.clientY - action.y) < 6) {
+    const point = viewport.pontoNoMapa(e)
     const hit = viewport.pick(point.x, point.y)
     if (hit?.enterable && (peekMode || peek)) peek = peek?.id === hit.id ? null : { id: hit.id }
     else if (peekMode) peek = null
@@ -824,8 +859,10 @@ async function sync(force = false, after) {
     const now = network ? network.state : await updateStream('state', confirmed + (lerSensores ? '&percepcoes' : ''))
     if (run !== epoch) return
     if (!now) return
+    const metadata = network && !force && now.playback && now.playback === state?.playback && network.scene === lastMap
     state = now
     signal(now)
+    if (metadata) return
     if (now.waiting) {
       if (previousId !== now.sceneId) {
         log.reset(now.sceneId)
@@ -868,13 +905,24 @@ async function sync(force = false, after) {
     ].join(':')
     const channel = log.key
     const diaryKey = [state.sceneId, channel, state.sequence].join(':')
+    if (network) {
+      const map = network.scene
+      if (map?.id !== state.sceneId) return
+      if (lastMap !== map) {
+        scene = { known: {}, seen: {}, route: [], ...map, seed: state.seed }
+        lastMap = map
+      }
+      refresh()
+      if (state.sceneId) void readRadio(channel, diaryKey)
+      return
+    }
     const usageKey = state.usageRevision + ':' + new Date().toISOString().slice(0, 10)
-    const newScene = key !== lastScene || force || (network && network.scene !== lastMap)
+    const newScene = key !== lastScene || force
     if (newScene || lastDiary !== diaryKey || lastUsage !== usageKey) {
       const [map, page, usage, rows] = await Promise.all([
-        newScene ? network ? network.scene : updateStream('scene', '&mode=' + transmittedMode(tab) + (state.link ? '&at=' + state.t : '')) : scene,
+        newScene ? updateStream('scene', '&mode=' + transmittedMode(tab) + (state.link ? '&at=' + state.t : '')) : scene,
         state.sceneId && lastDiary !== diaryKey ? pageOf(state.sceneId, channel, 0, log.newest) : null,
-        !network && lastUsage !== usageKey ? api('budget') : null,
+        lastUsage !== usageKey ? api('budget') : null,
         !state.id && newScene ? api('runs') : null,
       ])
       if (run !== epoch) return
@@ -884,18 +932,7 @@ async function sync(force = false, after) {
         lastMap = map
       }
       if (rows) next = (rows[0]?.id ?? 0) + 1
-      if (page) {
-        const hadHistory = Boolean(log.newest)
-        const latestSpeech = [...page.rows].reverse().find((r) => r.tipo === 'falar')
-        if (latestSpeech && latestSpeech.n > lastSpokenN) {
-          lastSpokenN = latestSpeech.n
-          if (hadHistory) {
-            viewport.setOverlay({ whisper: { text: latestSpeech.texto, at: performance.now() } })
-            sound.playSpeak()
-          }
-        }
-        log.display(state.sceneId, channel, page)
-      }
+      if (page) showPage(channel, page)
       if (usage) {
         budget = usage
         if ($('settings').open) drawBudget()

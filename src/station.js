@@ -1,6 +1,6 @@
 import { message } from './mind.js'
 import { round } from '../public/land.js'
-import { instruments } from './weather.js'
+import { sky } from '../public/environment.js'
 import { measure, observe, series } from './telemetry.js'
 import { atlas } from './atlas.js'
 
@@ -10,11 +10,43 @@ export const radioOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice'])
 const clone = (data) => JSON.parse(JSON.stringify(data))
 const flight = (s) => s.root.distanceKm / C
 const stateOf = (s) => s.transmission ??= { queue: [], receipts: [], cursor: 0 }
+const angle = (radians) => Math.round(radians * 10000) / 10000
+const cutoff = (packet, at) => at == null ? packet.view.t : Math.min(Number(at), packet.view.t)
+const poseLimit = 80 // Quatro segundos no passo de 50 ms.
+
+function pose(s) {
+  const p = s.body
+  return [s.t, round(p.x), round(p.y), round(p.z), angle(p.angle),
+    angle(p.spinL), angle(p.spinR), angle(p.pitch), angle(p.roll)]
+}
+
+function samePose(a, b) {
+  for (let i = 1; i < a.length; i++) if (a[i] !== b[i]) return false
+  return true
+}
+
+function tracePose(f, s, strength) {
+  if (!strength) {
+    f.lost = true
+    f.segment.length = 0
+    return
+  }
+  if (f.lost || s.t <= (f.segment.at(-1)?.[0] ?? f.start)) return
+  f.segment.push(pose(s))
+}
+
+function remember(f, memory, at) {
+  if (f.history.at(-1)?.memory === memory) return
+  // Referências aos blocos originais, sem clonar o mapa. Cinco capturas
+  // distintas cobrem pelo menos quatro segundos da apresentação.
+  f.history.push({ at, memory })
+  if (f.history.length > 5) f.history.shift()
+}
 
 function channel(s) {
-  const p = s.body, air = instruments(s)
+  const p = s.body, air = sky(s)
   const attenuation = (p.inside ? 0.28 : 0) + p.dust * 0.55 + (p.solar < 3 ? 0.25 : 0) +
-    (s.weather === 'Poeira em suspensão' ? 0.3 : 0) + (air.critical ? p.inside ? 0.37 : 1 : 0) +
+    (s.weather === 'Poeira em suspensão' ? 0.3 : 0) + (air.chuva || air.areia ? p.inside ? 0.37 : 1 : 0) +
     (100 - p.integridade) / 180
   if (p.desligado || p.solar < 0.25 || attenuation >= 1) return 0
   return attenuation >= 0.25 ? 1 : 2
@@ -30,6 +62,8 @@ export class Station {
     this.app = app
     this.distanceKm = distanceKm
     this.frames = new WeakMap()
+    // Os trechos acompanham o pacote em trânsito apenas em memória.
+    this.segments = new WeakMap()
     this.initialBudget = app.archive.budget()
     this.costs = this.initialBudget
     this.revision = app.archive.usageRevision
@@ -47,7 +81,8 @@ export class Station {
     stateOf(s)
     // Até a última imagem recebida passa pela mesma barreira de chegada.
     const pending = packets.map((packet) => ({ ...packet, budget: this.costs }))
-    this.frames.set(s, { pending, received: [], next: s.t, activeUntil: s.t + 3 })
+    this.frames.set(s, { pending, received: [], next: s.t, activeUntil: s.t + 3,
+      history: [], segment: [], poses: [], start: -1 })
     this.capture(s)
   }
   checkpoint() {
@@ -119,17 +154,36 @@ export class Station {
     if (!f) return
     while (f.pending.length && f.pending[0].arrival <= s.t) {
       const next = f.pending.shift()
-      const packet = this.codec ? this.codec.decode(next.data) : next.data
-      if (this.codec) f.last = next
+      // Na recuperação, vários quadros podem chegar entre dois envios.
+      // Guarde o último em gzip até a primeira leitura, inclusive sem abas.
+      if (this.codec) {
+        const segment = this.segments.get(next)
+        if (segment) {
+          remember(f, next.memory, segment.at)
+          if (segment.lost) {
+            f.poses.length = 0
+            f.breakAt = segment.at
+          }
+          f.poses.push(...segment.poses)
+          if (f.poses.length > poseLimit) f.poses.splice(0, f.poses.length - poseLimit)
+          this.segments.delete(next)
+        }
+        f.last = next
+        f.received.length = 0
+        if (f.decoded && f.decoded.source !== next.memory) f.decoded = undefined
+        continue
+      }
+      const packet = next.data
+      remember(f, next.memory, packet.view.t)
       packet.memory = next.memory
       packet.budget = next.budget
       f.received.push(packet)
-      // No WebSocket, estado e mapa saem no mesmo envio. Só o cliente
-      // HTTP precisa voltar a um quadro anterior ao buscar o mapa.
-      if (f.received.length > (this.codec ? 1 : 8)) f.received.shift()
+      if (f.received.length > 8) f.received.shift()
     }
-    if (s.t < f.next) return
+    if (!this.codec && s.t < f.next) return
     const strength = channel(s)
+    if (this.codec) tracePose(f, s, strength)
+    if (s.t < f.next) return
     // O enlace ruim diminui a frequência e exige mais tempo para codificar
     // o lote. Nunca mude o tempo de propagação de um pacote.
     const idle = this.idle || s.t > f.activeUntil
@@ -150,12 +204,47 @@ export class Station {
     }
     const arrival = Math.max(f.pending.at(-1)?.arrival ?? 0, s.t + flight(s) + (strength === 1 ? 0.6 : 0))
     const data = this.codec ? this.codec.encode(packet) : clone(packet)
-    f.pending.push({ data, arrival, memory: f.memory.data, budget: this.costs })
+    const next = { data, arrival, memory: f.memory.data, budget: this.costs }
+    if (this.codec) {
+      if (f.lost) f.segment.push(pose(s))
+      this.segments.set(next, { at: s.t, poses: f.segment, lost: f.lost })
+      f.segment = []
+      f.start = s.t
+      f.lost = false
+    }
+    f.pending.push(next)
     if (f.next === 0.2) f.next += (s.player % 4) * 0.05
   }
   packet(s, at) {
-    const list = this.frames.get(s)?.received ?? []
+    const f = this.frames.get(s)
+    if (!f) return
+    const list = f.received
+    if (!list.length && f.last) {
+      const { data, memory, budget } = f.last
+      list.push({ ...this.codec.decode(data), memory, budget })
+      // A primeira captura restaurada não possui o trecho intermediário.
+      remember(f, memory, list[0].view.t)
+    }
     return at == null ? list.at(-1) : list.find((p) => p.view.t === Number(at))
+  }
+  motion(s, after) {
+    if (!this.codec || !Number.isFinite(after)) return
+    const until = this.packet(s)?.view.t
+    if (!(until > after)) return
+    const f = this.frames.get(s)
+    if (f.breakAt > after && f.breakAt <= until) return null
+    // O estado já inclui a pose final. Não complete lacunas antigas com
+    // uma linha reta nem ofereça poses de uma transmissão ainda em viagem.
+    const { poses } = f
+    const start = poses.findIndex(([t]) => t === after)
+    if (start < 0 || poses.at(-1)[0] !== until) return
+    const points = []
+    for (let i = start + 1; i < poses.length - 1; i++) {
+      // Em repouso, só o começo e o fim da pausa importam. Os extremos
+      // usam a mesma precisão das amostras para não inventar deslocamento.
+      if (!samePose(poses[i - 1], poses[i]) || !samePose(poses[i], poses[i + 1])) points.push(poses[i])
+    }
+    if (points.length) return points
   }
   view(s) {
     const frame = this.frames.get(s)
@@ -178,26 +267,35 @@ export class Station {
       acoustic: packet?.sound,
     }
   }
+  memory(s, packet) {
+    if (!this.codec) return packet.memory
+    // Várias poses compartilham a mesma captura de memória. Nunca consulte
+    // a memória viva do orbe para completar uma imagem que já viajou.
+    const f = this.frames.get(s)
+    if (f.decoded?.source !== packet.memory)
+      f.decoded = { source: packet.memory, value: this.codec.decode(packet.memory) }
+    return f.decoded.value
+  }
   scene(s, mode, at) {
     const packet = this.packet(s, at)
     if (!packet) return { id: 0, waiting: true }
     if (mode === 'global' || mode === 'visor') return packet.map
-    const memory = this.codec ? this.codec.decode(packet.memory) : packet.memory
-    return { ...packet.map, ...memory }
+    return { ...packet.map, ...this.memory(s, packet) }
   }
-  atlas(s, area) {
+  atlas(s, area, at) {
     const packet = this.packet(s)
     if (!packet) return { known: {}, seen: {}, more: false }
-    const memory = this.codec ? this.codec.decode(packet.memory) : packet.memory
-    return atlas(s, area, packet.view.t, memory)
+    const until = cutoff(packet, at)
+    const sample = until === packet.view.t ? packet : this.frames.get(s).history.findLast((p) => p.at <= until)
+    return atlas(s, area, until, sample && this.memory(s, sample))
   }
   budget(s) {
     const costs = s ? this.packet(s)?.budget ?? this.initialBudget : this.app.archive.budget()
     return { ...costs, ...this.app.archive.preferences() }
   }
-  records(s, since) {
+  records(s, since, at) {
     const packet = this.packet(s)
-    return packet ? series(s, packet.view.t, since) : []
+    return packet ? series(s, cutoff(packet, at), since) : []
   }
   journal(s, before, channel, after) {
     const packet = this.packet(s)

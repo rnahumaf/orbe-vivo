@@ -3,7 +3,7 @@ import { altitude, ground, heightAt, imprint } from './relief.js'
 import { part3D } from './parts3d.js'
 import { alcanceVisual, alturaMonte, buried, catalogo, cell, dist, noise, portable, radius, relevo, tile, vivo } from './land.js'
 import { moisture, soloBase, spacing, terrain } from './soil.js'
-import { material, medidasConteiner, Montagem, cor, MeshBatch } from './geometria.js'
+import { material, medidasConteiner, Montagem, cor, MeshBatch, VERTEX_STRIDE } from './geometria.js'
 import { mala3D } from './robo3d.js'
 import { emitRock3D } from './rocks3d.js'
 
@@ -122,9 +122,8 @@ function chao(lote, s, limites, memoria, history) {
         lote.ponto(d, normal, 0, p, cd, material.solo, ao)
       }
       if (deposits) continue
-      const n = noise(x, y, s.seed + 99)
-      const m = new Montagem(lote, x + 4, y + 4, base(x + 4, y + 4))
-      if (tipo === 'canteiro' || tipo === 'terra') {
+      if (especial) {
+        const m = new Montagem(lote, x + 4, y + 4, base(x + 4, y + 4))
         for (let i = -3; i <= 3; i += 2)
           m.caixa(0, i, 0.2, 7.4, 1.2, 0.48, tipo === 'canteiro' ? 0x51362b : 0x9a5730, material.terra)
         if (tipo === 'canteiro') {
@@ -132,10 +131,13 @@ function chao(lote, s, limites, memoria, history) {
           m.caixa(3.5, -3.5, 1.51, 0.38, 0.38, 3.02, branco)
           m.caixa(2.71, -3.5, 2.6, 1.74, 0.26, 1.13, 0x70d27e)
         }
-      } else if (!past && n < (tipo === 'cascalho' ? 0.52 : 0.21)) {
-        const rng = geradorLocal({ x, y }, s.seed + 37)
+      } else if (!past) {
+        const n = noise(x, y, s.seed + 99)
+        if (n >= (tipo === 'cascalho' ? 0.52 : 0.21)) continue
         const range = (x - s.body.x) ** 2 + (y - s.body.y) ** 2
         if (range > 145 ** 2) continue
+        const rng = geradorLocal({ x, y }, s.seed + 37)
+        const m = new Montagem(lote, x + 4, y + 4, base(x + 4, y + 4))
         const quantidade = n < 0.07 && range < 80 ** 2 ? 6 : 2
         for (let i = 0; i < quantidade; i++) {
           const escala = 0.17 + rng() ** 3 * 0.95
@@ -158,16 +160,18 @@ function chao(lote, s, limites, memoria, history) {
   }
 }
 
-// Blocos de 3 m. Só os blocos tocados e a borda compartilhada refazem
-// seus triângulos entre duas atualizações de clima. As marcas preservam
-// a identidade dos ramos sem mudanças na aplicação dos deltas de rede.
+// A terraplenagem também afeta os vértices sem uma altura observada.
+const pads = (history) => history?.snapshot.items.filter((o) => o.type === 'conteiner').map((o) => [o.x, o.y]) ?? []
+
+// Blocos de 3 m. Compare o efeito do clima em cada bloco e na borda
+// compartilhada. A passagem do relógio por si só não altera os triângulos.
 function terrainBlocks(lote, s, limites, history) {
   const span = 48, previous = lote.blocks
   const current = new Map()
   if (lote.pebbles) lote.pebbles.length = 0
-  const tag = [lote.origin.x, lote.origin.y, s.seed, s.ambienteEm, s.id, s.visor,
-    ...s.items.filter((o) => o.type === 'conteiner' || o.type === 'monte').map((o) => o.id + '.' + (o.camadas ?? 0)),
-    ...Object.keys(s.tiles)].join('/')
+  const tag = JSON.stringify([lote.origin.x, lote.origin.y, s.seed, s.id, s.visor, pads(history),
+    s.items.filter((o) => o.type === 'conteiner' || o.type === 'monte')
+      .map((o) => [o.type, o.x, o.y, o.camadas, o.height, o.radius]), Object.keys(s.tiles)])
   for (let y = Math.floor(limites.y / span) * span; y < limites.y + limites.height; y += span) {
     for (let x = Math.floor(limites.x / span) * span; x < limites.x + limites.width; x += span) {
       const active = s.tiles[tile(x, y)]
@@ -182,18 +186,19 @@ function terrainBlocks(lote, s, limites, history) {
           const past = history && rememberedCell(s, i, j)
           const sample = past && s.known[k]
           if (sample) mapped = true
+          const track = s.tracks?.[k]
+          markers.push(s.drift?.[k], track && JSON.stringify(track), s.soil?.[k], s.wear?.[k] >= 500)
           if (past) markers.push('m', sample?.soil, sample?.umidade, sample?.elevation)
           else {
-            const track = s.tracks?.[k]
             const d = (i - s.body.x) ** 2 + (j - s.body.y) ** 2
             const lod = d < 68 ** 2 ? 3 : d < 80 ** 2 ? 2 : d <= 145 ** 2 ? 1 : 0
-            markers.push(lod, track && JSON.stringify(track), s.soil?.[k], s.wear?.[k] >= 500)
+            markers.push(lod, moisture(s, i, j), null, null)
           }
         }
       }
       if (!active && !mapped) continue
       const same = old && old.tag === tag && markers.every((value, i) => old.markers[i] === value)
-      const batch = old?.batch ?? new MeshBatch(1000)
+      const batch = old?.batch ?? new MeshBatch(256)
       if (!same) {
         batch.reset()
         batch.origin = lote.origin
@@ -454,11 +459,72 @@ export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 
   else avulso(m, o, rng)
 }
 
+// O worker recebe de volta os vértices da remessa anterior. Basta guardar
+// os intervalos e as entradas que produziram cada peça, sem outro VBO.
+function appendRange(lote, start, count) {
+  if (start === lote.count) {
+    // O sufixo copiado na mesma posição já é igual por construção.
+    // Depois de uma resposta idêntica os dois buffers ainda o contêm.
+    if (lote.equalEnd !== start) lote.equalStart = start
+    lote.equalEnd = start + count
+    if (lote.mirrored) {
+      lote.count += count
+      return
+    }
+  }
+  lote.append({ count, data: lote.previous.subarray(start * VERTEX_STRIDE) })
+}
+
+function memoryFloor(lote, s, limits, history) {
+  const { x, y, width, height } = limits
+  const old = lote.floor
+  const markers = [lote.origin.x, lote.origin.y, s.seed, JSON.stringify(pads(history))]
+  for (let j = Math.floor(y / spacing) * spacing; j <= y + height + spacing; j += spacing) {
+    for (let i = Math.floor(x / spacing) * spacing; i <= x + width + spacing; i += spacing) {
+      const sample = s.known?.[cell(i, j)]
+      if (sample) markers.push(i, j, sample.soil, sample.umidade, sample.elevation)
+    }
+  }
+  // A mesma célula na última coluna pode ser um vértice de borda ou o
+  // início de uma face, conforme o recorte da panorâmica.
+  markers.push(Math.floor((x + width) / spacing), Math.floor((y + height) / spacing))
+  if (lote.previous && old && markers.length === old.markers.length &&
+      markers.every((v, i) => old.markers[i] === v)) {
+    lote.pebbles.length = 0
+    appendRange(lote, 0, old.count)
+    return
+  }
+  chao(lote, s, limits, true, history)
+  lote.floor = { markers, count: lote.count }
+}
+
+function emitPart(lote, o, options, ranges) {
+  if (!ranges || (o.type === 'monte' && options.surface)) return emitirObjeto(lote, o, options)
+  const { seed, z, corte, surface } = options
+  const start = lote.count
+  const old = lote.previous && lote.ranges.get(o.id)
+  // O relógio da observação só move o rotor de uma turbina lembrada.
+  const { observedAt, observedWind, ...shape } = o
+  const key = JSON.stringify([lote.origin.x, lote.origin.y, seed, z, corte, surface?.body.crossing === o.id,
+    shape, o.type === 'turbina_eolica' && [observedAt, observedWind]])
+  if (old?.key === key) appendRange(lote, old.start, old.count)
+  else emitirObjeto(lote, o, options)
+  ranges.set(o.id, { key, start, count: lote.count - start })
+}
+
 export function buildWorldMeshes(s, limites, memoria = false, aberto, lote = new MeshBatch()) {
   lote.reset()
   const history = memoria || (mapView(s) && (s.known || s.seen)) ? rememberedSurface(s) : null
-  if (lote.blocks && !memoria) terrainBlocks(lote, s, limites, history)
-  else chao(lote, s, limites, memoria, history)
+  const ranges = lote.ranges && new Map()
+  if (ranges) lote.equalEnd = -1
+  if (memoria && ranges) {
+    lote.blocks.clear()
+    memoryFloor(lote, s, limites, history)
+  } else {
+    lote.floor = null
+    if (lote.blocks && !memoria) terrainBlocks(lote, s, limites, history)
+    else chao(lote, s, limites, memoria, history)
+  }
   const piso = lote.count
   const itens = visibleObjects(s, memoria).filter((o) => !buried(o) &&
     o.x + radius(o) >= limites.x && o.x - radius(o) < limites.x + limites.width &&
@@ -469,19 +535,23 @@ export function buildWorldMeshes(s, limites, memoria = false, aberto, lote = new
   for (const o of itens) {
     const past = remembered(o)
     if (o.type === 'turbina_eolica' && !past) rotores.push(o)
-    else emitirObjeto(lote, o, {
+    else emitPart(lote, o, {
       seed: s.seed, surface: past ? null : s, corte: !s.visor && (aberto === o.id || s.body.inside?.id === o.id),
       tempo: o.observedAt, vento: o.observedWind,
       z: o.z ?? ((past || o.type === 'monte' ? level(o) : heightAt(s, o)) - (o.sand ?? 0) * 2),
-    })
+    }, ranges)
   }
+  if (ranges) lote.ranges = ranges
+  let byId
   for (const o of itens) {
     if (!o.links?.length && !o.anchored) continue
     const z = level(o)
     const m = new Montagem(lote, o.x, o.y, z)
     if (o.anchored) m.cilindro(0, 0, 0, 0.38, 2, amarelo, 8)
     for (const id of o.links ?? []) {
-      const other = id > o.id && itens.find((it) => it.id === id)
+      if (id <= o.id) continue
+      byId ??= new Map(itens.map((it) => [it.id, it]))
+      const other = byId.get(id)
       if (other) m.tubo([0, 0, 0.8], [other.x - o.x, other.y - o.y, level(other) - z + 0.8], 0.26, aco)
     }
   }

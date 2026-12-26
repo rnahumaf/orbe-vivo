@@ -12,13 +12,27 @@ export function cor(hex) {
   if (!cores.has(hex)) cores.set(hex, [(hex >> 16) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255, 1])
   return cores.get(hex)
 }
-const subtrair = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-function normal(a, b) {
-  const x = a[1] * b[2] - a[2] * b[1], y = a[2] * b[0] - a[0] * b[2], z = a[0] * b[1] - a[1] * b[0]
+function normal(ax, ay, az, bx, by, bz) {
+  const x = ay * bz - az * by, y = az * bx - ax * bz, z = ax * by - ay * bx
   const n = Math.hypot(x, y, z) || 1
   return [x / n, y / n, z / n]
 }
-const normalFace = (a, b, c) => normal(subtrair(b, a), subtrair(c, a))
+
+// Só os ângulos das divisões regulares são comuns a todas as poses.
+// O último ponto usa 2π como antes, inclusive o arredondamento do seno.
+const circulos = new Map()
+function circulo(lados) {
+  let tabela = circulos.get(lados)
+  if (tabela) return tabela
+  tabela = new Float64Array(2 * (lados + 1))
+  for (let i = 0; i <= lados; i++) {
+    const a = i * 2 * Math.PI / lados
+    tabela[2 * i] = Math.cos(a)
+    tabela[2 * i + 1] = Math.sin(a)
+  }
+  if (Number.isInteger(lados) && lados > 0 && lados <= 32) circulos.set(lados, tabela)
+  return tabela
+}
 export class MeshBatch {
   constructor(capacidade = 12000) {
     this.data = new Float32Array(capacidade * VERTEX_STRIDE)
@@ -80,9 +94,14 @@ export class MeshBatch {
     this.ponto(d, n, 0, v, rgb, m, topo)
   }
   face(a, b, c, d, tinta, m = material.metal, base = 0.85) {
-    const n = normalFace(a, b, c)
+    const n = normal(b[0] - a[0], b[1] - a[1], b[2] - a[2], c[0] - a[0], c[1] - a[1], c[2] - a[2])
     if (d) this.quad(a, b, c, d, n, 1, 1, tinta, m, base)
-    else this.tri(a, b, c, n, [0, 0], [1, 0], [0.5, 1], tinta, m, base)
+    else {
+      const rgb = cor(tinta)
+      this.ponto(a, n, 0, 0, rgb, m, base)
+      this.ponto(b, n, 1, 0, rgb, m, base)
+      this.ponto(c, n, 0.5, 1, rgb, m, base)
+    }
   }
 }
 
@@ -120,15 +139,16 @@ export class Montagem {
   }
   tubo(inicio, fim, raio, tinta, lados = 8, m = material.metal, ponta = raio, aberto = false) {
     const a = this.ponto(...inicio), b = this.ponto(...fim)
-    const eixo = subtrair(b, a)
-    const u = normal(eixo, Math.abs(eixo[0]) > Math.abs(eixo[2]) ? [0, 0, 1] : [1, 0, 0])
-    const v = normal(eixo, u)
+    const x = b[0] - a[0], y = b[1] - a[1], z = b[2] - a[2]
+    const u = Math.abs(x) > Math.abs(z) ? normal(x, y, z, 0, 0, 1) : normal(x, y, z, 1, 0, 0)
+    const v = normal(x, y, z, u[0], u[1], u[2])
+    const tabela = circulo(lados)
     let anterior, proximo
     for (let i = 0; i <= lados; i++) {
-      const angulo = (i * 2 * Math.PI) / lados
-      const cos = Math.cos(angulo), sen = Math.sin(angulo)
-      const ponto = (p, r) => p.map((x, k) => x + r * (cos * u[k] + sen * v[k]))
-      const p = ponto(a, raio), q = ponto(b, ponta)
+      const cos = tabela[2 * i], sen = tabela[2 * i + 1]
+      const dx = cos * u[0] + sen * v[0], dy = cos * u[1] + sen * v[1], dz = cos * u[2] + sen * v[2]
+      const p = [a[0] + raio * dx, a[1] + raio * dy, a[2] + raio * dz]
+      const q = [b[0] + ponta * dx, b[1] + ponta * dy, b[2] + ponta * dz]
       if (i) {
         this.lote.face(anterior, p, q, proximo, tinta, m)
         if (!aberto) {
@@ -144,15 +164,23 @@ export class Montagem {
     this.tubo([x, y, base], [x, y, base + altura], raio, tinta, lados, m, ponta, aberto)
   }
   esfera(x, y, z, rx, ry, rz, tinta, m = material.metal, lados = 12, faixas = 8) {
-    const ponto = (i, j) => {
-      const a = 2 * Math.PI * i / lados, b = Math.PI * (j / faixas - 0.5)
-      return this.ponto(x + rx * Math.cos(a) * Math.cos(b), y + ry * Math.sin(a) * Math.cos(b), z + rz * Math.sin(b))
-    }
-    for (let j = 0; j < faixas; j++) {
-      for (let i = 0; i < lados; i++) {
-        const a = ponto(i, j), b = ponto(i + 1, j), c = ponto(i + 1, j + 1), d = ponto(i, j + 1)
-        if (j === 0) this.lote.face(a, c, d, null, tinta, m)
-        else this.lote.face(a, b, c, j === faixas - 1 ? null : d, tinta, m, 0.95)
+    const tabela = circulo(lados)
+    // Cada faixa reaproveita o anel anterior. Os polos continuam triangulares.
+    const anel = []
+    for (let j = 0; j <= faixas; j++) {
+      const angulo = Math.PI * (j / faixas - 0.5)
+      const cos = Math.cos(angulo), altura = z + rz * Math.sin(angulo)
+      let a, d
+      for (let i = 0; i <= lados; i++) {
+        const b = anel[i]
+        const c = this.ponto(x + rx * tabela[2 * i] * cos, y + ry * tabela[2 * i + 1] * cos, altura)
+        if (j && i) {
+          if (j === 1) this.lote.face(a, c, d, null, tinta, m)
+          else this.lote.face(a, b, c, j === faixas ? null : d, tinta, m, 0.95)
+        }
+        anel[i] = c
+        a = b
+        d = c
       }
     }
   }

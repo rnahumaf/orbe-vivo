@@ -11,7 +11,9 @@ const BATCH = 320
 const ONLINE_BATCH = 32
 const TRIAL_LIMIT = 3 * 3600000
 const crew = (s) => [s, ...s.team]
-const memory = new Set(['known', 'terreno', 'termica', 'objetos', 'path'])
+// Os sensores usam a superfície e os alvos do pacote. Só a trilha e
+// os clientes antigos da tela de memória precisam das observações completas.
+const memory = new Set(['known', 'path'])
 const find = (s, identity) => crew(s).find((o) => o.identity === identity)
 
 // Só estruturas conhecidas podem entrar no checkpoint da fila.
@@ -113,7 +115,8 @@ export class Planet extends DurableObject {
     ws.addEventListener('message', ({ data }) => this.webSocketMessage(ws, data))
     ws.addEventListener('close', () => this.drop(ws, 1000))
     ws.addEventListener('error', () => this.drop(ws, 1011))
-    const client = { player, session, expires, orb: find(root, player), stream: streams(), window: 0, requests: 0 }
+    const client = { player, session, expires, orb: find(root, player),
+      stream: streams({ immutableScenes: true }), full: false, window: 0, requests: 0 }
     this.clients.set(ws, client)
     for (const [old, c] of this.clients) if (old !== ws && c.player === player) this.drop(old, 4002)
     this.frame(ws, client)
@@ -206,6 +209,9 @@ export class Planet extends DurableObject {
     if (frame.state.snapshot) frame.binding = radioBinding(c.player)
     c.state = frame.state.version
     if (!view.waiting) {
+      const motion = frame.state.snapshot ? undefined : this.radio.motion(c.orb, c.at)
+      if (motion !== undefined) frame.motion = motion
+      c.at = view.t
       const key = [view.changed, view.ambienteEm, view.turn, view.posicaoEm, c.full].join('/')
       if (c.sceneKey !== key) {
         const map = this.radio.scene(c.orb, c.full ? 'known' : 'global', view.t)
@@ -231,6 +237,7 @@ export class Planet extends DurableObject {
       id = req.id
       const url = new URL('/' + req.path, 'https://planet')
       const q = url.searchParams
+      const at = Math.min(c.at ?? -1, Number(q.get('at') ?? Infinity))
       if (url.pathname === '/command') {
         const { op, serial, args, nonce, run } = req.body
         if (run !== c.orb.id || !radioOps.has(op) || typeof nonce !== 'string' || !nonce || nonce.length > 64)
@@ -240,7 +247,7 @@ export class Planet extends DurableObject {
         if (serial > cursor) this.save()
         result = { link: this.radio.view(c.orb).link }
       } else if (url.pathname === '/records') {
-        result = this.radio.records(c.orb, Number(q.get('since') ?? -1))
+        result = this.radio.records(c.orb, Number(q.get('since') ?? -1), at)
       } else if (url.pathname === '/atlas') {
         const now = Date.now()
         c.atlas = (c.atlas ?? []).filter((at) => now - at < 1000)
@@ -249,7 +256,7 @@ export class Planet extends DurableObject {
         const x = Number(q.get('x')), y = Number(q.get('y')), radius = Number(q.get('radius') ?? 2)
         if (!q.get('x')?.trim() || !q.get('y')?.trim() || !Number.isFinite(x) || !Number.isFinite(y) ||
             !Number.isInteger(radius) || radius < 0 || radius > 3) throw new Error('Janela de memória inválida.')
-        result = this.radio.atlas(c.orb, { x, y, radius })
+        result = this.radio.atlas(c.orb, { x, y, radius }, at)
         if (q.has('since')) result = c.stream('atlas', 0, q.get('since'), result)
       } else if (url.pathname === '/metrics' && this.store.trialUntil != null) {
         result = { ...this.counters(), t: this.radio.packet(c.orb)?.view.t ?? null }
@@ -260,9 +267,12 @@ export class Planet extends DurableObject {
       } else if (url.pathname === '/diary') {
         result = this.radio.journal(c.orb, Number(q.get('before')), q.get('channel') ?? 'conversa', Number(q.get('after')))
       } else if (url.pathname === '/mode') {
-        c.full = memory.has(q.get('mode'))
-        c.sceneKey = null
-        this.frame(ws, c)
+        const full = memory.has(q.get('mode'))
+        if (full !== c.full) {
+          c.full = full
+          c.sceneKey = null
+          this.frame(ws, c)
+        }
         result = {}
       } else throw new Error('Pedido indisponível.')
     } catch (error) {

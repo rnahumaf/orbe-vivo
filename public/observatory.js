@@ -11,24 +11,25 @@ const $ = (id) => document.getElementById(id)
 export function observeHistory(api, ask) {
   const dialog = $('observations'), graph = $('graph'), slider = $('moment')
   const keys = [$('metric'), $('comparison')]
-  let samples = [], points, timer
+  let samples = [], points, timer, visit = 0
   for (const select of keys) {
     for (const [id, [title]] of Object.entries(metrics)) select.add(new Option(title, id))
     select.onchange = draw
   }
   keys[1].value = 'temperature'
   async function load() {
+    const current = visit
     try {
       const data = await api('records?since=' + (samples.at(-1)?.at ?? -1))
-      if (!dialog.open) return
+      if (!dialog.open || current !== visit) return
       const pin = slider.valueAsNumber === Number(slider.max) || !samples.length
       const at = points?.[slider.valueAsNumber]?.at
       samples = samples.concat(data).slice(-1500)
       filter(pin ? undefined : at)
     } catch (e) {
-      dialog.querySelector('.error').textContent = e.message
+      if (dialog.open && current === visit) dialog.querySelector('.error').textContent = e.message
     } finally {
-      if (dialog.open) timer = setTimeout(load, 4000)
+      if (dialog.open && current === visit) timer = setTimeout(load, 4000)
     }
   }
   function filter(at) {
@@ -87,11 +88,13 @@ export function observeHistory(api, ask) {
     ask({ start: points[0].at, end: points[slider.valueAsNumber].at })
   }
   $('observatory').onclick = () => {
+    visit++
+    clearTimeout(timer)
     samples = points = []
     dialog.querySelector('.error').textContent = ''
     dialog.showModal()
     draw()
     load()
   }
-  dialog.onclose = () => clearTimeout(timer)
+  dialog.onclose = () => { if (!dialog.open) clearTimeout(timer) }
 }

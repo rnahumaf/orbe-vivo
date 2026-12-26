@@ -22,12 +22,37 @@ function record(stream, now) {
   stream.count++
 }
 
+function p95(values) {
+  if (!values.length) return null
+  values.sort((a, b) => a - b)
+  return round(values[Math.ceil(values.length * 0.95) - 1])
+}
+
 function summarize(data, name, stream) {
-  const sorted = stream.intervals.sort((a, b) => a - b)
   data[name + '_count'] = stream.count
   data[name + '_fps'] = Math.round(stream.count * 100000 / data.active_ms) / 100
-  data[name + '_p95_ms'] = sorted.length ? round(sorted[Math.ceil(sorted.length * 0.95) - 1]) : null
+  data[name + '_p95_ms'] = p95(stream.intervals)
   data[name + '_pauses'] = stream.pauses
+}
+
+function motionCounter() {
+  return { last: {}, poses: counter(), captures: 0, renders: [] }
+}
+
+// O primeiro desenho de cada janela estabelece a referência. Só os cinco
+// agregados entram na amostra, nunca o corpo ou o relógio recebido pelo rádio.
+function motionFrame(motion, now, body, capture, renderMs) {
+  const { last, poses, renders } = motion
+  const first = !renders.length
+  let changed = false
+  for (const key of ['x', 'y', 'z', 'angle', 'spinL', 'spinR', 'pitch', 'roll']) {
+    if (last[key] !== body[key]) changed = true
+    last[key] = body[key]
+  }
+  if (!first && changed) record(poses, now)
+  if (!first && last.capture !== capture) motion.captures++
+  last.capture = capture
+  renders.push(renderMs)
 }
 
 // O relógio RAF conta as oportunidades do navegador. Só a câmera registra
@@ -38,11 +63,11 @@ export function measureFrames() {
   const doc = window.document
   const entry = doc.getElementById('entry'), selector = doc.getElementById('mode'), waiting = doc.getElementById('waiting')
   const browser = family(window.navigator.userAgent)
-  let sample, raf, draw, start, frame, sent = 0, after = 0, direction = orientation()
+  let sample, raf, draw, motion, start, frame, sent = 0, after = 0, direction = orientation()
 
   function reset() {
     if (frame != null) window.cancelAnimationFrame(frame)
-    frame = sample = null
+    frame = sample = motion = null
   }
   function rotate() {
     reset()
@@ -73,6 +98,14 @@ export function measureFrames() {
       const data = { ...sample, active_ms: Math.round(now - start) }
       summarize(data, 'raf', raf)
       summarize(data, 'draw', draw)
+      if (motion) {
+        const { poses, captures, renders } = motion
+        data.pose_count = poses.count
+        data.pose_p95_ms = p95(poses.intervals)
+        data.pose_pauses = poses.pauses
+        data.captures = captures
+        data.render_p95_ms = p95(renders)
+      }
       window.fetch('/api/measure', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
         // Sem referência o WebKit envia Origin: null e o Worker rejeita
@@ -83,10 +116,11 @@ export function measureFrames() {
       start = now
       raf = counter(raf.last)
       draw = counter(draw.last)
+      if (motion) motion = motionCounter()
     }
     frame = window.requestAnimationFrame(tick)
   }
-  window.orbeFrame = (canvas, mode, factor) => {
+  window.orbeFrame = (canvas, mode, factor, body, capture, renderMs) => {
     if (!active(mode) || !['global', 'known', 'visor'].includes(mode)) return reset()
     if (orientation() !== direction) return rotate()
     const now = window.performance.now()
@@ -100,6 +134,11 @@ export function measureFrames() {
       raf = counter()
       draw = counter()
       frame = window.requestAnimationFrame(tick)
+    }
+    if (!body || !Number.isFinite(capture) || !Number.isFinite(renderMs) || renderMs < 0) motion = null
+    else {
+      if (!draw.count && !motion) motion = motionCounter()
+      if (motion) motionFrame(motion, now, body, capture, renderMs)
     }
     record(draw, now)
   }

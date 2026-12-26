@@ -29,7 +29,7 @@ Os dois primeiros cadastros ocupam as vagas de forma permanente. Sair encerra a 
 
 Para ensaios isolados, configure `TRIAL_SHA256` com o resumo de um convite independente e `TRIAL_UNTIL` com um prazo Unix em milissegundos de até três horas. O Worker deriva a sala de teste apenas da sessão verificada. O prazo não se renova nas reconexões. O administrador pode medir os contadores do objeto pela requisição de rádio `metrics` nessa sala. Ao terminar, remova as contas de ensaio pelo identificador exato da sala.
 
-O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A tabela `measurements` guarda apenas agregados de quadros, modo, classe de navegador, dimensões e orientação. Uma nova gravação expurga amostras de seis horas ou mais. O responsável pelo ensaio pode removê-las antes disso. Compare os quadros apresentados com os intervalos do navegador durante o movimento. A câmera parada economiza desenhos.
+O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A tabela `measurements` guarda agregados, modo, classe de navegador, dimensões e orientação. Uma nova gravação expurga amostras de seis horas ou mais. A migração `0004_motion.sql` acrescenta contagens de poses distintas e capturas, o intervalo p95 entre mudanças de pose, as pausas a partir de 100 ms e o p95 do trabalho síncrono de desenho. O aparelho não envia posições, imagens nem o relógio da missão. Interprete as pausas apenas em trechos de movimento contínuo. A câmera parada economiza desenhos.
 
 ## Como a sala funciona
 
@@ -41,7 +41,9 @@ O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A ta
 | Durable Object | Uma instância SQLite chamada `aurora-v1` mantém relógio, geração, física, inventários, observações e filas. Cada conexão recebe uma base completa seguida de diferenças de estado e cena. |
 | R2 Standard | Guarda oito texturas e uma faixa de efeitos. O Worker aceita apenas os nomes previstos, com ETag e leitura parcial de áudio. O navegador pode reutilizar os arquivos por um dia. |
 
-O planeta começa com a primeira conexão. A física avança em passos de 50 ms. O rádio entrega uma imagem a cada 200 ms em boas condições, reduz a frequência para orbes sem observador e pode interromper a entrega durante tempestades. A distância de 4,5 milhões de km impõe 15,01 s por sentido. A confirmação local registra o envio. A confirmação do orbe vem em outra transmissão. Cena, diário, áudio e observatório seguem o mesmo relógio de recepção.
+O planeta começa com a primeira conexão. A física avança em passos de 50 ms. O rádio captura a cena a cada 200 ms em boas condições, a cada segundo sem observador e a cada 1,25 s sob sinal fraco. Tempestades podem interromper a entrega. A distância de 4,5 milhões de km impõe 15,01 s por sentido.
+
+O Durable Object associa ao pacote as poses intermediárias do próprio orbe. A conexão só recebe o trecho depois da chegada da captura final. A estação mostra a primeira imagem, guarda dois segundos de capturas já recebidas e interpola o movimento no relógio do navegador. A fila tem limite de 24 capturas. A tela, o áudio, o diário, os recibos do orbe e as consultas ao atlas e ao observatório seguem a reprodução. O registro local do envio e os controles de câmera continuam imediatos. Em uma reconexão a nova base substitui a fila. As poses intermediárias ficam na memória e não aumentam o tamanho do salvamento.
 
 O Worker mantém o piloto de fábrica e a geração procedural. O orçamento externo é zero. Mensagens viajam pelo rádio e recebem um aviso explícito da falta de modelo. Não envie chaves de API por esse canal.
 
