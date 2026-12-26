@@ -1,14 +1,6 @@
 const icons = {
-  fwd: 'M12 21V3M5 10l7-7 7 7',
-  backward: 'M12 3v18m-7-7 7 7 7-7',
-  left: 'M17 21v-6q0-7-7-7H4m5-5L4 8l5 5',
-  right: 'M7 21v-6q0-7 7-7h6m-5-5 5 5-5 5',
-  lt: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
-  rt: 'M20 10a8 8 0 1 0-2 8M20 4v6h-6',
-  stop: 'M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0ZM9 8v8m6-8v8',
+  restore: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
   send: 'M3 10 21 3l-7 18-3-8-8-3Zm8 3L21 3',
-  auto: 'M12 2l8 19-8-4-8 4z',
-  wheel: 'M3 12a9 9 0 1 1 18 0 9 9 0 0 1-18 0ZM3 12h18m-9 0v9',
   next: 'm9 5 7 7-7 7',
   chip: 'M5 5h14v14H5zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z',
   flag: 'M4 21V3c6-4 10 4 16 0v11c-6 4-10-4-16 0',
@@ -21,7 +13,6 @@ const icons = {
   team: 'M4 21v-2q0-5 6-5t6 5v2M6 7a4 4 0 1 0 8 0 4 4 0 0 0-8 0M17 4q6 3 0 6m1 5q4 0 4 5',
   alert: 'M12 3 2 21h20zM12 10v4m0 3v.5',
   down: 'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
-  photo: 'M3 7h4l2-3h6l2 3h4v13H3zM8 13a4 4 0 1 0 8 0 4 4 0 1 0-8 0Z',
   route: 'M4 5a2 2 0 1 0 4 0 2 2 0 0 0-4 0m4 0h9a3.5 3.5 0 1 1 0 7H7a3.5 3.5 0 1 0 0 7h9m0 0a2 2 0 1 0 4 0 2 2 0 0 0-4 0',
   heat: 'M10 14V5a2 2 0 0 1 4 0v9a4 4 0 1 1-4 0ZM18 5h3m-3 4h2',
   layers: 'm12 3 10 5-10 5L2 8Zm-10 9 10 5 10-5M2 16l10 5 10-5',
@@ -42,7 +33,6 @@ const icons = {
   solar: 'M13 2 3 14h9l-1 8 10-12h-9z',
   shield: 'M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 12l3 3 5-6',
   graph: 'M3 3v18h18M6 14l4-4 4 4 7-7',
-  drive: 'M3 6h6m4 0h8M9 4v4h4V4zM3 17h11m4 0h3m-7-2v4h4v-4z',
 }
 
 export function icon(name) {

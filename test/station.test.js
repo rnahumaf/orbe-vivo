@@ -5,6 +5,33 @@ import { blueprint, compile } from '../src/blueprint.js'
 import { oficina } from '../src/demonstracao.js'
 import { C } from '../src/station.js'
 
+test('a estação local rejeita pilotagem antes de ocupar a fila e entrega o firmware pelo rádio', async (t) => {
+  const server = await serve({ port: 0, directory: ':memory:', distanceKm: C })
+  t.after(() => server.close())
+  const { app, origin } = server
+  app.start()
+  const html = await (await fetch(origin)).text()
+  const token = html.match(/<meta name="orbe" content="([^"]+)"/)[1]
+  const send = (op, args) => fetch(origin + '/command', {
+    method: 'POST', headers: { origin, 'X-Orbe': token, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op, args, serial: 1, run: app.s.id }),
+  })
+  for (const [op, args] of [['brake', {}], ['auto', {}], ['pulse', { left: 75, right: 75 }], ['tool', { code: 'sair' }]]) {
+    const res = await send(op, args)
+    assert.equal(res.status, 400)
+    assert.match((await res.json()).error, /firmware/)
+  }
+  assert.equal(app.s.transmission.cursor, 0)
+  assert.equal(app.s.transmission.queue.length, 0)
+  assert.equal((await send('firmware', { source: 'orbe 1\nelse -> wait' })).status, 200)
+  const { sent, due } = app.s.transmission.queue[0]
+  assert.equal(due, sent + 1)
+  assert.ok(app.view().expedition.firmware.factory)
+  app.tick(1.5)
+  assert.equal(app.s.firmware.version, 1)
+  assert.equal(app.s.pilot.auto, true)
+})
+
 test('a instalação converte o esforço nas três juntas e expõe só observações', async (t) => {
   const server = await serve({ port: 0, key: '', demonstration: 'oficina', distanceKm: C })
   t.after(() => server.close())

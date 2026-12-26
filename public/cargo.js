@@ -1,5 +1,5 @@
-import { node, picture } from './panels.js'
-import { bagLoad, description, itemVolumeL, itemWeightKg, label } from './land.js'
+import { icon, node, picture } from './panels.js'
+import { aoAlcance, bagLoad, description, itemVolumeL, itemWeightKg, label } from './land.js'
 import { especies } from './nature.js'
 import { guiaCultivo, kitInicial, receitas } from './receitas.js'
 
@@ -8,7 +8,7 @@ const fmt = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format
 const names = { peca: 'Peça', circuito: 'Placa', capsula: 'Cápsula', amostra: 'Amostra' }
 const title = (type) => names[type] ?? label[type] ?? 'Componente'
 const count = (items, type) => items.filter((it) => it.type === type).length
-const probe = { insumos: ['amostra'], uso: 'Mede resistência e condução térmica.' }
+const probe = { insumos: ['amostra'] }
 
 function button(key, cls, text, run) {
   const el = node('button', cls, text)
@@ -49,44 +49,29 @@ function statusCard(type, caption, text, value, total) {
 function summarize(s, scene) {
   const { locker = [], phase, firmware, engineering } = s.expedition
   const preparing = phase === 'prepare' && s.pilot.auto && firmware.factory
-  const options = preparing ? [] : s.options.filter(({ code }) =>
-    /^(construir|expedition\/craft|lancar|sair|entrar|retirar|depositar)(\/|$)/.test(code))
-  const boxes = scene.items.filter((o) => o.type === 'conteiner' && o.estoque &&
-    (s.inside?.id === o.id || options.some(({ code }) => code.split('/')[1] === 'v' + o.id)))
+  const boxes = scene.items.filter((o) => o.type === 'conteiner' && o.estoque && aoAlcance(s.body, o))
   // A carga só muda quando outra imagem chega. O armário pertence ao
   // orbe, enquanto cada depósito depende do alcance da porta.
   const stocks = []
-  if (locker.length || preparing) stocks.push({ name: 'Armário', items: locker, id: s.inside.id })
+  if (locker.length || preparing) stocks.push({ name: 'Armário', items: locker })
   if (!preparing) for (const box of boxes)
-    stocks.push({ name: 'Depósito' + (boxes.length > 1 ? ' ' + box.id : ''), items: box.estoque, id: box.id })
+    stocks.push({ name: 'Depósito' + (boxes.length > 1 ? ' ' + box.id : ''), items: box.estoque })
   const recipes = s.recipes.filter((type) => receitas[type])
   if (engineering?.tool || engineering?.samples || engineering?.spent) recipes.push('microssonda')
-  const last = s.link?.receipts.at(-1)
-  const brake = last?.op === 'brake' ? last.status : null
   // Variações de carga da bateria não alteram o painel.
   const gear = engineering && { tool: engineering.tool, samples: engineering.samples,
     craftJ: engineering.craftJ, atBase: engineering.atBase }
   return { bag: s.body.items, carrier: s.body.bagWorn ? 'Mala' : 'Pinças',
-    recipes, preparing, stocks, options, gear, brake, autopilot: s.pilot.auto && !s.inside,
+    recipes, preparing, stocks, gear,
     legacy: s.expedition.legacy }
 }
 
-export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
+export function cargoPanel({ modal, openLab, estadoBroto }) {
   const dialog = $('carga'), content = $('cargo-content'), body = $('cargo-body')
   const items = $('cargo-items'), projects = $('cargo-projects'), back = $('cargo-back')
   let data, tab, selected, last, index, previousScroll, previousKey, expanded
   const stock = () => data.stocks[index] ?? data.stocks[0]
-  const find = (prefix) => data.options.find((o) => o.code === prefix || o.code.startsWith(prefix + '/'))
 
-  function action(option, text, primary = false) {
-    const el = button(option.code, 'cargo-action' + (primary ? ' primary' : ''), text, () => {
-      if ($('tool').disabled || !data.options.some((o) => o.code === option.code)) return
-      dialog.close()
-      useTool(option.code)
-    })
-    el.disabled = $('tool').disabled
-    return el
-  }
   function inspect(type, key) {
     previousScroll = body.scrollTop
     previousKey = key
@@ -141,14 +126,8 @@ export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
     } else if (gear?.tool) {
       content.append(statusCard('microssonda', 'Leituras restantes', 'Microssonda', gear.tool.durability, gear.tool.maxDurability))
     } else if (gear?.samples) {
-      const craft = find('expedition/craft')
-      content.append(craft ? action(craft, 'Fabricar microssonda', true) :
-        node('p', 'cargo-tip', gear.atBase ? 'Pare o orbe para montar a microssonda.' : 'Leve a amostra à bancada da base.'))
+      content.append(node('p', 'cargo-tip', gear.atBase ? 'Amostra na bancada externa.' : 'Amostra a bordo.'))
     }
-    const launch = find('lancar')
-    if (launch && count(bag, 'explorador') === 1) content.append(action(launch, 'Programar e lançar minirrobô'))
-    for (const o of data.options) if (o.code === 'sair' || o.code.startsWith('entrar/'))
-      content.append(action(o, o.code === 'sair' ? 'Sair do contêiner' : o.title))
   }
 
   function itemDetail(type) {
@@ -177,11 +156,6 @@ export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
         if (o.durability != null) attributes.push(o.durability + '/' + o.maxDurability + ' leituras')
         info.append(node('b', '', o.name ?? label[type]), node('small', '', attributes.join(' · ')))
         row.append(info)
-        const op = group === store ? 'retirar' : 'depositar'
-        const transfer = store && find(op + '/v' + store.id + '/v' + o.id)
-        if (transfer) row.append(action(transfer, op === 'retirar' ? 'Retirar' : 'Guardar no depósito'))
-        const launch = find('lancar/v' + o.id)
-        if (launch) row.append(action(launch, 'Lançar', true))
         content.append(row)
       }
     }
@@ -194,20 +168,19 @@ export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
     for (const part of recipe.insumos) required.set(part, (required.get(part) ?? 0) + 1)
     let ready = 0
     for (const [part, n] of required) ready += Math.min(n, count(data.bag, part))
-    const option = find(type === 'microssonda' ? 'expedition/craft' : 'construir/' + type)
-    return { recipe, required, ready, option }
+    return { recipe, required, ready, complete: ready === recipe.insumos.length }
   }
   function projectList() {
     function entry(type) {
-      const { option, ready, recipe } = project(type)
+      const { complete, ready, recipe } = project(type)
       const row = button(type, 'cargo-project', null, () => inspect(type, type))
       const text = node('span')
-      text.append(node('b', '', label[type]), node('small', '', option ? 'Montagem disponível' :
+      text.append(node('b', '', label[type]), node('small', '', complete ? 'Componentes completos' :
         ready + ' de ' + recipe.insumos.length + ' componentes'))
       const materials = node('span', 'cargo-materials')
       for (const part of new Set(recipe.insumos)) materials.append(picture(part))
       row.append(picture(type), text, materials)
-      if (option) row.classList.add('available')
+      if (complete) row.classList.add('available')
       return row
     }
     for (const type of data.recipes) content.append(entry(type))
@@ -224,41 +197,15 @@ export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
       content.append(guide)
     }
   }
-  function assembly(option, type) {
-    if (type === 'microssonda') return content.append(action(option, option.title, true))
-    // A direção faz parte da ordem de montagem e pode mudar durante a transmissão.
-    const { autopilot, brake } = data
-    const pending = brake === 'em trânsito' || brake === 'aguardando confirmação'
-    const status = node('p', 'cargo-tip')
-    status.setAttribute('role', 'status')
-    if (autopilot && !pending) {
-      status.textContent = 'O piloto pode mudar de direção.'
-      const actions = node('div', 'cargo-choices')
-      const stop = button('brake', 'cargo-action primary', 'Frear primeiro', async () => {
-        stop.disabled = true
-        status.textContent = 'Enviando freio…'
-        await sendBrake()
-        if (stop.isConnected) {
-          stop.disabled = $('brake').disabled || $('tool').disabled
-          status.textContent = 'O piloto pode mudar de direção.'
-        }
-      })
-      stop.disabled = $('brake').disabled || $('tool').disabled
-      actions.append(stop, action(option, 'Montar agora'))
-      content.append(status, actions)
-      return
-    }
-    if (pending || brake === 'recebido') {
-      status.textContent = pending ? 'Freio · ' + brake : 'Freio confirmado'
-      content.append(status)
-    }
-    if (!pending) content.append(action(option, 'Montar ' + label[type].toLowerCase(), true))
-  }
   function projectDetail(type) {
-    const { recipe, required, option, ready } = project(type)
+    const { recipe, required, ready, complete } = project(type)
     const intro = node('div', 'cargo-intro')
-    intro.append(picture(type), node('p', '', recipe.uso))
-    content.append(intro, node('h3', '', data.carrier === 'Mala' ? 'Componentes na mala' : 'Componentes nas pinças'))
+    const info = node('div')
+    info.append(node('small', '', data.carrier === 'Mala' ? 'Componentes na mala' : 'Componentes nas pinças'),
+      node('strong', '', ready + ' de ' + recipe.insumos.length))
+    intro.append(picture(type), info)
+    if (complete) intro.append(icon('check'))
+    content.append(intro)
     for (const [part, n] of required) {
       const have = count(data.bag, part)
       const row = node('div', 'cargo-part')
@@ -270,10 +217,12 @@ export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
       const { gear } = data
       content.append(node('p', 'cargo-tip', 'Bancada externa · 480 g · ' + fmt(gear.craftJ) + ' J'))
     }
-    if (option) assembly(option, type)
-    else if (data.preparing) content.append(node('p', 'cargo-tip', 'Piloto automático em preparação.'))
-    else if (ready < recipe.insumos.length) content.append(node('p', 'cargo-tip', 'Faltam componentes.'))
-    else content.append(node('p', 'cargo-tip', recipe.portatil ? 'Montagem indisponível agora.' : 'Monte na superfície.'))
+    const lab = button('lab', 'cargo-action primary', 'Ver laboratório', () => {
+      dialog.close()
+      openLab()
+    })
+    lab.prepend(icon('chip'))
+    content.append(lab)
   }
 
   function restoreFocus(key) {
@@ -313,7 +262,7 @@ export function cargoPanel({ modal, useTool, sendBrake, estadoBroto }) {
   }
   function update(s, scene) {
     const next = summarize(s, scene)
-    const key = JSON.stringify([next, $('tool').disabled, selected === 'broto' && Math.floor(s.t)])
+    const key = JSON.stringify([next, selected === 'broto' && Math.floor(s.t)])
     if (key === last) return
     last = key
     data = next

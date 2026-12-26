@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Life } from '../src/life.js'
+import { commands } from '../src/pilot.js'
 import { create } from '../src/world.js'
 
 function open(saved) {
@@ -9,6 +10,24 @@ function open(saved) {
   if (!saved) app.start()
   return app
 }
+
+test('o firmware lança o minirrobô da carga uma única vez, no rumo do SDK', () => {
+  const app = open(), s = app.s
+  app.action(1, 'firmware', { source: 'orbe 1\nwhen available lancar -> launch 0 24 6 linha\nelse -> factory' })
+  app.tick(16)
+  assert.equal(s.scouts.length, 1)
+  const [scout] = s.scouts
+  assert.ok(Math.abs(scout.angle) < 1e-8)
+  assert.ok(scout.distance > 0)
+  assert.equal(scout.meters, 24)
+  assert.equal(scout.interval, 6)
+  assert.equal(scout.pattern, 'linha')
+  assert.ok(!s.body.items.some((o) => o.type === 'explorador'))
+  assert.equal(s.firmware.errors, 0)
+  assert.equal(s.pilot.auto, true)
+  app.tick(3)
+  assert.equal(s.scouts.length, 1)
+})
 
 test('O piloto consome o estoque de pouso, sai pela porta e usa o mineral de Nival', () => {
   const app = open(), s = app.s
@@ -23,7 +42,8 @@ test('O piloto consome o estoque de pouso, sai pela porta e usa o mineral de Niv
   assert.equal(s.body.inside, null)
   assert.equal(s.launch.preparing, false)
   assert.deepEqual(s.body.items.map((o) => o.type).sort(), ['chapa', 'circuito', 'explorador', 'fio'])
-  assert.ok(app.view().options.some((o) => o.code.startsWith('lancar/')))
+  assert.deepEqual(app.view().options, [])
+  assert.ok(commands(s).some((o) => o.code.startsWith('lancar/')))
   app.tick(25)
   assert.ok(app.view().expedition.engineering.tool)
   assert.ok(app.view().expedition.competition.confirmed >= 1)
@@ -34,7 +54,7 @@ test('As sobras permitem montar um painel real na superfície', () => {
   app.tick(15)
   const count = () => s.items.filter((o) => o.type === 'painel_solar').length
   const initial = count()
-  const { code } = app.view().options.find((o) => o.code.startsWith('construir/painel_solar/'))
+  const { code } = commands(app.s).find((o) => o.code.startsWith('construir/painel_solar/'))
   app.action(1, 'tool', { code })
   app.tick(6)
   assert.equal(count(), initial + 1)
@@ -58,7 +78,7 @@ test('Um programa pode esperar no abrigo e devolver a preparação ao piloto ap�
 test('Mesmo contêiner, armários individuais e retirada única após recarregar', () => {
   const app = open()
   const b = app.join('segundo', Infinity)
-  const { code } = app.view().options.find((o) => o.title.startsWith('Armário'))
+  const { code } = commands(app.s).find((o) => o.title.startsWith('Armário'))
   assert.equal(b.body.inside.id, app.s.body.inside.id)
   assert.throws(() => app.action(1, 'tool', { code }, b), /inválido/)
   app.action(1, 'tool', { code })

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { serve } from '../server.js'
 
-test('Oito clientes autenticados comandam rodas independentes e só o anfitrião administra o mundo', async (t) => {
+test('Oito clientes autenticados programam rotas independentes e só o anfitrião administra o mundo', async (t) => {
   const service = await serve({ port: 0, demonstration: true, key: '', distanceKm: 29979 })
   t.after(() => service.close())
   const { origin, app } = service
@@ -35,20 +35,23 @@ test('Oito clientes autenticados comandam rodas independentes e só o anfitrião
     assert.equal((await get(path, players[2])).status, 403)
   assert.equal((await get('state', 'desconhecido')).status, 403)
   assert.equal((await post('gift', { type: 'pilha' }, players[2])).status, 403)
+  const program = (i) => 'orbe 1\nelse -> explore ' + (i + 1) * 10
   await Promise.all(players.map(async (key, i) => {
-    const left = (i + 1) * 10, right = -left
-    const result = await post('pulse', { left, right }, key)
+    const denied = await post('pulse', { left: 75, right: -75 }, key)
+    assert.equal(denied.status, i === 0 ? 400 : 403)
+    const result = await post('firmware', { source: program(i) }, key)
     assert.equal(result.status, 200)
     assert.equal((await result.json()).link.receipts.at(-1).status, 'em trânsito')
   }))
   app.tick(0.55)
   await Promise.all(players.map(async (key, i) => {
-    const left = (i + 1) * 10, right = -left
     const state = await (await get('state', key)).json()
     assert.equal(state.link.receipts.at(-1).status, 'recebido')
     assert.equal(state.player, i + 1)
-    assert.equal(state.plan.left, left)
-    assert.equal(state.plan.right, right)
+    assert.equal(state.expedition.firmware.source, program(i))
+    assert.equal(state.expedition.firmware.version, 1)
+    assert.equal(state.link.cursor, 1)
+    assert.equal(state.pilot.auto, true)
     assert.equal(state.team.length, 8)
     const scene = await (await get('scene?since=0', key)).json()
     assert.ok(scene.snapshot)
@@ -56,6 +59,14 @@ test('Oito clientes autenticados comandam rodas independentes e só o anfitrião
     assert.ok(!value.includes(app.s.worldKey))
     assert.ok(app.s.team.every((o) => !value.includes(o.identity)))
   }))
+  // A instalação preserva uma coleta já iniciada pelo piloto de fábrica.
+  const crew = [app.s, ...app.s.team]
+  for (let i = 0; i < 40 && crew.some((o) => !o.firmware.decisions); i++) app.tick(0.1)
+  for (const [i, orb] of crew.entries()) {
+    assert.ok(orb.firmware.decisions > 0)
+    assert.equal(orb.lastAction.ato, 'explorar')
+    assert.equal(orb.lastAction.rumo, (i + 1) * 10 * Math.PI / 180)
+  }
   assert.equal((await post('pause')).status, 200)
   assert.equal(app.s.pause, true)
   // O custo de criar o próximo planeta pode exceder os 100 ms deste rádio.

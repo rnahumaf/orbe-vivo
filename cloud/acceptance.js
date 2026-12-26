@@ -120,7 +120,7 @@ test('Nival público reúne contas antigas e novas no mesmo planeta e retoma cad
       assert.equal((await send('register', { name: 'ALFA', password })).status, 409)
       assert.equal((await send('login', { name: 'alfa', password: password + '1' })).status, 401)
       assert.deepEqual(group.map((c) => c.state.player), [1, 2, 3, 4])
-      const order = { run: 1, op: 'brake', args: {}, serial: 1, nonce: crypto.randomUUID() }
+      const order = { run: 1, op: 'firmware', args: { source: 'orbe 1\nelse -> wait' }, serial: 1, nonce: crypto.randomUUID() }
       assert.equal((await group[2].call('command', order)).result.link.cursor, 1)
       await waitFor(() => group.every((c) => c.state.team?.length === group.length), 26000)
       assert.equal(new Set(group.map((c) => c.state.texture)).size, 1)
@@ -160,8 +160,8 @@ test('a conta original acessa Nival sem transferir comandos, vagas ou a missão 
     assert.equal((await mf.dispatchFetch(destination, { headers })).status, 401)
     assert.equal((await mf.dispatchFetch(radio + '?mundo=outra', { headers: { ...headers, cookie } })).status, 400)
     const home = await connect(mf, cookie, binding, radio + '?mundo=original')
-    const stop = { run: 1, op: 'brake', args: {}, serial: 1, nonce: crypto.randomUUID() }
-    assert.equal((await home.call('command', stop)).result.link.cursor, 1)
+    const hold = { run: 1, op: 'firmware', args: { source: 'orbe 1\nelse -> wait' }, serial: 1, nonce: crypto.randomUUID() }
+    assert.equal((await home.call('command', hold)).result.link.cursor, 1)
     const nival = await connect(mf, cookie, binding, destination)
     assert.equal(nival.state.player, 1)
     assert.equal(nival.state.link.cursor, 0)
@@ -172,7 +172,9 @@ test('a conta original acessa Nival sem transferir comandos, vagas ou a missão 
     assert.equal(home.state.link.cursor, 1)
     assert.equal(home.socket.readyState, 1)
     await waitFor(() => home.state.link.receipts[0]?.status === 'recebido', 20000)
-    assert.equal(home.state.pilot.auto, false)
+    assert.equal(home.state.pilot.auto, true)
+    assert.equal(home.state.expedition.firmware.version, 1)
+    assert.ok(nival.state.expedition.firmware.factory)
     assert.equal(nival.state.link.cursor, 0)
     assert.equal(nival.state.pilot.auto, true)
     await mf.dispatchFetch(origin + '/api/logout', { method: 'POST', headers: { origin, cookie } })
@@ -237,22 +239,25 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.equal(first.state.body, undefined)
     assert.equal(first.map, undefined)
     assert.deepEqual((await first.call('records')).result, [])
-    const stop = { run: 1, op: 'brake', args: {}, serial: 1, nonce: crypto.randomUUID() }
-    assert.ok((await first.call('command', { ...stop, serial: 2 })).error)
-    assert.ok((await first.call('command', { ...stop, nonce: '' })).error)
-    assert.ok((await first.call('command', { ...stop, op: 'tool', args: { code: 'lancar/v1', program: [] } })).error)
-    assert.ok((await second.call('command', { ...stop, op: 'voice', args: { text: 'Consulta' } })).error)
+    const factory = { run: 1, op: 'firmware', args: { factory: true }, serial: 1, nonce: crypto.randomUUID() }
+    assert.ok((await first.call('command', { ...factory, serial: 2 })).error)
+    assert.ok((await first.call('command', { ...factory, nonce: '' })).error)
+    for (const [op, args] of [['brake', {}], ['auto', {}], ['pulse', { left: 60, right: 60 }], ['tool', { code: 'limpar' }]]) {
+      assert.ok((await first.call('command', { ...factory, op, args })).error)
+    }
+    assert.ok((await first.call('command', { ...factory, op: 'tool', args: { code: 'lancar/v1', program: [] } })).error)
+    assert.ok((await second.call('command', { ...factory, op: 'voice', args: { text: 'Consulta' } })).error)
     const source = ('orbe 1\nelse -> wait\n# ' + privateMarker).padEnd(4096, '\t')
-    const program = { ...stop, op: 'firmware', args: { source }, nonce: crypto.randomUUID() }
+    const program = { ...factory, op: 'firmware', args: { source }, nonce: crypto.randomUUID() }
     for (const args of [{ source: 'orbe 1\nelse -> process.exit()' }, { source, factory: true },
       { source: source.slice(1) + 'ã' }, { factory: false }, { version: 0 }, { source, player: 1 }])
       assert.ok((await second.call('command', { ...program, args })).error)
-    const ack = await Promise.all([first.call('command', stop), second.call('command', program)])
+    const ack = await Promise.all([first.call('command', factory), second.call('command', program)])
     for (const msg of ack) assert.equal(msg.result.link.receipts[0].status, 'em trânsito')
-    const invalid = await second.call('command', { ...stop, serial: 2, op: 'tool', args: { code: 'guardar/v0' } })
-    assert.equal(invalid.result.link.receipts[1].status, 'em trânsito')
+    const invalid = await second.call('command', { ...factory, serial: 2, op: 'tool', args: { code: 'guardar/v0' } })
+    assert.ok(invalid.error)
     assert.ok(!first.receivedSource && !second.receivedSource)
-    assert.ok((await second.call('command', { ...stop, op: 'reset' })).error)
+    assert.ok((await second.call('command', { ...factory, op: 'reset' })).error)
     assert.equal((await first.call('diary?channel=conversa')).result.rows.length, 0)
     await delay(1300)
     await mf.dispose()
@@ -268,13 +273,14 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     const other = await connect(mf, cookieB)
     assert.equal(other.state.player, 2)
     assert.equal(back.state.player, 1)
-    const replay = await back.call('command', stop)
+    const replay = await back.call('command', factory)
     assert.equal(replay.result.link.cursor, 1)
-    assert.ok((await back.call('command', { ...stop, nonce: crypto.randomUUID() })).error)
+    assert.ok((await back.call('command', { ...factory, nonce: crypto.randomUUID() })).error)
     await waitFor(() => back.state.team?.length === 2 && other.state.team?.length === 2, 24000)
     assert.ok(Number.isSafeInteger(back.state.texture))
     assert.equal(back.state.texture, other.state.texture)
     assert.notDeepEqual(back.state.body, other.state.body)
+    assert.deepEqual(other.state.options, [])
     assert.ok(other.state.expedition.firmware.factory)
     assert.ok(!back.receivedSource && !other.receivedSource)
     assert.ok(back.state.inside && other.state.inside)
@@ -294,7 +300,7 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.ok(Object.values(updated.known).every((o) => o.at <= back.state.t + 0.25))
     assert.ok(back.map && other.map)
     assert.ok(back.state.link.age >= 15)
-    await waitFor(() => other.state.link.receipts[1].status === 'recusado' && back.state.link.receipts[0].status === 'recebido', 24000)
+    await waitFor(() => other.state.link.receipts[0].status === 'recebido' && back.state.link.receipts[0].status === 'recebido', 24000)
     const firmware = other.state.expedition.firmware, receipt = other.state.link.receipts[0]
     assert.equal(receipt.status, 'recebido')
     assert.ok(receipt.at >= receipt.sent + other.state.link.seconds)
@@ -303,10 +309,12 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.ok(firmware.source.includes(privateMarker))
     assert.ok(back.state.expedition.firmware.factory)
     assert.ok(!back.receivedSource && other.receivedSource)
-    assert.equal(back.state.pilot.auto, false)
+    assert.equal(back.state.pilot.auto, true)
+    assert.equal(other.state.link.cursor, 1)
+    assert.equal(other.state.link.receipts.length, 1)
     assert.equal(other.state.pilot.auto, true)
     const rows = async (client) => (await client.call('diary?channel=conversa')).result.rows.filter((o) =>
-      o.tipo === 'aviso' && o.texto.includes('Transmissão 2'))
+      o.tipo === 'piloto' && o.texto.includes('Firmware v1 ativo'))
     assert.equal((await rows(back)).length, 0)
     assert.equal((await rows(other)).length, 1)
     assert.ok((await back.call('records')).result.every((p) => p.at <= back.state.t + 0.25))
@@ -315,10 +323,10 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
       frames: client.frames, age: client.state.link.age, at: client.state.link.receipts[0].at })
     if (measureOffline) {
       // A primeira passagem mede o navegador conectado. Para a segunda
-      // reative os dois pilotos e deixe os comandos viajarem sem clientes.
+      // restaure a fábrica e deixe os pacotes viajarem sem clientes.
       const resume = await Promise.all([
-        back.call('command', { ...stop, serial: 2, op: 'auto', nonce: crypto.randomUUID() }),
-        other.call('command', { ...program, serial: 3, args: { factory: true }, nonce: crypto.randomUUID() }),
+        back.call('command', { ...factory, serial: 2, nonce: crypto.randomUUID() }),
+        other.call('command', { ...program, serial: 2, args: { factory: true }, nonce: crypto.randomUUID() }),
       ])
       for (const msg of resume) assert.equal(msg.result.link.receipts.at(-1).status, 'em trânsito')
     }

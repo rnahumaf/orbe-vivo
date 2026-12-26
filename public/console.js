@@ -1,5 +1,4 @@
 import { pointCompass, row, text } from './panels.js'
-import { steering } from './steering.js'
 import { label, UNIT } from './land.js'
 import { distanceOnSphere } from './planet.js'
 
@@ -7,33 +6,39 @@ const $ = (id) => document.getElementById(id)
 const num = (n) => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 })
 const orb = (id) => 'Orbe ' + String(id).padStart(2, '0')
 
-export function controls(command, api, lock, modal) {
-  let current, tool
-  const drive = steering((op, args) => lock(() => command(op, args)), useTool)
-  function useTool(code) {
-    tool = code
-    if (!tool) return
-    if (tool.startsWith('lancar/')) {
-      $('program').elements.degrees.value = current.telemetria.rumo
-      preview()
-      modal('scout')
-    } else lock(() => command('tool', { code: tool }))
+function activity(s) {
+  if (s.paused || s.ended || s.body.desligado || s.pilot.evacuating) return s.status
+  const { plan, expedition } = s
+  if (plan?.kind === 'pesquisa') {
+    if (plan.op === 'measure') {
+      const signal = expedition.science?.signals.find((o) => o.id === plan.signal)
+      if (signal?.stage === 'suspeita') return 'Medindo densidade'
+      if (signal) return 'Lendo espectro'
+    }
+    return plan.label
   }
-  function preview() {
-    const { degrees, meters } = $('program').elements
-    text('scout-distance', meters.validity.valid ? meters.value + ' m' : '—')
-    $('scout-heading-dial').hidden = !degrees.validity.valid
-    if (degrees.validity.valid) pointCompass('scout-heading-dial', degrees.valueAsNumber)
+  if (plan?.kind === 'deslocamento') return plan.survey ? 'Explorando' : 'Em movimento'
+  if (plan?.kind === 'passagem') return s.status
+  if (s.inside && s.pilot.recovery) return 'Abrigado'
+  if (expedition.phase === 'prepare' && expedition.firmware.factory) return 'Preparando a saída'
+  return s.status
+}
+
+export function onboard(api, lock, modal) {
+  let current
+  function instruments() {
+    const s = current
+    if (!s?.id) return
+    const { firmware } = s.expedition
+    text('unit', orb(s.player))
+    text('velocity', num(s.telemetria.velocidade))
+    pointCompass('heading', s.telemetria.rumo)
+    text('onboard-version', firmware.factory ? 'Fábrica' : 'v' + firmware.version)
+    text('activity', activity(s))
   }
-  $('program').oninput = preview
-  $('program').onsubmit = (e) => {
-    e.preventDefault()
-    const program = Object.fromEntries(new FormData(e.target))
-    for (const key of ['degrees', 'meters', 'interval']) program[key] = Number(program[key])
-    lock(async () => {
-      await command('tool', { code: tool, program })
-      $('scout').close()
-    })
+  $('status').onclick = () => {
+    instruments()
+    modal('onboard')
   }
   $('crew').onclick = () => {
     $('ticket').hidden = true
@@ -76,7 +81,7 @@ export function controls(command, api, lock, modal) {
   function update(s) {
     current = s
     const guest = s.player !== 1
-    drive.update(s)
+    if ($('onboard').open) instruments()
     $('crew').hidden = !s.id
     $('invite').hidden = $('pause').hidden = $('runs').hidden = guest
     text('team-size', 'Equipe · ' + s.team.length)
@@ -85,5 +90,5 @@ export function controls(command, api, lock, modal) {
       s.team.filter((o) => o.player !== s.player).map((o) => orb(o.player) + ' a ' + num(o.distance) + ' m').join(' · '))
     if ($('team').open) team()
   }
-  return { update, useTool, open: drive.open }
+  return { update }
 }

@@ -5,7 +5,7 @@ import { connectStation } from './link.js'
 import { measureFrames } from './benchmark.js'
 import { applyDelta } from './delta.js'
 import { observeHistory } from './observatory.js'
-import { controls } from './console.js'
+import { onboard } from './console.js'
 import { diary } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
 import { cargoPanel } from './cargo.js'
@@ -68,7 +68,7 @@ function signal(now) {
   $('pause').hidden = !!network || now.player !== 1
   $('pause').textContent = now.paused ? 'Retomar' : 'Pausar'
   $('crew').hidden = true
-  $('cmd').hidden = true
+  if ($('onboard').open) $('onboard').close()
   sound.silence()
 }
 let timer, receiptKey
@@ -85,7 +85,6 @@ function receipt(link) {
   const format = (r) => (labels[r.op] ?? 'Envio') + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
   const text = recent ? format(recent) : ''
   flash(text)
-  updateText('manual-receipt', text)
   const key = link?.receipts.map(format).join('\n') ?? ''
   if (key === receiptKey) return
   receiptKey = key
@@ -99,12 +98,12 @@ function receipt(link) {
     return entry
   })
   $('receipts').replaceChildren(...(rows ?? []))
-  if (!rows?.length) updateText('receipts', 'Nenhum comando enviado.')
+  if (!rows?.length) updateText('receipts', 'Nenhuma transmissão.')
 }
 observeHistory(api)
 const lab = laboratory({ command, lock, modal })
-const deck = mission({ command, lock, modal, lab })
-const controller = controls(command, api, lock, modal)
+const deck = mission({ modal, lab })
+const board = onboard(api, lock, modal)
 function estadoBroto(o) {
   const segundos = Math.ceil(protecaoRestante(o, state.t))
   return `${Math.round(o.vigor)}% de vigor · ${segundos ? 'cápsula por ' + segundos + ' s' : 'raízes expostas'}`
@@ -121,12 +120,7 @@ function listaCarga(itens) {
   }
   return Array.from(quantidades, ([nome, n]) => n > 1 ? `${n}× ${nome}` : nome).join(', ')
 }
-const cargo = cargoPanel({ modal, useTool: controller.useTool, estadoBroto,
-  sendBrake: async () => {
-    await lock(() => command('brake'))
-    if ($('carga').open) cargo.update(state, scene)
-  },
-})
+const cargo = cargoPanel({ modal, estadoBroto, openLab: () => deck.select('program') })
 $('bag').onclick = () => cargo.open(state, scene)
 async function api(path, body) {
   if (network) return network.request(path, body)
@@ -167,11 +161,8 @@ function failure(error) {
 }
 async function command(op, args = {}, redraw = true) {
   const serial = (state?.link?.cursor ?? 0) + 1
-  const transmitted = ['pulse', 'tool', 'firmware', 'brake', 'auto'].includes(op)
-  if (transmitted) {
-    flash('Enviando à estação…')
-    updateText('manual-receipt', 'Enviando à estação…')
-  }
+  const transmitted = op === 'firmware'
+  if (transmitted) flash('Enviando à estação…')
   let response
   try {
     response = await api('command', { op, args, run: state?.id, serial,
@@ -196,7 +187,7 @@ async function command(op, args = {}, redraw = true) {
     signal(response)
     if (!response.waiting && scene && response.sceneId === scene.id) refresh()
     lastScene = ''
-    await sync(true, op === 'pulse' ? response.t : undefined)
+    await sync(true)
   }
   return response
 }
@@ -213,7 +204,6 @@ async function lock(fn) {
 }
 function modal(id) {
   if (id !== 'task' && $('task').open) $('task').close()
-  if (id === 'controls') controller.open()
   const dialog = $(id)
   dialog.querySelector('.error').textContent = ''
   dialog.showModal()
@@ -349,7 +339,7 @@ function refresh() {
   $('pause').disabled = !alive
   $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
-  controller.update(state)
+  board.update(state)
   deck.update(state, scene)
   lab.update(state)
   if (state.meteo.alert && !ultimoRadio) sound.radio()
@@ -420,15 +410,14 @@ function received(view) {
 }
 
 let previousId = -1
-async function sync(force = false, after) {
+async function sync(force = false) {
   if (syncing && !force) return
   syncing = true
   if (force) epoch++
   const run = epoch
   try {
     const lerSensores = log.key === 'percepcoes'
-    const confirmed = after == null ? '' : '&after=' + after
-    const now = network ? network.state : await updateStream('state', confirmed + (lerSensores ? '&percepcoes' : ''))
+    const now = network ? network.state : await updateStream('state', lerSensores ? '&percepcoes' : '')
     if (run !== epoch) return
     if (!now) return
     const metadata = network && !force && now.playback && now.playback === state?.playback && network.scene === lastMap
@@ -442,10 +431,6 @@ async function sync(force = false, after) {
         scene = lastMap = null
       }
       return
-    }
-    if (after != null && scene?.id === now.sceneId) {
-      controller.update(now)
-      paint()
     }
     const changed = previousId !== state.sceneId
     if (changed) {

@@ -1,5 +1,5 @@
 import { oficina } from './src/demonstracao.js'
-import { Station, radioOps, C, DISTANCE } from './src/station.js'
+import { Station, C, DISTANCE } from './src/station.js'
 import { streams } from './src/stream.js'
 import { createServer } from 'node:http'
 import { createHash, timingSafeEqual, randomBytes } from 'node:crypto'
@@ -28,7 +28,6 @@ const assets = new Map(
     'mission.js',
     'panels.js',
     'panels.css',
-    'steering.js',
     'mission.css',
     'atlas.js',
     'benchmark.js',
@@ -205,19 +204,20 @@ export async function serve({ port = 48576, directory = folder, lan, distanceKm 
         invitation = null
         return send(200, { secret })
       }
-      if (!owner && (!member || !radioOps.has(op)))
+      if (!owner && (!member || op !== 'firmware'))
         return send(403, { error: 'Acesso restrito.' })
       if (op === 'invite') {
         app.require(run)
         invitation = { run, until: Date.now() + 300000, ticket: randomBytes(24).toString('hex') }
         return send(200, { link: (sharedOrigin ?? origin) + '/#convite=' + invitation.ticket })
       }
-      if (radioOps.has(op)) {
+      if (op === 'firmware') {
         const root = app.require(run)
         if (member && !root.team.includes(member)) throw new Error('Missão alterada.')
         station.send(member ?? root, op, args, serial)
       } else if (op === 'start') app.start()
-      else app.action(run, op, args, member)
+      else if (['pause', 'resume', 'reset'].includes(op)) app.action(run, op, args, member)
+      else throw new Error('A condução do orbe pertence ao firmware.')
       return send(200, app.s ? station.view(member ?? app.s) : app.view())
     } catch (error) {
       if (res.headersSent) return res.destroy()

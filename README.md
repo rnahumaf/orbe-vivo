@@ -11,26 +11,26 @@ Nival é um exoplaneta fictício inspirado em TRAPPIST-1e, Encélado e Titã. A 
 Use [Node.js 22.16 ou posterior](https://nodejs.org/). Na pasta do projeto, execute `node server.js --nival` e abra [a estação local](http://127.0.0.1:48576/). Esse modo cria uma partida em memória. Encerre o servidor com `Ctrl+C` para descartá-la. Para jogar com persistência, use `npm start` com a mesma porta livre.
 
 1. Clique em **Iniciar missão**. Toque no armário para ver as peças. O piloto de fábrica retira os componentes, monta um controlador, instala-o no minirrobô e atravessa a porta. Toque no orbe para acompanhar a missão.
-2. Em **Investigar**, acompanhe a passagem de suspeita a hipótese pela densidade. O espectro confirma a composição. Você pode deixar o piloto trabalhar ou usar **Frear** e os comandos da ficha.
-3. Depois da coleta, **Base** mostra a distância até a bancada. **Construir** transforma os 480 g de amostra em uma microssonda. A dureza determina a vida da ponta. A condutividade altera o consumo por leitura.
-4. Volte à rocha com a ferramenta. Consulte a resistência, a condutividade térmica, os instrumentos e os primeiros registros em **Descobertas**. Cada porção pode ser retirada uma única vez na sala.
+2. Abra **Menu → A bordo** para consultar o firmware ativo, a velocidade, o rumo e a atividade na última imagem recebida. Em **Investigar**, acompanhe a medição da densidade e a leitura do espectro. A primeira sustenta a hipótese. A segunda confirma a composição.
+3. Depois da coleta, **Base** mostra a distância até a bancada. O orbe leva a amostra de 480 g até lá e fabrica uma microssonda. A dureza determina a vida da ponta. A condutividade altera o consumo por leitura.
+4. Quando o orbe voltar à rocha com a ferramenta, consulte a resistência, a condutividade térmica, os instrumentos e os primeiros registros em **Descobertas**. Cada porção pode ser retirada uma única vez na sala.
 5. Em **Programar → Editar código**, carregue um exemplo e use **Validar** e **Simular**. Compare as barras da fábrica e do rascunho. Volte a **Editar código** e toque em **Transmitir**. Acompanhe a confirmação e as decisões em **Transmissão**. O [SDK Orbe 1](docs/sdk.md) explica a linguagem, os ensaios, os limites e a restauração.
 
 Cada nova expedição começa com um armário próprio no contêiner. Ele guarda dois fios, duas placas de circuito, duas chapas, uma peça de reposição e uma bateria. O orbe conhece os projetos do controlador, do minirrobô, do painel solar e da peça de reposição. Depois de montar o minirrobô, sobra material para um painel solar.
 
-Em **Menu → Construir**, abra **Inventário** para comparar a mala com o armário. Toque em uma peça para ver os detalhes e as ações disponíveis. Na superfície, você também pode programar e lançar o minirrobô por ali.
+Em **Menu → Construir**, abra **Inventário** para comparar a mala com o armário. Toque em uma peça para ver seus detalhes. Em **Projetos**, toque no painel solar para conferir quantos componentes estão a bordo.
 
-Em **Projetos**, toque no painel solar para conferir os componentes e montá-lo. Se o piloto mudar de direção enquanto a ordem viaja pelo rádio, o orbe pode recusá-la. Para manter o rumo, toque em **Frear primeiro** e espere a confirmação na própria receita.
+O firmware decide quando mover o orbe, usar as ferramentas e montar os projetos. Toque em **Ver laboratório** para mudar as regras. Por exemplo, `when available construir/painel_solar/L -> tool construir/painel_solar/L` pede a montagem a leste quando essa opção está disponível.
 
 O depósito comum continua disponível para a equipe. Reconectar a conta preserva o que resta no armário. Expedições anteriores mantêm a posição e a carga, sem repetir o pouso.
 
 **Exportar contexto** gera um arquivo local para revisão ou uso com uma ferramenta externa escolhida por você. O jogo não pede uma chave de API nem chama serviços de IA. Revise o programa antes de compartilhar o arquivo.
 
-Após três composições com análise avançada, o piloto de fábrica retorna ao abrigo e aguarda instruções. Para sair de novo, abra **Comandos do orbe → Ferramentas → Base** e toque em **Sair do contêiner** ou envie um [programa de saída](docs/sdk.md#segunda-saída-e-subsolo). Se o chassi perder integridade, o piloto procura uma peça na carga ou no estoque físico do módulo. A base traz duas peças de reposição para a sala.
+Após três composições com análise avançada, o piloto de fábrica retorna ao abrigo e aguarda instruções. Para sair de novo, envie um [programa de saída](docs/sdk.md#segunda-saída-e-subsolo). Se o chassi perder integridade, o piloto procura uma peça na carga ou no estoque físico do módulo. A base traz duas peças de reposição para a sala.
 
 ### Entender o rádio
 
-A estação fica a 4.500.000 km. O sinal leva cerca de 15 s por trecho. A imagem e os relatórios mostram o passado. O motor valida o código na estação, ativa a versão quando ela chega ao orbe e devolve o recibo pelo rádio. Tempestades podem interromper o enlace. O piloto continua a bordo. Abra o indicador do rádio para ver a idade da imagem e os comandos pendentes.
+A estação fica a 4.500.000 km. O sinal leva cerca de 15 s por trecho. A imagem e os relatórios mostram o passado. O motor valida o código na estação, ativa a versão quando ela chega ao orbe e devolve o recibo pelo rádio. Tempestades podem interromper o enlace. O piloto continua a bordo. Abra o indicador do rádio para ver a idade da imagem e as transmissões pendentes.
 
 ## Jogar no iPhone ou no navegador
 
@@ -38,7 +38,7 @@ Abra [Nival](https://orbe-vivo.rnahumaf.workers.dev/) no Safari ou em outro nave
 
 **Já tinha conta?** Abra Nival no navegador em que ainda está conectado. A estação mostra o nome da conta e oferece **Definir minha senha**. Se estiver desconectado, escolha **Já tenho um link pessoal** e cole o link completo. Sem sessão nem link, peça uma recuperação ao administrador. Criar outra conta inicia outra expedição. A [missão original](https://orbe-vivo.rnahumaf.workers.dev/?mundo=original) continua disponível para as contas anteriores.
 
-Todos em Nival compartilham o terreno, o relógio, os objetos e os recursos. Abra **Menu da estação → Equipe** para ver os orbes ativos. Cada jogador controla seu próprio orbe, com memória, inventário e programa individuais. A mesma conta em outro aparelho transfere o controle. Sair encerra a sessão nesse navegador.
+Todos em Nival compartilham o terreno, o relógio, os objetos e os recursos. Abra **Menu da estação → Equipe** para ver os orbes ativos. Cada jogador programa seu próprio orbe, com memória, inventário e programa individuais. Ao entrar em outro aparelho, a sessão passa para ele. Sair encerra a sessão nesse navegador.
 
 Há espaço para 12 orbes ativos ao mesmo tempo. O piloto continua trabalhando após a desconexão até que outra expedição precise da vaga. Nesse caso, o orbe desconectado há mais tempo entra em espera e retoma seu estado na volta. Se todos estiverem conectados, a estação tenta de novo automaticamente.
 
@@ -54,9 +54,9 @@ npm run dev:cloud
 
 Abra [Nival local](http://127.0.0.1:8787/) em perfis de navegador diferentes. Crie uma conta em cada perfil. Duas abas do mesmo perfil compartilham a sessão.
 
-Toque no menu do canto inferior esquerdo para abrir **Comandos**, **Construir**, **Programar** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. A câmera acompanha o orbe em perspectiva fixa.
+Toque no menu do canto inferior esquerdo para abrir **A bordo**, **Construir**, **Programar** ou o **Observatório**. O botão no canto inferior direito alterna entre **Padrão**, **Próximo** e **Distante**. A câmera acompanha o orbe em perspectiva fixa.
 
-Os comandos e programas levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação web mostra a primeira foto assim que chega e acumula cerca de 2 s de movimento para suavizar oscilações da rede. Em boas condições, espere cerca de 32 s entre o envio e a confirmação do orbe. A idade da imagem inclui essa reserva. Se o sinal cair, a estação para na última pose recebida e o piloto continua trabalhando.
+Os programas levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação web mostra a primeira foto assim que chega e acumula cerca de 2 s de movimento para suavizar oscilações da rede. Em boas condições, espere cerca de 32 s entre o envio e a confirmação do orbe. A idade da imagem inclui essa reserva. Se o sinal cair, a estação para na última pose recebida e o piloto continua trabalhando.
 
 O endereço 127.0.0.1 só atende o computador local. Veja [publicação, limites e custos da sala](docs/cloudflare.md). Os mundos do Worker e as missões do servidor Windows usam bancos independentes.
 
@@ -67,21 +67,20 @@ Use [Node.js 22.16 ou posterior](https://nodejs.org/). O servidor usa os módulo
 - Para jogar no navegador, execute `npm start` e abra [127.0.0.1:48576](http://127.0.0.1:48576/).
 - Para usar a versão instalada, abra **Orbe Vivo** no menu Iniciar. A janela requer o .NET Desktop Runtime 8 e o Microsoft Edge WebView2. As duas formas de acesso compartilham a porta e o banco. Use uma de cada vez.
 
-Clique em **Iniciar missão** para sair do módulo com o piloto ativo. Em **Comandos do orbe → Pilotar**, escolha **Frente**, **Ré**, uma curva ou um giro no lugar. Toque em **Enviar pulso** para transmitir a manobra de um segundo. A aderência, a inclinação e a carga influenciam o trajeto. **Frear** interrompe a navegação e **Automático** devolve o controle ao piloto.
+Clique em **Iniciar missão**. O orbe sai do módulo com o firmware de fábrica. A aderência, a inclinação e a carga influenciam o trajeto. Abra **A bordo** para consultar a última imagem e **Rádio** para conferir os tempos de viagem e os recibos.
 
-A bússola e a velocidade vêm da imagem recebida. Toque em **Rádio** para ver a idade da imagem, o tempo de ida e volta e os recibos. Em **Ferramentas**, toque em um grupo para ver as ações ao alcance. A escolha de uma ação envia a ordem, exceto no lançamento do minirrobô, que abre a programação do trajeto.
+Ao recuperar uma missão salva com o freio manual acionado, o jogo retoma o firmware que já estava instalado. A atualização conserva o inventário, os programas e o histórico. O rádio recusa ordens manuais pendentes e mantém as transmissões de firmware.
 
 ## Experimentar a encosta
 
 Com a porta livre, execute `node server.js --demonstracao` e abra o [aplicativo local](http://127.0.0.1:48576/). Essa missão usa uma amostra fixa em memória. Fechar o servidor descarta o ensaio e mantém intactas as missões do disco.
 
-1. Inicie a missão. O orbe começa freado. Toque uma vez em **Padrão** para aproximar a cena.
-2. Em **Ferramentas → Pinças e carga**, segure o **Sensor de pressão** e engate a chapa **Dissipador** (0,64 kg). Cada seleção já envia um comando.
-3. Em **Pilotar**, selecione **Frente** e toque em **Enviar pulso**. Confira o deslocamento no **Observatório**. Desengate.
-4. Empilhe o sensor sobre a **Biela**. Consulte as referências das peças em **Pinças e carga**. Experimente o apoio central ou a borda.
-5. A primeira frente de areia chega pouco depois das 8h02. O piloto tenta voltar ao abrigo antes da rajada, inclusive sob freio. A segurança depende da potência disponível e do caminho até a porta. Acompanhe o aviso, a mudança de rumo e a entrada no diário do **Observatório**.
+1. Inicie a missão de demonstração. O orbe começa parado. Toque em **Padrão** para aproximar a cena.
+2. Em **Programar → Editar código**, escreva `orbe 1` na primeira linha e `else -> explore 0` na segunda. Valide e transmita o programa.
+3. Confira a versão em **A bordo** e o deslocamento no **Observatório**. O rumo 0 do SDK aponta para leste.
+4. A primeira frente de areia chega pouco depois das 8h02. Acompanhe o aviso e a busca por abrigo no diário do **Observatório**. A segurança depende da potência disponível e do caminho até a porta.
 
-Com `node server.js --estacao`, a instalação de ensaio oferece um eixo, uma plataforma vertical e uma guia horizontal interligados. Use **Mover junta** em **Ferramentas → Pinças e carga**. Observe a leitura de deslocamento e consulte o gráfico em **Observatório**.
+Com `node server.js --estacao`, a instalação de ensaio oferece um eixo, uma plataforma vertical e uma guia horizontal interligados. Consulte as leituras e o gráfico de deslocamento no **Observatório**.
 
 ## Explorar em equipe no servidor Windows
 
@@ -99,11 +98,11 @@ O anfitrião abre o endereço local. Os convidados usam os links do painel. O mo
 ## Observar e construir
 
 - Toque no cristal para abrir a investigação, no contêiner para consultar a base e no orbe para ver a tarefa atual. Os painéis abrem sob demanda. O indicador no alto à direita mostra a idade da imagem e abre o histórico do rádio.
-- Para operar manualmente, toque em **Frear** e confira o recibo antes de agir. Um comando em trânsito ainda pode ser recusado se o piloto mudar de posição ou consumir o material. Veja a justificativa no rádio.
-- O sensor distingue até dez objetos por leitura e estima a composição do restante. Use **Ler próximos sinais da área** ou examine de novo uma pilha. Vasculhar retira uma peça física por vez. Para abrir galerias, escave terra livre e insira a sonda no poço. Recolha a sonda antes de mover o chassi.
-- No **Observatório**, clique em **Mala** ou **Pinças** para consultar a carga. Solte, arraste, una ou fixe peças próximas. Peso, inclinação, vento, atrito e apoio alteram o resultado. Um objeto pode tombar quando outro orbe retira a base.
-- Monte um controlador com circuito e fio. Combine o controlador com chapa, peça de reposição e bateria recuperada para montar um minirrobô. Programe rumo, distância, intervalo e trajetória. As fotos e leituras aparecem no diário enquanto houver energia e alcance de rádio.
-- O orbe principal depende da luz. A poeira reduz potência e alcance visual. Limpe o painel e os sensores quando puder. Sem luz suficiente, o robô aguarda o sol. Os contêineres têm painel externo e depósito. Uma peça de reposição permite reparar o chassi.
+- As fichas são de consulta. Use **Programar** para definir como o orbe age. O motor confere alcance, material e energia a cada decisão.
+- O sensor distingue até dez objetos por leitura e estima a composição do restante. A regra `when available examinar -> tool examinar` permite ler outros sinais da área. Para escavar e recolher a sonda, veja o [programa de exploração subterrânea](docs/sdk.md#segunda-saída-e-subsolo).
+- No **Observatório**, clique em **Mala** ou **Pinças** para consultar a carga. Peso, inclinação, vento, atrito e apoio alteram o resultado das operações. Um objeto pode tombar quando outro orbe retira a base.
+- O orbe monta o controlador com circuito e fio. O minirrobô usa o controlador, uma chapa, uma peça de reposição e uma bateria. O [programa de lançamento](docs/sdk.md#minirrobô) define rumo, distância, intervalo e trajetória. As fotos e leituras aparecem no diário enquanto houver energia e alcance de rádio.
+- O orbe principal depende da luz. A poeira reduz a potência e o alcance visual. A instrução `clean` limpa o painel e os sensores. Sem luz suficiente, o robô aguarda o sol. Os contêineres têm painel externo e depósito. Uma peça de reposição permite reparar o chassi.
 
 ## Cultivo nas missões originais
 

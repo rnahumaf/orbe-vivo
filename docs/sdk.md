@@ -1,6 +1,6 @@
 # SDK do orbe · versão 1
 
-O programa escolhe uma ação a cada decisão do piloto automático. O motor controla os atuadores e confere o alcance, a carga, a energia, as ferramentas e o estado do terreno. O freio manual e a busca de abrigo têm prioridade.
+O programa escolhe uma ação a cada decisão do piloto automático. O motor controla os atuadores e confere o alcance, a carga, a energia, as ferramentas e o estado do terreno. A busca de abrigo em uma emergência tem prioridade sobre o programa.
 
 ## Primeiro programa
 
@@ -94,9 +94,25 @@ Use `event == nome` para reagir a uma mudança desde a última decisão do progr
 | `craft`, `probe` | Fabricar a microssonda ou usá-la no alvo confirmado |
 | `clean`, `wait` | Limpar o painel e os sensores ou aguardar |
 | `tool CÓDIGO` | Solicitar uma operação disponível, como `tool construir/estufa/L` |
+| `launch 0 24 6 linha` | Lançar o minirrobô com rumo, percurso, intervalo entre fotos e trajetória |
 | `factory` | Delegar esta decisão ao piloto de fábrica |
 
 Os códigos de expedição seguem o padrão `expedition/measure`, `expedition/approach`, `expedition/collect`, `expedition/return`, `expedition/craft` e `expedition/probe`. Para usar outras peças, confira os códigos de operação da leitura local. Por exemplo, `when available construir/estufa/L -> tool construir/estufa/L` pede uma estufa a leste somente quando a receita aparece nas opções. A disponibilidade da opção não garante o espaço físico para construir. O motor ainda verifica a ação ao executá-la.
+
+## Minirrobô
+
+O orbe monta o minirrobô durante a preparação no contêiner. Esta regra delega o preparo à fábrica e pede o lançamento na superfície quando há um minirrobô a bordo.
+
+```text
+orbe 1
+when danger -> factory
+when available lancar -> launch 0 24 6 linha
+else -> factory
+```
+
+Use quatro parâmetros em `launch`. O rumo segue a convenção de `explore`, de 0 a 359 graus, com 0 a leste e 90 ao sul. O percurso vai de 3 a 60 metros e o intervalo entre fotos vai de 3 a 20 metros. Use números inteiros. O último parâmetro aceita `linha` ou `zigue`.
+
+O motor seleciona o primeiro minirrobô da carga. Ele confere a bateria, a saída livre e o limite de quatro minirrobôs ativos por orbe. O lançamento consome a unidade da carga. A regra pode lançar outra unidade em uma decisão posterior. As pistas sintéticas do laboratório não incluem minirrobôs.
 
 ## Segunda saída e subsolo
 
@@ -123,7 +139,7 @@ O laboratório simula a primeira prospecção na planície. Para testar galerias
 
 ## Transmissão, histórico e recuperação
 
-O rádio aceita a operação `firmware` com exatamente um campo em `args`.
+O rádio do jogador aceita somente a operação `firmware` com exatamente um campo em `args`.
 
 | Pedido | Resultado ao chegar |
 | --- | --- |
@@ -131,7 +147,7 @@ O rádio aceita a operação `firmware` com exatamente um campo em `args`.
 | `{"version":1}` | Reativa o código de uma versão ainda disponível no orbe |
 | `{"factory":true}` | Seleciona a fábrica, identificada pela versão zero |
 
-A estação verifica o formato e a linguagem antes de enfileirar. Uma transmissão válida precisa atravessar a distância até o orbe. A confirmação faz a viagem de volta. Uma interrupção do sinal pode adiar as duas etapas. Um programa instalado com o freio ativo aguarda a retomada do automático.
+A estação verifica o formato e a linguagem antes de enfileirar. Uma transmissão válida precisa atravessar a distância até o orbe. A confirmação faz a viagem de volta. Uma interrupção do sinal pode adiar as duas etapas. O firmware passa a decidir a próxima ação assim que o orbe estiver disponível. O programa respeita as operações físicas em andamento, como atravessar uma porta.
 
 O orbe mantém as oito últimas versões enviadas e 64 entradas de histórico. Cada quadro de rádio informa o fonte ativo, a lista de versões sem seus fontes anteriores, as seis entradas mais recentes, o número acumulado de decisões do programa, as falhas e o último erro. Três falhas consecutivas ativam a fábrica. Uma ação aceita interrompe essa sequência. Um programa que só pede ações válidas, como esperar indefinidamente, exige intervenção do jogador.
 

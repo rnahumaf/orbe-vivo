@@ -6,7 +6,13 @@ import { atlas } from './atlas.js'
 
 export const C = 299792.458
 export const DISTANCE = 4500000
-export const radioOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice', 'firmware'])
+// Os ensaios físicos do simulador clássico ainda usam o rádio de bancada.
+// A estação dos jogadores transmite exclusivamente firmware.
+const benchOps = new Set(['auto', 'brake', 'pulse', 'tool', 'voice'])
+function checkTransmission(app, op) {
+  if (op === 'firmware' || app.demonstration && benchOps.has(op)) return
+  throw new Error('A condução do orbe pertence ao firmware.')
+}
 export function message(value) {
   if (typeof value !== 'string' || !value.trim() || value.length > 600) throw new Error('Use uma mensagem de 1 a 600 caracteres.')
   return value.trim().replace(/[\x00-\x1f]/g, ' ').replace(/(?:sk-[A-Za-z0-9_-]{12,}|bearer\s+\S+)/gi, '[credencial omitida]')
@@ -100,7 +106,8 @@ export class Station {
   }
   send(s, op, args, id, nonce, backlog = 0) {
     const tx = stateOf(s)
-    if (!radioOps.has(op) || !Number.isSafeInteger(id) || id <= 0) throw new Error('Identificador de transmissão inválido.')
+    checkTransmission(this.app, op)
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Identificador de transmissão inválido.')
     if (id <= tx.cursor) {
       if (nonce && tx.receipts.find((r) => r.id === id)?.nonce !== nonce)
         throw new Error('Comando de outra aba já registrado. Confira a estação.')
@@ -140,6 +147,8 @@ export class Station {
     receipt.at = s.t
     tx.nextTx = s.t + (strength === 1 ? 1 : 0.1)
     try {
+      // Um pacote de pilotagem pode ter partido antes da atualização.
+      checkTransmission(this.app, item.op)
       this.app.action(s.id, item.op, item.args, s)
     } catch (error) {
       receipt.error = error.message

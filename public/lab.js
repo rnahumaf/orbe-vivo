@@ -10,7 +10,7 @@ const metrics = [
 const opNames = {
   approach: 'Aproximar', measure: 'Medir', collect: 'Coletar', return: 'Voltar à base', craft: 'Fabricar',
   probe: 'Usar microssonda', clean: 'Limpar', wait: 'Aguardar', explore: 'Explorar', factory: 'Delegar à fábrica',
-  tool: 'Usar ferramenta', install: 'Ativação', error: 'Falha',
+  tool: 'Usar ferramenta', launch: 'Lançar minirrobô', install: 'Ativação', error: 'Falha',
 }
 
 export function laboratory({ command, lock }) {
@@ -74,7 +74,7 @@ export function laboratory({ command, lock }) {
       <p id="lab-info"></p>
       <div class="lab-row">
         <select id="lab-version" aria-label="Versão para restaurar"></select>
-        <button id="lab-restore" data-icon="lt">Restaurar</button>
+        <button id="lab-restore" data-icon="restore">Restaurar</button>
       </div>
       <details>
         <summary class="panel-row" data-icon="time"><span>Decisões a bordo</span></summary>
@@ -261,8 +261,7 @@ export function laboratory({ command, lock }) {
     const version = fw.factory ? 'Fábrica' : 'v' + fw.version
     text('lab-active', version)
     text('lab-objective', objective)
-    text('lab-info', s.paused ? 'Retome a missão para transmitir.' :
-      !s.pilot.auto ? 'Ative o piloto automático para executar o código.' : '')
+    text('lab-info', s.paused ? 'Retome a missão para transmitir.' : '')
     const report = [
       ['route', 'Percurso', format(m.distance) + ' m'], ['solar', 'Energia', format(m.energy) + ' J'],
       ['scan', 'Descobertas', m.discoveries], ['time', 'Ocioso', format(m.idle) + ' s'],

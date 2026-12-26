@@ -82,66 +82,16 @@ dialog.panel::backdrop { background: #04101dbf; backdrop-filter: none }
 .panel summary:hover { background: #1a2b34 }
 .panel :focus-visible { outline-offset: -2px }
 
-/* Pilotagem */
-/* As abas ficam no mesmo lugar quando muda o número de ferramentas. */
-#controls {
-  --anchor: max(var(--top-pad), (100dvh - 560px) / 2);
-  top: var(--anchor);
-  margin-top: 0;
-  max-height: calc(100dvh - var(--anchor) - var(--low-pad));
-}
-#controls[open], #cmd { display: flex; flex-direction: column; overflow: hidden }
-#controls .hd, #cmd nav, .drive-radio { flex: none }
-#controls .hd { position: static }
-#cmd { min-height: 0 }
-.panel-scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin }
-.drive-modes { display: flex; gap: 8px; margin: 12px 0 15px }
-.drive-modes button, #maneuvers button {
-  flex: 1;
-  border: 0;
-  background: #1e303b;
-  font-weight: 600;
-  transition: none;
-}
-#controls :is(.drive-modes, #maneuvers) button:hover { background: #29414c }
-#controls :is(.drive-modes, #maneuvers) button[aria-pressed=true] {
-  background: #1d4142;
-  box-shadow: inset 0 0 0 1px #509789;
-  color: #93f0d6;
-}
-#controls #brake { color: #ffcc90; background: #3d352c }
-#controls #brake:hover { background: #574535 }
-#maneuvers { display: grid; gap: 7px; grid-template-columns: repeat(3, 1fr) }
-#maneuvers button { flex-direction: column; gap: 4px; min-height: 65px; font-size: 12px; padding: 0 }
-#maneuvers svg { width: 24px; height: 24px; color: #94e7d5 }
-#pulse { width: 100%; min-height: 49px; gap: 8px; margin-top: 15px }
-.drive-radio { color: #a8c4cb; font-size: 12px; margin-top: 14px; flex-wrap: wrap; text-align: center; gap: 4px }
-.drive-radio svg { width: 16px; height: 16px; color: #7bd6bc }
-#manual-receipt:not(:empty) { width: 100% }
-#manual-receipt:empty { display: none }
-#tool { min-width: 0; margin: 0; padding: 0; border: 0 }
-#tool summary { min-height: 60px }
-#tool summary > :first-child { width: 36px; height: 34px }
-#tool .tool-command {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-  width: 100%;
-  background: #192b35;
-  border: none;
-  text-align: left;
-  padding: 9px 12px;
-  margin-block: 5px;
-}
-#tool .tool-command:hover:enabled { background: #263e48 }
-#tool .tool-command .glyph { width: 17px; color: #8be3ce }
+/* Telemetria a bordo */
+#onboard .panel-row { min-height: 67px; padding-inline: 6px }
+#onboard .panel-row > :first-child { width: 34px; height: 34px; flex: none }
+#onboard .panel-row b { font-size: 13px }
+#onboard-lab, #task-open { display: flex; align-items: center; justify-content: center; width: 100%; min-height: 49px; gap: 8px; margin-top: 16px }
 @media (pointer: coarse) {
   .panel :is(select, input) { font-size: 16px }
 }
 @media (max-width: 370px) {
   dialog.panel { --gutter: 12px; width: 96vw }
-  .drive-modes button { padding-inline: 4px }
 }
 @media (max-height: 660px) {
   dialog.panel { padding-block: 6px 10px }
@@ -150,16 +100,14 @@ dialog.panel::backdrop { background: #04101dbf; backdrop-filter: none }
   .panel-hero { padding-block: 5px }
   .panel-hero :is(img, .cargo-art) { width: 54px; height: 56px }
   .bearing svg { width: 41px; height: 41px }
-  .drive-modes { margin: 8px 0 }
-  #maneuvers button { min-height: 50px }
-  #pulse, .drive-radio { margin-top: 8px }
+  #onboard .panel-row { min-height: 44px }
+  #onboard-lab { margin-top: 8px }
 }
-@media (min-width: 600px) and (max-height: 500px) {
-  #controls { width: min(92vw, 680px); --anchor: max(var(--top-pad), (100dvh - 330px) / 2) }
-  #steering { display: grid; grid-template-columns: 1fr 1.1fr; gap: 8px 12px; align-items: center }
-  #maneuvers { grid-area: 1 / 2 }
-  #pulse { grid-area: 2 / 2; margin: 0 }
-  #pilot-hint { grid-column: 1 / -1; margin-top: 0 }
+@media (max-height: 430px) and (min-width: 640px) {
+  #onboard[open] { width: min(92vw, 680px); display: grid; grid-template-columns: 1fr 1.1fr; column-gap: 16px }
+  #onboard .hd, #onboard .error { grid-column: 1 / -1 }
+  #onboard .panel-hero { grid-area: 2 / 1 / 4 / 2 }
+  #onboard-lab { grid-area: 4 / 1; margin-top: 4px }
 }
 
 /* Objetivos, rádio e equipe */
@@ -194,21 +142,9 @@ dialog.panel::backdrop { background: #04101dbf; backdrop-filter: none }
 #phase::first-letter { text-transform: uppercase }
 #goal { color: #edf8f5; font-size: 18px; letter-spacing: -0.45px; margin: 3px 0 }
 #guidance { color: #c2d4d8; white-space: pre-line; margin-block: 14px 4px }
-#order { width: 100%; margin-top: 10px }
-.task-buttons { display: flex; gap: 8px; margin-top: 8px }
-.task-buttons button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1 }
-#stop { color: #ffcc90; background: #3d352c; border: 0 }
-#steer { color: var(--action-hi) }
 #members .cargo-art { width: 40px; height: 40px }
 #coordinates, #findings { color: #b3ced4; white-space: pre-line; margin-block: 10px }
 #team #invite { margin-top: 16px; width: 100% }
-#program { display: block; margin-bottom: 0 }
-#program label { display: flex; font-size: 14px; gap: 9px; padding-block: 7px; border-bottom: 1px solid #283942 }
-#program label .glyph { color: var(--action-hi); width: 21px; height: 21px }
-#program label span { flex: 1 }
-#program :is(select,input) { width: 42%; text-align: right }
-#program button { margin-top: 13px; width: 100% }
-
 /* Descobertas e observatório */
 #science-next { color: #c2d5da; margin-block: 13px 5px }
 #research .panel-hero > div:nth-child(2) { flex: 1 }

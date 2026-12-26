@@ -34,6 +34,48 @@ function laboratory(t) {
   return { open, storage }
 }
 
+test('Nival retoma o firmware de cada orbe sem executar manobras de uma sessão anterior', (t) => {
+  const { open } = laboratory(t)
+  const room = open()
+  room.app.create = () => create(52, 0, 0, true)
+  room.app.start()
+  const first = room.app.s
+  first.identity = 'um'
+  const guest = room.app.join('dois')
+  const source = 'orbe 1\nelse -> wait'
+  room.app.action(first.id, 'firmware', { source })
+  room.app.action(first.id, 'pulse', { left: 75, right: 75 })
+  room.app.action(first.id, 'brake', {}, guest)
+  const inventory = structuredClone(first.body.items)
+  assert.equal(first.plan.kind, 'pulso')
+  assert.equal(guest.pilot.auto, false)
+  // Reproduza a fila persistida por uma aba da versão antiga.
+  const pending = { id: 1, sent: first.t, op: 'brake' }
+  first.transmission = { cursor: 1, receipts: [{ ...pending }], queue: [{ ...pending, due: first.t + 1, args: {} }] }
+  room.radio.send(first, 'firmware', { source: source + '\n# revisão' }, 2, 'atualização')
+  room.save()
+
+  const restored = open()
+  const s = restored.app.s
+  assert.equal(s.plan, null)
+  assert.equal(s.firmware.version, 1)
+  assert.equal(s.pilot.auto, true)
+  assert.equal(s.team[0].pilot.auto, true)
+  assert.deepEqual(s.body.items, inventory)
+  assert.throws(() => restored.radio.send(s, 'brake', {}, 3), /firmware/)
+  restored.app.tick(2)
+  assert.match(s.transmission.receipts[0].error, /firmware/)
+  assert.equal(s.transmission.cursor, 2)
+  assert.equal(s.transmission.queue.length, 1)
+  assert.equal(s.firmware.version, 1)
+  assert.ok(s.firmware.decisions > 0)
+  restored.app.tick(15)
+  assert.equal(s.firmware.version, 2)
+  assert.equal(s.firmware.versions[0].source, source)
+  assert.equal(s.transmission.receipts[1].error, undefined)
+  assert.equal(s.team[0].transmission.cursor, 0)
+})
+
 test('Nival mantém mais expedições do que pilotos ativos no mesmo mundo sem reutilizar identidades', (t) => {
   const { open, storage } = laboratory(t)
   let room = open()
@@ -41,7 +83,7 @@ test('Nival mantém mais expedições do que pilotos ativos no mesmo mundo sem r
   room.app.start()
   const first = room.app.s
   first.identity = 'conta-1'
-  room.radio.send(first, 'brake', {}, 1, 'freio')
+  room.radio.send(first, 'firmware', { source: 'orbe 1\nelse -> wait' }, 1, 'espera')
   for (let i = 2; i <= ACTIVE_ORBS; i++) assert.equal(room.admit('conta-' + i, true), true)
   const group = [first, ...first.team]
   assert.ok(group.length > 8)
@@ -71,7 +113,8 @@ test('Nival mantém mais expedições do que pilotos ativos no mesmo mundo sem r
   assert.deepEqual([root.body.x, root.body.y], before)
   assert.equal(room.admit(first.identity, true), true)
   assert.equal(root.transmission.cursor, cursor)
-  assert.equal(root.transmission.queue[0].op, 'brake')
+  assert.equal(root.transmission.queue[0].op, 'firmware')
+  assert.equal(root.transmission.queue[0].args.source, 'orbe 1\nelse -> wait')
   assert.equal(root.standby, undefined)
   assert.equal(root.team[0].standby, true)
   assert.equal(root.team.at(-1).transmission.cursor, 0)

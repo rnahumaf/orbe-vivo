@@ -28,6 +28,8 @@ test('o rádio aceita exatamente uma solicitação tipada e nunca recebe código
 test('o compilador bloqueia programas fora da linguagem e dá diagnóstico na linha', () => {
   for (const line of [
     'process.exit()', 'fetch("x")', 'import fs', 'loop', 'while 1', 'return true', 'explore Infinity',
+    'launch -1 20 5 linha', 'launch 360 20 5 linha', 'launch 45 61 5 linha', 'launch 45 2 3 linha',
+    'launch 30 3 21 zigue', 'launch 30 3 2 zigue', 'launch 30 3 3 outro', 'launch 30 3 3 linha extra',
     'tool ../../foo', 'tool x.y', 'explore 1e10', 'set r8 3 ; wait', 'add r0 constructor ; wait',
     'set __proto__ 1 ; wait', 'set r2 worldKey ; wait', 'report seed ; wait', 'wait ; return',
   ]) assert.throws(() => validateFirmware(custom(line)), /Linha 2/)

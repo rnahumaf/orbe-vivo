@@ -28,10 +28,10 @@ A inicialização aplica as migrations locais do D1 e envia as texturas e o áud
 
 1. Abra [a estação local](http://127.0.0.1:8787/) em dois perfis de navegador independentes. Duas abas no mesmo perfil compartilham a sessão.
 2. Em **Criar conta**, escolha um nome diferente por perfil e uma senha de teste. Clique em **Criar conta e entrar**.
-3. Aguarde o primeiro sinal. Envie **Frear** em um perfil e observe o outro piloto continuar em automático. Durante a viagem do comando, recarregue a aba. O recibo registrado deve voltar com o mesmo número.
+3. Aguarde o primeiro sinal. Em **Programar**, transmita um exemplo em um perfil. Recarregue a aba durante a transmissão. Em **A bordo**, confira se a versão muda apenas nesse perfil após a chegada da confirmação. O recibo registrado deve voltar com o mesmo número.
 4. Feche os dois perfis. Com o processo do Wrangler ativo, o planeta deve continuar avançando. Ao reiniciá-lo no mesmo diretório, aguarde uma nova imagem. Confira o relógio, o número do orbe e o piloto em cada perfil.
 
-O cadastro público não reserva uma vaga permanente. A mesma conta em outra janela transfere a pilotagem. Sair encerra a sessão e preserva o orbe.
+O cadastro público não reserva uma vaga permanente. Entrar com a mesma conta em outro aparelho transfere a sessão. Sair encerra a sessão e preserva o orbe.
 
 Para ensaios isolados, configure `TRIAL_SHA256` com o resumo de um convite independente e `TRIAL_UNTIL` com um prazo Unix em milissegundos de até três horas. O Worker deriva a sala de teste apenas da sessão verificada. O prazo não se renova nas reconexões. O administrador pode medir os contadores do objeto pela requisição de rádio `metrics` nessa sala. Ao terminar, remova as contas de ensaio pelo identificador exato da sala.
 
@@ -51,7 +51,7 @@ O planeta começa com a primeira conexão. A física avança em passos de 50 ms.
 
 O Durable Object associa ao pacote as poses intermediárias do próprio orbe. A conexão só recebe o trecho depois da chegada da captura final. A estação mostra a primeira imagem, guarda dois segundos de capturas já recebidas e interpola o movimento no relógio do navegador. A fila tem limite de 24 capturas. A tela, o áudio, o diário, os recibos do orbe e as consultas ao atlas e ao observatório seguem a reprodução. O registro local do envio e os controles de câmera continuam imediatos. Em uma reconexão a nova base substitui a fila. As poses intermediárias ficam na memória e não aumentam o tamanho do salvamento.
 
-O Worker executa o piloto de fábrica e o [firmware do jogador](sdk.md) no próprio motor. O comando `firmware` admite um único campo em `args`. Use `source` para enviar até 4.096 bytes UTF-8, `version` para reativar uma versão relatada pelo orbe ou `factory: true` para restaurar o piloto. O servidor recusa erros de sintaxe antes de avançar a fila. Uma transmissão aceita só altera o controlador quando chega ao orbe. A versão ativa e o recibo chegam à estação na viagem de volta. A fonte e a memória pertencem ao jogador. A estação só recebe a fonte do próprio programa ativo.
+O Worker executa o piloto de fábrica e o [firmware do jogador](sdk.md) no próprio motor. O rádio só aceita `firmware`. Ordens de pilotagem e de uso de ferramentas são recusadas, inclusive quando partem de abas antigas. O pedido admite um único campo em `args`. Use `source` para enviar até 4.096 bytes UTF-8, `version` para reativar uma versão relatada pelo orbe ou `factory: true` para restaurar o piloto. O servidor recusa erros de sintaxe antes de avançar a fila. Uma transmissão aceita só altera o controlador quando chega ao orbe. A versão ativa e o recibo chegam à estação na viagem de volta. A fonte e a memória pertencem ao jogador. A estação só recebe a fonte do próprio programa ativo.
 
 ## Recuperação
 

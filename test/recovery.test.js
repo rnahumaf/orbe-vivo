@@ -45,7 +45,7 @@ test('o instantâneo e a região fria preservam as juntas, o terreno, a fila e o
   const history = machine.mechanical.history
   const key = cell(origin.x, origin.y)
   s.tracks[key] = { 12: 18 }
-  app.station.send(guest, 'brake', {}, 1, 'comando')
+  app.station.send(guest, 'firmware', { source: 'orbe 1\nelse -> wait' }, 1, 'programa')
   Object.assign(s.body, { x: 1920, y: 160 })
   Object.assign(guest.body, { x: 1940, y: 160 })
   expand(s)
@@ -64,6 +64,7 @@ test('o instantâneo e a região fria preservam as juntas, o terreno, a fila e o
   assert.equal(root.identity, s.identity)
   assert.equal(player.pilot.profile.velocidade, 75)
   assert.equal(player.transmission.queue[0].id, 1)
+  assert.equal(player.transmission.queue[0].args.source, 'orbe 1\nelse -> wait')
   assert.equal(root.transmission.cursor, 0)
   Object.assign(root.body, origin)
   expand(root)

@@ -128,6 +128,7 @@ export class Life {
   constructor(archive, { demonstration = false, docked = true } = {}) {
     this.archive = archive
     this.docked = docked
+    this.demonstration = Boolean(demonstration)
     this.create = demonstration ? encosta : (seed) => create(seed, 0, 0, true, docked)
     this.generator = new Generator(this)
     this.pendingEvents = []
@@ -138,6 +139,12 @@ export class Life {
       const s = this.s
       if (s.versaoMundo == null) this.emit('transicao_mundo', { estadoAnterior: s })
       const migrada = restoreEnvironment(s)
+      // Nas missões anteriores o freio manual podia persistir por tempo indeterminado.
+      if (!this.demonstration) for (const orb of [s, ...s.team]) {
+        if (orb.end) continue
+        if (orb.plan?.kind === 'pulso') interrupt(orb, this.emitter(orb), 'Fim da pilotagem manual')
+        orb.pilot.auto = true
+      }
       if (archive.db) connectRegions(s, archive)
       s.pause = true
       s.reason = migrada
@@ -242,7 +249,8 @@ export class Life {
     } else if (op === 'firmware') {
       if (s.end) throw new Error('Orbe inoperante.')
       installFirmware(s, args, emit)
-      if (s.pilot.auto && !s.pilot.evacuating && s.plan && ['deslocamento', 'espera'].includes(s.plan.kind))
+      s.pilot.auto = true
+      if (!s.pilot.evacuating && s.plan && ['deslocamento', 'espera'].includes(s.plan.kind))
         interrupt(s, emit, 'Novo firmware ativo')
       s.strategy = []
     } else if (op === 'reset') {
@@ -323,7 +331,8 @@ export class Life {
       id: this.s?.id ?? null, ended: s.end, sequence: this.archive.sequence,
       expedition: expeditionView(s),
       paused: s.pause, reason: s.reason, status, player: s.player, pilot: s.pilot, meteo,
-      options: this.s ? commands(s).map(({ code, title }) => ({ code, title })) : [],
+      // Abas antigas ainda leem a lista. No jogo as opções ficam a bordo.
+      options: this.s && this.demonstration ? commands(s).map(({ code, title }) => ({ code, title })) : [],
       planet: { radiusM: RADIUS / UNIT, ...coordinates(s.body) },
       team: crew.map((o) => ({ player: o.player, ...position(o.body), distance: round(distanceOnSphere(s.body, o.body) / UNIT),
         body: visibleBody(o.body), ended: Boolean(o.end) })),

@@ -12,7 +12,7 @@ function link(data) {
   const ageLabel = age == null ? 'Aguardando' : 'Imagem há ' + Math.floor(age) + ' s'
   const strength = signal === 'Sinal fraco' ? 'Fraco · ' : signal === 'Sinal interrompido' ? 'Sem sinal · ' : ''
   text('reception', !data ? 'Rádio' : strength + ageLabel)
-  text('drive-age', strength + ageLabel)
+  text('image-age', strength + (age == null ? 'Aguardando' : 'Há ' + Math.floor(age) + ' s'))
   $('radio-button').setAttribute('aria-label', 'Rádio da estação · ' + strength + ageLabel)
   $('radio-button').classList.toggle('degraded', !!data && signal !== 'Conectado')
   if (!data) return
@@ -107,12 +107,20 @@ function taskVisual(s, screen, signal, item) {
   } else if (screen === 'base' && gear && !s.inside && !item && !s.probe) {
     metrics.push(['volume', 'Amostras', String(gear.samples)],
       ['solar', 'Acumulador', fmt(gear.chargeJ) + ' / ' + fmt(gear.capacityJ) + ' J'])
+  } else if (screen === 'research' && signal && !s.probe && !s.inside) {
+    const measuring = s.plan?.kind === 'pesquisa' && s.plan.signal === signal.id && s.plan.op === 'measure'
+    metrics.push(['pulse', 'Densidade', signal.density != null ? fmt(signal.density) + ' g/cm³' :
+      measuring ? 'Em medição' : 'Sem leitura'])
+    if (signal.density != null) metrics.push(['scan', 'Espectro',
+      signal.stage === 'confirmada' ? 'Confirmado' : measuring ? 'Em medição' : 'Sem leitura'])
+    if (signal.advanced) metrics.push(['layers', 'Resistência', fmt(signal.strength) + ' MPa'])
   } else if (screen === 'explore' && science?.climate && !s.inside && !s.probe) {
     metrics.push(['heat', 'Solo', fmt(science.climate.temperature) + ' °C'],
       ['layers', 'Pressão', fmt(science.climate.pressure) + ' hPa'])
   }
-  if (facts.dataset.screen !== screen || facts.childElementCount !== metrics.length) {
-    facts.dataset.screen = screen
+  const layout = metrics.map(([, label]) => label).join('/')
+  if (facts.dataset.layout !== layout) {
+    facts.dataset.layout = layout
     facts.replaceChildren(...metrics.map((m) => row(...m)))
   } else {
     metrics.forEach((m, i) => {
@@ -122,67 +130,53 @@ function taskVisual(s, screen, signal, item) {
   }
 }
 
-// O motor confere novamente o alvo e a ferramenta quando o rádio entrega.
+const links = {
+  program: ['chip', 'Ver laboratório'], build: ['volume', 'Ver carga'],
+  research: ['scan', 'Ver sinal'], findings: ['book', 'Ver descobertas'],
+}
+
 function task(s, screen, signal, item) {
-  const { science, engineering: gear, base, objective, competition } = s.expedition
-  const manual = ['Comandos do orbe', 'controls']
-  const order = (op, target) => s.options.find(({ code }) =>
-    code === 'expedition/' + op + (target ? '/' + target.id : ''))
-  const action = (item, fallback = manual) => item ? [item.title.split(' · ')[0], 'tool', item.code] : fallback
+  const { science, engineering: gear, base, objective, competition, phase, firmware } = s.expedition
   if (screen === 'inspect') {
-    if (!item) return ['Última imagem', 'Fora de vista', 'O orbe já se afastou deste objeto.', ...manual]
-    const take = s.options.find((o) => o.code === 'guardar/v' + item.id || o.code === 'segurar/v' + item.id)
+    if (!item) return ['Última imagem', 'Fora de vista', 'O orbe já se afastou deste objeto.', 'program']
     return ['Superfície · ' + meters(s, item), item.name ?? label[item.type] ?? 'Objeto',
-      description[item.type] ?? 'Aproxime o orbe para investigar.', ...action(take)]
+      description[item.type] ?? '', 'program']
   }
-  if (!science) return ['Missão original', s.status, objective, ...manual]
+  if (!science) return ['Missão original', s.status, objective, 'program']
   if (s.inside) {
-    const preparing = s.expedition.phase === 'prepare'
-    const tip = preparing ? s.pilot.auto ? 'O piloto prepara o minirrobô.' : 'Retire peças para montar o minirrobô.' :
-      s.pilot.recovery || 'Orbe abrigado.'
-    return ['Base · Abrigo', 'Contêiner de pouso', tip, 'Ver carga e montagens', 'bag']
+    const preparing = phase === 'prepare' && firmware.factory
+    return ['Base · Abrigo', 'Contêiner de pouso', preparing ? 'O orbe prepara o minirrobô.' :
+      s.pilot.recovery || 'Orbe abrigado.', 'build']
   }
   if (s.probe) {
     const { pore, subsurface } = science
-    const reading = pore ? fmt(pore.temperature) + ' °C · ' + fmt(pore.pressure) + ' hPa · ' + pore.habitat + '.' : ''
+    const reading = pore ? fmt(pore.temperature) + ' °C · ' + fmt(pore.pressure) + ' hPa · ' + pore.habitat : ''
     return ['Subsolo · 1,5 m', subsurface ?? 'Sonda em operação',
-      'Cabo ' + fmt(1 + 0.5 * s.probe.length) + ' de 12 m. ' + reading, ...manual]
+      'Cabo ' + fmt(1 + 0.5 * s.probe.length) + ' de 12 m. ' + reading, 'program']
   }
-  const back = action(order('return'), ['Ver carga', 'bag'])
-  if (screen === 'base' && item) {
-    const enter = s.options.find((o) => o.code === 'entrar/v' + item.id)
-    return ['Base · ' + meters(s, item), 'Contêiner', enter ? 'O orbe está perto da porta.' :
-      'Aproxime o orbe da porta para entrar no abrigo.', ...action(enter, back)]
-  }
+  if (screen === 'base' && item) return ['Base · ' + meters(s, item), 'Contêiner', '', 'build']
   if (screen === 'base') return ['Base · ' + fmt(base.distance) + ' m', gear.atBase ? 'Bancada externa' : 'Módulo de pouso',
-    s.pilot.auto && s.pilot.recovery ? objective : '',
-    ...action(order('craft'), back)]
-  if (screen === 'research' && !signal) return ['Investigação', 'Nenhum sinal ao alcance',
-    'Os instrumentos procuram afloramentos durante a exploração.', ...(s.pilot.auto ? manual : ['Retomar piloto', 'auto'])]
-  if (screen === 'research' && signal) {
-    const next = order('approach', signal) ?? order('measure', signal) ?? order('probe', signal) ?? order('collect', signal)
-    const tip = next?.code.includes('/approach/') ? 'Aproxime-se a até 1,1 m para investigar o afloramento.' :
-      signal.advanced ? 'Resistência de ' + fmt(signal.strength) + ' MPa. Consulte o registro das medições.' :
-        signal.stage === 'suspeita' ? 'O reflexo sugere um mineral. Meça a densidade para testar essa hipótese.' :
-          signal.stage === 'hipótese' ? 'Densidade de ' + fmt(signal.density) + ' g/cm³. Compare o espectro para identificar o material.' :
-            gear.tool ? 'Meça a resistência e a condução térmica. A leitura gasta ' + gear.tool.energyJ + ' J.' :
-              signal.available ? 'A coleta de 480 g consome ' + gear.collectJ + ' J. Leve a amostra à base para fabricar uma microssonda.' :
-                'A porção removível já saiu. A rocha ainda permite uma análise com a microssonda.'
-    return [signal.stage + ' · ' + meters(s, signal), signal.composition ?? 'Sinal mineral', tip,
-      ...action(next, gear.samples ? back : ['Ver descobertas', 'findings'])]
+    s.pilot.recovery || '', 'build']
+  if (screen === 'research') {
+    if (!signal) return ['Investigação', 'Nenhum sinal ao alcance', '', 'program']
+    return [signal.stage + ' · ' + meters(s, signal), signal.composition ?? 'Sinal mineral', '',
+      signal.advanced ? 'findings' : 'program']
   }
   const { biome } = science
-  const move = signal ? ['Investigar sinal', 'research'] : s.pilot.auto ? manual : ['Retomar piloto', 'auto']
-  return ['Superfície', biome === 'Sem leitura' ? 'Superfície de Nival' : biome, competition.advanced ? competition.next : objective, ...move]
+  return ['Superfície', biome === 'Sem leitura' ? 'Superfície de Nival' : biome,
+    competition.advanced ? competition.next : objective, signal ? 'research' : 'program']
 }
 
-export function mission({ command, lock, modal, lab }) {
-  let state, scene, selected, chosen, current
+export function mission({ modal, lab }) {
+  let state, scene, selected, chosen, destination
   const tabs = [...document.querySelectorAll('[data-screen]')]
   mountIcons()
   function select(screen, id) {
     if (!state?.id) return
-    if (screen === 'program') return lab.open(state)
+    if (screen === 'program') {
+      if ($('task').open) $('task').close()
+      return lab.open(state)
+    }
     if (screen === 'crew') return $('crew').click()
     if (screen === 'build') return $('bag').click()
     if (screen === 'findings') {
@@ -216,48 +210,32 @@ export function mission({ command, lock, modal, lab }) {
     text('power', fmt(s.body.solar) + ' W')
     text('health', Math.round(s.body.integridade) + '%')
     text('heat', Math.round(s.body.temperatura) + ' °C')
-    const pilot = firmware.factory ? 'Piloto de fábrica' : 'Firmware v' + firmware.version
-    const automatic = s.pilot.auto && !s.pilot.evacuating && !s.body.desligado && !s.paused
-    text('pilot', 'Comandos · ' + (automatic ? pilot : s.status))
+    const version = firmware.factory ? 'Fábrica' : 'v' + firmware.version
+    text('pilot', 'A bordo · ' + version)
     $('destinations').hidden = $('vitals').hidden = $('status').hidden = false
     if (!selected) return
-    const [phaseLabel, title, tip, label, operation, code] = task(s, selected, signal, item)
-    current = { operation, code }
+    const [phaseLabel, title, tip, next] = task(s, selected, signal, item)
     taskVisual(s, selected, signal, item)
     text('phase', phaseLabel)
     text('goal', title)
     text('guidance', tip)
     $('guidance').hidden = !tip
-    $('steer').hidden = operation === 'controls'
-    const busy = s.plan?.kind === 'pesquisa' && operation === 'tool' && code.split('/')[1] === s.plan.op &&
-      (!s.plan.signal || s.plan.signal === signal?.id)
-    text('order', busy ? s.plan.label + ' em curso · ' + Math.max(1, Math.ceil(s.plan.until - s.t)) + ' s' : label)
-    $('stop').disabled = $('brake').disabled
-    $('order').disabled = busy || operation === 'tool' && $('tool').disabled
-    const stop = $('stop')
-    const action = s.pilot.auto || s.plan ? 'Frear' : 'Automático'
-    if (stop.textContent !== action) stop.replaceChildren(icon(action === 'Frear' ? 'stop' : 'auto'), action)
+    if (destination !== next) {
+      destination = next
+      const [symbol, caption] = links[next]
+      $('task-open').replaceChildren(icon(symbol), caption)
+    }
   }
   for (const tab of tabs) tab.onclick = () => select(tab.dataset.screen)
   $('radio-button').onclick = () => modal('uplink')
-  $('status').onclick = $('steer').onclick = () => modal('controls')
+  $('onboard-lab').onclick = () => {
+    $('onboard').close()
+    select('program')
+  }
   $('station-menu').onclick = (e) => {
     if (e.target.closest('button') && $('station-menu').matches(':popover-open')) $('station-menu').hidePopover()
   }
-  $('task').onclose = () => { selected = chosen = current = null }
-  $('order').onclick = () => {
-    if (!state || !current) return
-    const { operation, code } = current
-    if (operation === 'controls') return modal('controls')
-    if (operation === 'bag') return $('bag').click()
-    if (operation === 'research' || operation === 'findings') return select(operation)
-    $('task').close()
-    lock(() => command(operation, { code }))
-  }
-  $('stop').onclick = () => {
-    if (!state) return
-    $('task').close()
-    lock(() => command(state.pilot.auto || state.plan ? 'brake' : 'auto'))
-  }
+  $('task').onclose = () => { selected = chosen = destination = null }
+  $('task-open').onclick = () => { if (destination) select(destination) }
   return { link, wait, update, select }
 }

@@ -13,13 +13,13 @@ import { locker } from './launch.js'
 const degrees = (p, q) => round((bearing(p, q) * 180 / Math.PI + 360) % 360)
 const meters = (p, q) => round(distanceOnSphere(p, q) / UNIT)
 const steps = {
-  explore: 'Explore a planície em busca de um sinal.',
-  approach: 'Aproxime-se do afloramento a até 1,1 m.',
-  measure: 'Meça a densidade e compare com o espectro.',
-  collect: 'Retire 480 g do material confirmado.',
-  return: 'Volte à bancada externa da base.',
-  craft: 'Converta a amostra em uma microssonda.',
-  probe: 'Meça a resistência e a condução térmica com a microssonda.',
+  explore: 'Localizar sinais na planície.',
+  approach: 'Chegar a até 1,1 m do afloramento.',
+  measure: 'Medir a densidade e obter o espectro.',
+  collect: 'Coletar 480 g do material confirmado.',
+  return: 'Levar a amostra à bancada da base.',
+  craft: 'Fabricar uma microssonda com a amostra.',
+  probe: 'Medir a resistência e a condução térmica com a microssonda.',
 }
 
 export function expeditionStep(s, dt, emit) {
@@ -68,7 +68,7 @@ export function expeditionView(s) {
   }
   if (s.launch?.preparing && s.body.inside) {
     goal.phase = 'prepare'
-    goal.objective = 'Retire os componentes do armário, monte um controlador e use-o no minirrobô.'
+    goal.objective = 'Montar o controlador e o minirrobô com as peças do armário.'
   }
   return { science, engineering, competition, firmware, metrics,
     locker: locker(s).map(({ id, type }) => ({ id, type })),
@@ -179,7 +179,6 @@ function recover(s, emit) {
   return true
 }
 
-// O controle manual e o firmware passam pelas mesmas opções revalidadas.
 // O programa só recebe escalares, estágios medidos e os códigos permitidos.
 export function flyExpedition(s, meteo, emit, commands, control) {
   const planet = s.root.exoplanet === 1
@@ -191,20 +190,26 @@ export function flyExpedition(s, meteo, emit, commands, control) {
   let requested
   if (s.firmware?.version) {
     const codes = current.map(({ action }) => 'expedition/' + action.op)
-    const drill = new Map()
+    const bindings = new Map()
     for (const { code, action } of commands(s)) {
       if (code.startsWith('expedition/')) continue
-      if (action.ato !== 'tunel') codes.push(code)
+      if (action.ato === 'lancar') {
+        if (!bindings.has('lancar')) {
+          bindings.set('lancar', code)
+          codes.push('lancar')
+        }
+      } else if (action.ato !== 'tunel') codes.push(code)
       else {
         // O programa escolhe só a direção. O motor resolve a célula
         // vizinha e confere a operação outra vez antes da escavação.
         const name = 'tunel/' + action.direcao
-        drill.set(name, code)
+        bindings.set(name, code)
         codes.push(name)
       }
     }
     requested = decideFirmware(s, sensors(s, meteo, gear, science, target, codes), emit)
-    if (requested?.op === 'tool' && drill.has(requested.code)) requested.code = drill.get(requested.code)
+    if (requested?.op === 'launch') requested = { ...requested, op: 'tool', code: 'lancar' }
+    if (requested?.op === 'tool' && bindings.has(requested.code)) requested.code = bindings.get(requested.code)
   }
   if (!requested && s.probe) {
     act(s, { ato: 'tunel', direcao: 'cima' }, emit)
@@ -220,7 +225,7 @@ export function flyExpedition(s, meteo, emit, commands, control) {
   try {
     if (op === 'tool' && !code.startsWith('expedition/')) {
       try {
-        control(s, 'tool', { code }, emit)
+        control(s, 'tool', { code, program: requested.program }, emit)
       } finally {
         s.pilot.auto = true
       }

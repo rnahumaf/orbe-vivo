@@ -93,7 +93,7 @@ export function connectStation(refresh, status) {
     const ended = code === 4001 || code === 4002
     if (socket !== ws) {
       if (ended && ws === previous && !confirmed)
-        stop(code === 4002 ? 'Outro dispositivo assumiu o controle.' : 'Sessão encerrada.')
+        stop(code === 4002 ? 'Outro dispositivo abriu esta sessão.' : 'Sessão encerrada.')
       return
     }
     // No Safari, close pode só ser entregue depois de a página voltar do
@@ -104,7 +104,7 @@ export function connectStation(refresh, status) {
     clearInterval(watchdog)
     if (ws.readyState <= WebSocket.OPEN) ws.close(4000)
     if (ended)
-      return stop(code === 4002 ? 'Outro dispositivo assumiu o controle.' : 'Sessão encerrada.')
+      return stop(code === 4002 ? 'Outro dispositivo abriu esta sessão.' : 'Sessão encerrada.')
     clearPending(false)
     retry(false, code === 4013)
   }

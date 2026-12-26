@@ -74,7 +74,7 @@
         <button data-screen="base" data-icon="home">Base</button>
         <button data-screen="program" data-icon="code">Programar</button>
       </div>
-      <button id="status" data-icon="drive" hidden><span id="pilot"></span></button>
+      <button id="status" data-icon="chip" hidden><span id="pilot"></span></button>
       <button id="observatory" disabled data-icon="graph">Observatório</button>
       <button id="crew" data-icon="team" hidden><span id="team-size">Equipe</span></button>
       <button id="sound" aria-pressed="false">Som</button>
@@ -98,11 +98,7 @@
       <div id="task-data" class="panel-facts"></div>
       <p id="guidance"></p>
       <p id="transporte" hidden></p>
-      <button class="primary" id="order"></button>
-      <div class="task-buttons">
-        <button id="stop"></button>
-        <button id="steer" data-icon="wheel">Comandos</button>
-      </div>
+      <button class="primary" id="task-open"></button>
       <p class="error" role="status"></p>
     </dialog>
     <dialog id="uplink" class="panel" aria-labelledby="radio-heading">
@@ -116,7 +112,7 @@
         <div id="radio-state" data-icon="radio"><span id="signal"></span></div>
       </div>
       <div class="panel-row" data-icon="signalup"><span>Ida</span><b id="flight-out"></b></div>
-      <div class="panel-row" data-icon="lt"><span>Ida e volta</span><b id="flight-total"></b></div>
+      <div class="panel-row" data-icon="restore"><span>Ida e volta</span><b id="flight-total"></b></div>
       <p id="radio-warning" role="status"></p>
       <p id="weather-alert"></p>
       <details>
@@ -127,50 +123,25 @@
       <div id="receipts"></div>
       <p class="error" role="status"></p>
     </dialog>
-    <dialog id="controls" class="panel" aria-labelledby="controls-heading">
+    <dialog id="onboard" class="panel" aria-labelledby="onboard-heading">
       <div class="hd">
-        <h2 id="controls-heading">Comandos do orbe</h2>
+        <h2 id="onboard-heading">A bordo</h2>
         <button data-close data-icon="close" aria-label="Fechar"></button>
       </div>
-      <div id="cmd" hidden>
-        <nav class="panel-tabs" aria-label="Comandos">
-          <button id="pilot-tab" aria-pressed="true" aria-controls="steering" data-icon="wheel">Pilotar</button>
-          <button id="tools-tab" aria-pressed="false" aria-controls="tools" data-icon="wrench">Ferramentas</button>
-        </nav>
-        <div class="panel-scroll">
-          <section id="steering" aria-label="Pilotar">
-            <div class="panel-hero">
-              <img src="./viajante.svg" width="72" height="73" alt="">
-              <div><small id="unit"></small><strong id="velocity"></strong> m/s</div>
-              <div class="bearing" id="heading" title="Rumo">
-                <svg viewBox="0 0 72 72" aria-hidden="true">
-                  <use href="#dial"/><use href="#needle"/>
-                </svg>
-                <b></b>
-              </div>
-            </div>
-            <div class="drive-modes">
-              <button id="auto" aria-pressed="true" data-icon="auto">Automático</button>
-              <button id="brake" data-icon="stop">Frear</button>
-            </div>
-            <div id="maneuvers" role="group" aria-label="Escolher manobra">
-              <button data-icon="left">Esquerda</button>
-              <button data-icon="fwd" aria-pressed="true">Frente</button>
-              <button data-icon="right">Direita</button>
-              <button data-icon="lt" aria-label="Girar à esquerda">Girar esq.</button>
-              <button data-icon="backward">Ré</button>
-              <button data-icon="rt" aria-label="Girar à direita">Girar dir.</button>
-            </div>
-            <button id="pulse" class="primary" data-icon="send">Enviar pulso · 1 s</button>
-            <div id="pilot-hint" class="panel-note" hidden></div>
-          </section>
-          <section id="tools" aria-label="Ferramentas" hidden>
-            <fieldset id="tool" aria-label="Ações disponíveis"></fieldset>
-            <p id="tool-empty" class="panel-note" hidden>Nenhuma ferramenta ao alcance.</p>
-          </section>
+      <div class="panel-hero">
+        <img src="./viajante.svg" width="72" height="73" alt="">
+        <div><small id="unit"></small><strong id="velocity"></strong> m/s</div>
+        <div class="bearing" id="heading" title="Rumo">
+          <svg viewBox="0 0 72 72" aria-hidden="true">
+            <use href="#dial"/><use href="#needle"/>
+          </svg>
+          <b></b>
         </div>
-        <div class="drive-radio" data-icon="radio"><span id="drive-age"></span><span id="manual-receipt" role="status"></span></div>
       </div>
+      <div class="panel-row" data-icon="chip"><span>Firmware</span><b id="onboard-version"></b></div>
+      <div class="panel-row"><img src="./mineral.svg" alt=""><span>Atividade</span><b id="activity"></b></div>
+      <div class="panel-row" data-icon="radio"><span>Imagem</span><b id="image-age"></b></div>
+      <button id="onboard-lab" class="primary" data-icon="chip">Ver laboratório</button>
       <p class="error" role="status"></p>
     </dialog>
     <dialog id="research" class="panel" aria-labelledby="research-title">
@@ -201,7 +172,7 @@
     <dialog id="entry" aria-labelledby="entry-title">
       <div class="brand"><img src="./orbe.svg" width="28" height="28" alt=""><b>Orbe Vivo</b></div>
       <h2 id="entry-title">Nival</h2>
-      <p id="entry-intro">Explore o mesmo planeta que os outros jogadores. Cada conta controla seu orbe.</p>
+      <p id="entry-intro">Cada jogador programa seu orbe. Todos exploram o mesmo planeta.</p>
       <div id="entry-tabs" role="group" aria-label="Acesso à estação">
         <button type="button" id="signin" aria-pressed="true">Entrar</button>
         <button type="button" id="signup" aria-pressed="false">Criar conta</button>
@@ -284,28 +255,6 @@
       </details>
       <button id="invite">Criar convite</button>
       <label id="ticket" hidden>Link de uso único, válido por 5 minutos<input id="invitation" readonly></label>
-      <p class="error" role="status"></p>
-    </dialog>
-    <dialog id="scout" class="panel" aria-labelledby="scout-heading">
-      <div class="hd">
-        <h2 id="scout-heading">Minirrobô</h2>
-        <button data-close data-icon="close" aria-label="Fechar"></button>
-      </div>
-      <div class="panel-hero">
-        <svg class="cargo-art" aria-hidden="true"><use href="./cargo.svg#explorador"/></svg>
-        <div><small>Percurso</small><strong id="scout-distance"></strong></div>
-        <div class="bearing" id="scout-heading-dial" title="Rumo">
-            <svg viewBox="0 0 72 72" aria-hidden="true"><use href="#dial"/><use href="#needle"/></svg>
-            <b></b>
-          </div>
-      </div>
-      <form id="program">
-        <label data-icon="route"><span>Trajeto</span><select name="pattern"><option value="linha">Em linha</option><option value="zigue">Zigue-zague</option></select></label>
-        <label data-icon="auto"><span>Rumo (°)</span><input type="number" name="degrees" inputmode="numeric" min="0" max="359" value="90" required></label>
-        <label data-icon="flag"><span>Percurso (m)</span><input type="number" name="meters" inputmode="numeric" min="3" max="60" value="24" required></label>
-        <label data-icon="photo"><span>Metros entre fotos</span><input type="number" name="interval" inputmode="numeric" min="3" max="20" value="6" required></label>
-        <button class="primary" data-icon="send">Lançar minirrobô</button>
-      </form>
       <p class="error" role="status"></p>
     </dialog>
     <dialog id="carga" aria-labelledby="titulo-carga">

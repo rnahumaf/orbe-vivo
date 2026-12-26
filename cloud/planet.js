@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers'
 import { Life } from '../src/life.js'
 import { LIMITS } from '../public/firmware.js'
-import { Station, radioOps } from '../src/station.js'
+import { Station } from '../src/station.js'
 import { streams } from '../src/stream.js'
 import { codec, PlanetStore } from './storage.js'
 import { failure, radioBinding } from './auth.js'
@@ -21,36 +21,6 @@ const crew = (s) => [s, ...s.team]
 // os clientes antigos da tela de memória precisam das observações completas.
 const memory = new Set(['known', 'path'])
 const find = (s, identity) => crew(s).find((o) => o.identity === identity)
-
-// Só estruturas conhecidas podem entrar no checkpoint da fila.
-function argumentsFor(op, args) {
-  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Pedido inválido.')
-  if (op === 'pulse') {
-    if (![args.left, args.right].every((v) => Number.isInteger(v) && Math.abs(v) <= 100))
-      throw new Error('Potência de roda inválida.')
-    return { left: args.left, right: args.right }
-  }
-  if (op === 'tool') {
-    const { code, program } = args
-    if (typeof code !== 'string' || !code || code.length > 256) throw new Error('Ferramenta inválida.')
-    if (program == null) return { code }
-    const { degrees, meters, interval, pattern } = program
-    if (![degrees, meters, interval].every(Number.isInteger) || typeof pattern !== 'string' || pattern.length > 32)
-      throw new Error('Programa inválido.')
-    return { code, program: { degrees, meters, interval, pattern } }
-  }
-  if (op === 'firmware') {
-    if (Object.keys(args).length !== 1) throw new Error('Envie um único programa ou uma versão.')
-    if (args.factory === true) return { factory: true }
-    if (Number.isSafeInteger(args.version) && args.version > 0) return { version: args.version }
-    if (typeof args.source !== 'string' || Buffer.byteLength(args.source) > LIMITS.bytes)
-      throw new Error('Envie um programa de até ' + LIMITS.bytes + ' bytes.')
-    // Station valida a linguagem antes de reservar a posição na fila.
-    return { source: args.source }
-  }
-  if (op === 'auto' || op === 'brake') return {}
-  throw new Error('Comando indisponível.')
-}
 
 export class Planet extends DurableObject {
   constructor(ctx, env) {
@@ -130,7 +100,7 @@ export class Planet extends DurableObject {
           headers: protocol ? { 'Sec-WebSocket-Protocol': protocol } : {} })
       }
     }
-    // O temporizador mantém a sala ativa durante a pilotagem. Use o socket
+    // O temporizador mantém a sala ativa enquanto há jogadores conectados. Use o socket
     // padrão para fechar até uma aba que só recebeu a base, sem enviar nada.
     const [browser, ws] = Object.values(new WebSocketPair())
     ws.accept()
@@ -305,10 +275,10 @@ export class Planet extends DurableObject {
       const at = Math.min(c.at ?? -1, Number(q.get('at') ?? Infinity))
       if (url.pathname === '/command') {
         const { op, serial, args, nonce, run } = req.body
-        if (run !== c.orb.id || !radioOps.has(op) || typeof nonce !== 'string' || !nonce || nonce.length > 64)
+        if (run !== c.orb.id || op !== 'firmware' || typeof nonce !== 'string' || !nonce || nonce.length > 64)
           throw new Error('Comando indisponível.')
         const cursor = c.orb.transmission.cursor
-        this.radio.send(c.orb, op, argumentsFor(op, args), serial, nonce, Math.max(0, Date.now() - this.through) / 1000)
+        this.radio.send(c.orb, op, args, serial, nonce, Math.max(0, Date.now() - this.through) / 1000)
         if (serial > cursor) this.save()
         result = { link: this.view(c.orb).link }
       } else if (url.pathname === '/records') {

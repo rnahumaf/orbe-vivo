@@ -20,6 +20,7 @@ stage == suspeita, hipótese ou confirmada. event == start, danger, signal, stag
 temperature em °C, pressure em hPa, moisture em %. Com underground, a sonda mede temperatura e pressão locais e cable indica metros de cabo. Use tool tunel/baixo, tunel/L ou tunel/cima quando disponíveis.
 Para a última rocha medida, density após a primeira leitura. hardness e conductivity exigem confirmação. advanced libera thermal e strength.
 Ações: explore GRAUS, ${actions.join(', ')}, tool CÓDIGO. factory delega uma decisão. Use available expedition/measure para confirmar alcance e instrumentos.
+Para o primeiro minirrobô a bordo, use when available lancar -> launch 0 24 6 linha. Informe rumo inteiro (0–359, 0 leste), percurso (3–60 m), intervalo entre fotos (3–20 m) e linha ou zigue.
 Antes da ação, separe instruções por ; para gravar ou somar valores em r0 a r7, ou enviar uma leitura à estação. Exemplo:
 when signal -> set r0 signalBearing ; report r0 ; approach
 else -> add r1 30 ; explore r1
@@ -80,8 +81,12 @@ function effect(words) {
   return words.length === 3 && (op === 'set' || op === 'add') && register(name) && numeric(value)
 }
 
+const whole = (value, low, high) => /^\d{1,3}$/.test(value) && Number(value) >= low && Number(value) <= high
+
 function validAction(words) {
   const [op, arg] = words
+  if (op === 'launch') return words.length === 5 && whole(arg, 0, 359) && whole(words[2], 3, 60) &&
+    whole(words[3], 3, 20) && ['linha', 'zigue'].includes(words[4])
   if (words.length === 1) return actions.includes(op)
   return words.length === 2 && (op === 'explore' && numeric(arg) || op === 'tool' && code(arg))
 }
@@ -166,6 +171,7 @@ export function runFirmware(program, memory, input) {
   }
   const rule = program.rules.find((r) => r.tests.every(matches))
   const [op, arg] = rule.action
+  if (op === 'launch' && !available('lancar')) throw new Error('Minirrobô indisponível nesta leitura.')
   if (op === 'tool' && !available(arg)) throw new Error('Ferramenta indisponível nesta leitura.')
   let report
   for (const [op, name, value] of rule.effects) {
@@ -179,6 +185,10 @@ export function runFirmware(program, memory, input) {
   const action = { op }
   if (op === 'explore') action.degrees = ((read(arg) % 360) + 360) % 360
   if (op === 'tool') action.code = arg
+  if (op === 'launch') {
+    const [, , meters, interval, pattern] = rule.action
+    action.program = { degrees: (Number(arg) + 90) % 360, meters: Number(meters), interval: Number(interval), pattern }
+  }
   return { action, line: rule.line, report }
 }
 
