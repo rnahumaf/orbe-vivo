@@ -8,7 +8,7 @@ A migração `0006_passwords.sql` acrescenta um campo opcional e dois índices a
 
 ## Conta e acesso
 
-O cadastro público usa nome de explorador e senha, sem convite. A estação cria a conta e a sessão na mesma transação. O servidor normaliza a senha em NFC, exige de 15 a 128 caracteres e usa PBKDF2-HMAC-SHA-256 com 600 mil iterações e 16 bytes aleatórios de sal por senha. Veja os critérios de [comprimento do NIST](https://pages.nist.gov/800-63-4/sp800-63b.html) e [armazenamento da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Verifique o [limite de CPU do Worker](https://developers.cloudflare.com/workers/platform/limits/) antes de mudar de plano.
+O cadastro público usa nome de explorador e senha, sem convite. A estação cria a conta e a sessão na mesma transação. O servidor normaliza a senha em NFC, exige de 15 a 128 caracteres e usa scrypt com 16 bytes aleatórios de sal por senha, N = 32.768, r = 8 e p = 3. Veja os critérios de [comprimento do NIST](https://pages.nist.gov/800-63-4/sp800-63b.html) e o [perfil de 32 MiB da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html#scrypt). Verifique o [limite de CPU do Worker](https://developers.cloudflare.com/workers/platform/limits/) antes de mudar de plano.
 
 Contas sem senha podem defini-la no navegador com sessão ativa ou após entrar com um link pessoal válido. A atualização exige o vínculo da conta, a sessão ainda válida e o campo vazio. O link antigo continua funcionando até uma recuperação. A página remove o fragmento da URL e envia a credencial por POST.
 

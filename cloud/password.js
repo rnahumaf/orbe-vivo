@@ -1,19 +1,22 @@
-import { pbkdf2Sync, randomBytes, timingSafeEqual } from 'node:crypto'
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
 
-const rounds = 600000
+// Perfil scrypt de 32 MiB. Os parâmetros pertencem ao servidor, inclusive
+// ao conferir um verificador persistido. O cliente não escolhe o custo.
+const params = { N: 32768, r: 8, p: 3, maxmem: 40 * 1024 * 1024 }
+const profile = ['scrypt', params.N, params.r, params.p].join(':')
 const salt = () => randomBytes(16).toString('base64url')
-const derive = (password, value) => pbkdf2Sync(password, value, rounds, 32, 'sha256')
+const derive = (password, value) => scryptSync(password, value, 32, params)
 
 export function passwordHash(password) {
   const value = salt()
-  return ['pbkdf2-sha256', rounds, value, derive(password, value).toString('base64url')].join('$')
+  return [profile, value, derive(password, value).toString('base64url')].join('$')
 }
 
 export function matchesPassword(password, stored) {
-  const [algorithm, cost, value, expected] = (stored ?? '').split('$')
+  const [algorithm, value, expected] = (stored ?? '').split('$')
   // Mesmo custo de derivação para um usuário desconhecido ou ainda sem senha.
   const actual = derive(password, value || salt())
   const bytes = Buffer.from(expected ?? '', 'base64url')
-  return algorithm === 'pbkdf2-sha256' && cost === String(rounds) && bytes.length === actual.length &&
+  return algorithm === profile && bytes.length === actual.length &&
     timingSafeEqual(actual, bytes)
 }

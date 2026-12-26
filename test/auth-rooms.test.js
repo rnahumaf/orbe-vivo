@@ -87,7 +87,7 @@ test('Cadastro aberto sem convite, sal individual, nomes únicos e login no plan
   }
   const hashes = db.prepare('SELECT DISTINCT password_hash FROM players').all()
   assert.equal(hashes.length, 4)
-  assert.ok(hashes.every((h) => !h.password_hash.includes(password) && h.password_hash.startsWith('pbkdf2-sha256$600000$')))
+  assert.ok(hashes.every((h) => !h.password_hash.includes(password) && h.password_hash.startsWith('scrypt:32768:8:3$')))
   assert.equal((await post({ name: 'leste', password }, true)).status, 409)
   const login = await post({ name: 'LESTE', password })
   assert.equal((await session(login)).player, accounts[0].player)
