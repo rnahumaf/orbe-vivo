@@ -50,6 +50,7 @@ function setup(t, beforeMigration) {
   db.exec(migration('0001_accounts'))
   beforeMigration?.(db)
   db.exec(migration('0002_rooms'))
+  db.exec(migration('0006_passwords'))
   const revocations = []
   const env = {
     ACCOUNTS: accounts(db), ENTRIES: { limit: () => ({ success: true }) },
@@ -70,6 +71,64 @@ function setup(t, beforeMigration) {
     db.prepare('INSERT INTO recovery VALUES (?,?,?)').run(digest(token), player, expires)
   return { db, env, post, register, session, grant, revocations }
 }
+
+const password = 'olhar a linha do horizonte'
+test('Cadastro aberto sem convite, sal individual, nomes únicos e login no planeta público', async (t) => {
+  const { post, session, db } = setup(t)
+  const people = await Promise.all(['Leste', 'OESTE', 'norte', 'sul'].map((name) =>
+    post({ name, password, room: 'aurora-v1' }, true)))
+  const accounts = await Promise.all(people.map(session))
+  assert.equal(new Set(accounts.map((a) => a.player)).size, 4)
+  for (const user of accounts) {
+    assert.equal(user.room, 'nival-v1')
+    assert.equal(planetRoom(user.room, null), 'nival-v1')
+    assert.equal(planetRoom(user.room, 'nival'), 'nival-v1')
+    assert.equal(planetRoom(user.room, 'original'), null)
+  }
+  const hashes = db.prepare('SELECT DISTINCT password_hash FROM players').all()
+  assert.equal(hashes.length, 4)
+  assert.ok(hashes.every((h) => !h.password_hash.includes(password) && h.password_hash.startsWith('pbkdf2-sha256$600000$')))
+  assert.equal((await post({ name: 'leste', password }, true)).status, 409)
+  const login = await post({ name: 'LESTE', password })
+  assert.equal((await session(login)).player, accounts[0].player)
+  assert.equal((await login.json()).binding, (await people[0].json()).binding)
+  const wrong = await post({ name: 'leste', password: password + 'x' })
+  assert.equal(wrong.status, 401)
+  assert.equal(wrong.headers.get('set-cookie'), null)
+  assert.deepEqual(await wrong.json(), await (await post({ name: 'fantasma', password })).json())
+  for (const value of ['', 'breve', 'a'.repeat(129), 42, null])
+    assert.equal((await post({ name: 'novo', password: value }, true)).status, 400)
+})
+
+test('A senha inicial exige a sessão da conta antiga e a recuperação cancela a senha anterior', async (t) => {
+  const { register, session, post, env, grant } = setup(t)
+  const name = 'ponte'
+  const previous = await register(name, 'convite-comum')
+  const owner = await session(previous)
+  const { code, binding } = await previous.json()
+  assert.equal((await post({ name, password }, true)).status, 409)
+  assert.equal((await (await post({ name, code })).json()).setup, name)
+  const save = (who, options = {}) => enter(new Request(address, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, password, binding, ...options }),
+  }), env, false, who)
+  assert.equal((await save(owner, { binding: 'outra' })).status, 403)
+  assert.equal((await save(await session(await post({ name: 'outro', password }, true)))).status, 403)
+  assert.equal((await save(owner)).status, 200)
+  assert.equal((await save(owner)).status, 409)
+  assert.equal((await session(await post({ name, code }))).player, owner.player)
+  const logged = await post({ name, password })
+  assert.equal((await session(logged)).player, owner.player)
+  assert.equal((await logged.json()).original, true)
+  const recovery = 'x'.repeat(43)
+  grant(owner.player, recovery)
+  const recovered = await post({ recovery })
+  assert.equal((await session(recovered)).player, owner.player)
+  assert.equal((await save(owner)).status, 409)
+  assert.equal((await post({ name, password })).status, 401)
+  assert.equal((await post({ name, code })).status, 401)
+  assert.equal((await save(await session(recovered), { password: password + 'nova' })).status, 200)
+})
 
 test('A migração preserva o jogador anterior, seu código e uma sessão ativa na sala original', async (t) => {
   const code = 'a'.repeat(24), token = 's'.repeat(43)

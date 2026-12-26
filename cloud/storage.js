@@ -11,11 +11,13 @@ const radioVersion = 2
 // Os pacotes já estão em gzip. Evite transformar cada byte em um número
 // no JSON do checkpoint. A estação limita o conjunto a dois por jogador.
 function saveRadio(station) {
-  return station?.checkpoint()?.map(({ packets, ...owner }) => ({
-    ...owner, packets: packets.map(({ arrival, data, memory }) => ({
-      arrival, data: data.toString('base64'), memory: memory.toString('base64'),
-    })),
-  }))
+  return station?.checkpoint()?.map(packRadio)
+}
+
+function packRadio({ packets, ...owner }) {
+  return { ...owner, packets: packets.map(({ arrival, data, memory }) => ({
+    arrival, data: data.toString('base64'), memory: memory.toString('base64'),
+  })) }
 }
 
 // O pacote em trânsito mantém a imagem e a hora originais. Nunca complete
@@ -116,6 +118,8 @@ export class PlanetStore {
     this.db = regional(sql, this)
     sql.exec('CREATE TABLE IF NOT EXISTS regions(run INTEGER,region TEXT,data BLOB,PRIMARY KEY(run,region))')
     sql.exec('CREATE TABLE IF NOT EXISTS snapshot(part INTEGER PRIMARY KEY,data BLOB NOT NULL)')
+    sql.exec('CREATE TABLE IF NOT EXISTS standby(player INTEGER,part INTEGER,data BLOB NOT NULL,PRIMARY KEY(player,part))')
+    this.changes = new Map()
     const parts = sql.exec('SELECT data FROM snapshot ORDER BY part').toArray()
     const data = parts.length ? codec.decode(Buffer.concat(parts.map((p) => Buffer.from(p.data)))) : {}
     this.parts = parts.length
@@ -144,6 +148,30 @@ export class PlanetStore {
   }
   delivered() { this.priority = true }
 
+  // Sob pressão, retire do ciclo de gravação os blocos privados do orbe
+  // desconectado. Corpo, carga e observações regionais continuam no planeta.
+  suspend(orb, station) {
+    const record = packRadio(station.record(orb))
+    const data = {}
+    for (const key of ['records', 'firmware', 'transmission', 'memory', 'messages', 'route', 'legs', 'notes']) {
+      data[key] = orb[key]
+      delete orb[key]
+    }
+    this.changes.set(orb.player, encode({ data, record }))
+    station.frames.delete(orb)
+    orb.standby = true
+  }
+  resume(orb, station) {
+    const rows = this.storage.sql.exec('SELECT data FROM standby WHERE player=? ORDER BY part', orb.player).toArray()
+    const { data, record } = codec.decode(Buffer.concat(rows.map((r) => Buffer.from(r.data))))
+    if (record.identity !== orb.identity || record.player !== orb.player || record.id !== orb.id)
+      throw new Error('Registro incompatível com o orbe.')
+    Object.assign(orb, data)
+    delete orb.standby
+    station.add(orb, record.packets.map((packet) => restorePacket(packet, radioVersion)))
+    this.changes.set(orb.player, null)
+  }
+
   save(state, events) {
     for (const { type, at, data } of events) {
       if (!visible.has(type)) continue
@@ -162,12 +190,20 @@ export class PlanetStore {
   }
 
   // Uma gravação atômica inclui as regiões que saíram da janela, as filas de
-  // rádio, os recibos, o tempo já simulado e os dois inventários.
+  // rádio, os recibos, o tempo já simulado e os inventários de todos os orbes.
   checkpoint(app, through) {
     if (!app.s) return
     app.flush()
     const { sql } = this.storage
     this.storage.transactionSync(() => {
+      for (const [player, data] of this.changes) {
+        if (!data) {
+          this.writes += sql.exec('DELETE FROM standby WHERE player=?', player).rowsWritten
+          continue
+        }
+        for (let i = 0; i * chunk < data.length; i++)
+          this.writes += sql.exec('INSERT INTO standby VALUES(?,?,?)', player, i, data.subarray(i * chunk, (i + 1) * chunk)).rowsWritten
+      }
       this.db.save(app.s)
       const data = encode({ state: app.s, through, events: this.events, sequence: this.sequence,
         trialUntil: this.trialUntil, radioVersion, radio: saveRadio(app.station) })
@@ -180,6 +216,7 @@ export class PlanetStore {
       this.parts = parts
       this.bytes = data.length
     })
+    this.changes.clear()
     this.through = through
     this.priority = false
   }

@@ -1,5 +1,5 @@
 import { groundMaterials } from '../public/materials.js'
-import { enter, failure, identify, leave, planetRoom, radioBinding, respond } from './auth.js'
+import { accountInfo, enter, failure, identify, leave, planetRoom, radioBinding, respond } from './auth.js'
 import { measure } from './benchmark.js'
 export { Planet } from './planet.js'
 
@@ -35,9 +35,9 @@ async function api(req, env, pathname, origin) {
   const session = await identify(req, env)
   if (req.method === 'POST' && pathname === '/api/logout') return leave(req, env, session)
   if (req.method === 'GET' && pathname === '/api/session')
-    return respond({ connected: !!session, binding: session ? radioBinding(session.player) : undefined },
-      200, session?.timing ? { 'Server-Timing': session.timing } : {})
+    return respond(accountInfo(session), 200, session?.timing ? { 'Server-Timing': session.timing } : {})
   if (!session) return failure('Entre na estação.', 401)
+  if (req.method === 'POST' && pathname === '/api/password') return enter(req, env, false, session)
   if (req.method === 'POST' && pathname === '/api/measure') return measure(req, env, session)
   if (pathname !== '/api/radio' || req.method !== 'GET' || req.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
     return failure('Rota inexistente.', 404)
@@ -51,6 +51,7 @@ async function api(req, env, pathname, origin) {
   // Construa o pedido interno do zero. Nenhum cabeçalho de identidade do cliente é aceito.
   return planet.fetch('https://planet/radio', { headers: {
     Upgrade: 'websocket', player: session.player, session: session.digest, expires: String(session.expires),
+    ...(room === 'nival-v1' && { 'public-world': 'nival' }),
     ...(protocol && { 'Sec-WebSocket-Protocol': protocol }),
     ...(session.room === 'test-' + env.TRIAL_UNTIL && { 'trial-until': env.TRIAL_UNTIL }),
   } })

@@ -1,16 +1,18 @@
-# Uma sala para dois exploradores
+# Nival compartilhado no Cloudflare
 
 O mesmo núcleo de simulação atende o servidor local e o Worker. Cada ambiente cria seu próprio planeta. O teste local não modifica as missões do Windows nem provisiona serviços remotos.
 
-A versão 0.4.0 separa [Nival](https://orbe-vivo.rnahumaf.workers.dev/?mundo=nival) da [missão original](https://orbe-vivo.rnahumaf.workers.dev/). Abra o endereço do mundo desejado e use o mesmo link pessoal da conta permanente. A estação usa o parâmetro `mundo=nival` também nas reconexões do rádio. O endereço sem o parâmetro continua abrindo a sala original.
+O [endereço principal](https://orbe-vivo.rnahumaf.workers.dev/) e [o endereço de Nival](https://orbe-vivo.rnahumaf.workers.dev/?mundo=nival) abrem o mesmo Durable Object `nival-v1`. O navegador mantém esse destino nas reconexões. A [missão original](https://orbe-vivo.rnahumaf.workers.dev/?mundo=original) permanece em `aurora-v1`, acessível apenas a suas contas. Clientes antigos sem parâmetro no rádio continuam na sala da conta.
 
-O D1 mantém as duas vagas permanentes em `aurora-v1`. Para essas contas, o Worker encaminha o rádio de Nival ao Durable Object `nival-v1`, com armazenamento e alarmes próprios. O primeiro acesso autenticado pelo rádio cria o mundo. Nenhum personagem é transferido e nenhum estado é copiado. As contas temporárias permanecem no seu próprio ensaio. Sair encerra os dois rádios da sessão. A recuperação de conta revoga as sessões anteriores nos dois mundos.
+A migração `0006_passwords.sql` acrescenta um campo opcional e dois índices ao D1. Os nomes mantêm a unicidade global, inclusive para as contas anteriores. Nenhuma missão muda de objeto. A conta pública recebe o destino `nival-v1` no servidor. A seleção de mundo aceita somente os destinos previstos. Ensaios com prazo continuam isolados.
 
-## Estação de teste
+## Conta e acesso
 
-A [estação publicada](https://orbe-vivo.rnahumaf.workers.dev/) exige um link de convite para criar cada uma das duas contas. O Worker compara o resumo SHA-256 do convite com o segredo de implantação `REGISTRATION_SHA256`. O link pessoal dá controle do orbe e deve ser guardado como uma senha. A página remove o fragmento da barra de endereço e envia o segredo por POST. O D1 guarda apenas o resumo. A estação reconhece o mesmo navegador por sete dias.
+O cadastro público usa nome de explorador e senha, sem convite. A estação cria a conta e a sessão na mesma transação. O servidor normaliza a senha em NFC, exige de 15 a 128 caracteres e usa PBKDF2-HMAC-SHA-256 com 600 mil iterações e 16 bytes aleatórios de sal por senha. Veja os critérios de [comprimento do NIST](https://pages.nist.gov/800-63-4/sp800-63b.html) e [armazenamento da OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html). Verifique o [limite de CPU do Worker](https://developers.cloudflare.com/workers/platform/limits/) antes de mudar de plano.
 
-Para recuperar uma conta, o administrador associa ao jogador o resumo SHA-256 de um segredo aleatório de 32 bytes codificado em base64url, com validade em milissegundos Unix na tabela `recovery`. Entregue o link com o fragmento `#recuperar=` em canal privado. A confirmação troca a chave pessoal, invalida as sessões anteriores e consome o link em uma transação. O identificador do jogador permanece o mesmo. Nunca inclua esses links em logs ou capturas.
+Contas sem senha podem defini-la no navegador com sessão ativa ou após entrar com um link pessoal válido. A atualização exige o vínculo da conta, a sessão ainda válida e o campo vazio. O link antigo continua funcionando até uma recuperação. A página remove o fragmento da URL e envia a credencial por POST.
+
+Para recuperar uma conta, o administrador confirma o titular e associa ao jogador o resumo SHA-256 de um segredo aleatório de 32 bytes codificado em base64url, com validade em milissegundos Unix na tabela `recovery`. Entregue o link com o fragmento `#recuperar=` em canal privado. A confirmação troca a chave pessoal, permite definir uma nova senha e revoga as sessões e os links de recuperação anteriores da conta em uma transação. O identificador do jogador permanece o mesmo. Nunca inclua esses links em logs ou capturas.
 
 ## Abrir localmente
 
@@ -24,12 +26,12 @@ npm run dev:cloud
 
 A inicialização aplica as migrations locais do D1 e envia as texturas e o áudio para o R2 local. Repita-a quando mudar as migrations ou as mídias. O Wrangler guarda os dados em `.wrangler/state`. Apagar esse diretório perde o planeta e as contas locais.
 
-1. Abra [o convite local](http://127.0.0.1:8787/#convite=local) em dois perfis de navegador independentes. Duas abas no mesmo perfil compartilham a sessão.
-2. Em cada perfil, escolha um nome e clique em **Criar conta**. Guarde o link pessoal mostrado uma vez. Use **Abrir meu orbe** ao trocar de aparelho.
+1. Abra [a estação local](http://127.0.0.1:8787/) em dois perfis de navegador independentes. Duas abas no mesmo perfil compartilham a sessão.
+2. Em **Criar conta**, escolha um nome diferente por perfil e uma senha de teste. Clique em **Criar conta e entrar**.
 3. Aguarde o primeiro sinal. Envie **Frear** em um perfil e observe o outro piloto continuar em automático. Durante a viagem do comando, recarregue a aba. O recibo registrado deve voltar com o mesmo número.
 4. Feche os dois perfis. Com o processo do Wrangler ativo, o planeta deve continuar avançando. Ao reiniciá-lo no mesmo diretório, aguarde uma nova imagem. Confira o relógio, o número do orbe e o piloto em cada perfil.
 
-Os dois primeiros cadastros ocupam as vagas de forma permanente. Sair encerra a sessão e preserva o orbe. Entrar com a mesma conta em outra janela transfere a pilotagem.
+O cadastro público não reserva uma vaga permanente. A mesma conta em outra janela transfere a pilotagem. Sair encerra a sessão e preserva o orbe.
 
 Para ensaios isolados, configure `TRIAL_SHA256` com o resumo de um convite independente e `TRIAL_UNTIL` com um prazo Unix em milissegundos de até três horas. O Worker deriva a sala de teste apenas da sessão verificada. O prazo não se renova nas reconexões. O administrador pode medir os contadores do objeto pela requisição de rádio `metrics` nessa sala. Ao terminar, remova as contas de ensaio pelo identificador exato da sala.
 
@@ -41,8 +43,8 @@ O parâmetro opcional `?medir=1` ativa até seis amostras de oito segundos. A ta
 | --- | --- |
 | Static Assets | Entrega HTML, CSS, módulos e o worker de geometria. A lista de exclusão separa os arquivos atendidos pelo R2. |
 | Worker | Verifica origem e sessão antes de abrir o WebSocket. Encaminha ao planeta a identidade obtida do D1. A API pública não oferece comandos administrativos do Windows. |
-| D1 | Guarda nome, identificador, resumo do código aleatório de 144 bits e resumos das sessões. O cookie é HttpOnly, SameSite Strict, Secure em HTTPS e expira em sete dias. O limite de entrada é de 12 tentativas por minuto por IP. |
-| Durable Object | Uma instância SQLite chamada `aurora-v1` mantém relógio, geração, física, inventários, observações e filas. Cada conexão recebe uma base completa seguida de diferenças de estado e cena. |
+| D1 | Guarda a identidade, o verificador de senha, resumos dos links antigos e das sessões. O cookie é HttpOnly, SameSite Strict, Secure em HTTPS e expira em sete dias. O limite é de 12 tentativas por minuto por IP e, no fluxo de senha, também por nome. |
+| Durable Object | Uma instância SQLite por mundo mantém o relógio, a geração, a física e todas as expedições. Cada conexão recebe uma base completa seguida de diferenças de estado e cena. |
 | R2 Standard | Guarda oito texturas e uma faixa de efeitos. O Worker aceita apenas os nomes previstos, com ETag e leitura parcial de áudio. O navegador pode reutilizar os arquivos por um dia. |
 
 O planeta começa com a primeira conexão. A física avança em passos de 50 ms. O rádio captura a cena a cada 200 ms em boas condições, a cada segundo sem observador e a cada 1,25 s sob sinal fraco. Tempestades podem interromper a entrega. A distância de 4,5 milhões de km impõe 15,01 s por sentido.
@@ -53,7 +55,9 @@ O Worker executa o piloto de fábrica e o [firmware do jogador](sdk.md) no próp
 
 ## Recuperação
 
-O SQLite agrupa até 8 × 8 regiões inativas por setor e utiliza linhas individuais em setores muito densos. A leitura aceita o formato anterior. O objeto salva em uma transação as regiões descarregadas, a chave do mundo, o instante simulado, os dois orbes, os comandos pendentes e os recibos. O estado ativo usa gzip em partes de até 512 KiB. O diário conserva os 512 eventos visíveis mais recentes da sala e filtra o acesso por jogador. Cada orbe tem sua série de telemetria.
+O SQLite agrupa até 8 × 8 regiões inativas por setor e utiliza linhas individuais em setores muito densos. O objeto salva as regiões, o tempo simulado, os orbes, os comandos pendentes e os recibos em uma transação. O estado ativo usa gzip em partes de até 512 KiB. O diário conserva os 512 eventos visíveis mais recentes do planeta e filtra o acesso por jogador. Cada orbe tem sua série de telemetria.
+
+Nival admite 12 orbes em simulação simultânea. Ao precisar de espaço, o servidor suspende o piloto desconectado há mais tempo e guarda seus dados privados e pacotes na tabela `standby` na mesma transação do mundo. Corpo, carga e mapa regional continuam no planeta. Na volta, o servidor valida a identidade, recarrega o piloto e remove os blocos da tabela. Se todos estiverem conectados, o rádio fecha com o código 4013 e o navegador tenta novamente a cada dez segundos. A capacidade do mundo também depende das áreas de pouso disponíveis e do crescimento do estado persistente.
 
 Com jogadores conectados, o servidor salva a cada 15 s simulados e também ao admitir um jogador, registrar ou executar uma transmissão e fechar a última conexão. O cliente tenta se reconectar com espera progressiva. Se perdeu a confirmação, a aba reenvia o mesmo número e identificador. O servidor recusa a reutilização do número por outro comando. Um envio que nunca chegou ao servidor pode se perder ao fechar a aba.
 
@@ -68,7 +72,7 @@ npm test
 npm run test:cloud
 ```
 
-O segundo comando monta o pacote com `wrangler deploy --dry-run` e o executa no workerd via Miniflare. Usa armazenamento temporário independente. O teste abre dois WebSockets, recusa uma terceira conta e uma origem indevida, interrompe o processo de simulação com ações em trânsito, reabre os bancos, repete um envio e verifica recibos, isolamento, revogação e atraso. Para observar contadores locais sem conteúdo das mensagens, use `npm run dev:cloud -- --var LOCAL_METRICS:1`. Compare duas linhas para calcular diferenças de passos, bytes e gravações. Veja [as medições de interface e os limites do ensaio](validacao.md).
+O segundo comando monta o pacote com `wrangler deploy --dry-run` e o executa no workerd via Miniflare. Usa armazenamento temporário independente. Os testes cobrem cadastro aberto, acesso com a conta anterior, quatro orbes no mesmo Nival, persistência após reinício, separação da missão anterior e dos ensaios, troca de aparelho, revogação, latência e rejeição de origem indevida. Para observar contadores locais sem conteúdo das mensagens, use `npm run dev:cloud -- --var LOCAL_METRICS:1`. Veja as [medições e os limites do ensaio](validacao.md).
 
 Para incluir um minuto completo sem clientes, ative a medição opcional no processo de teste.
 
@@ -165,11 +169,11 @@ A publicação enviou 32 arquivos estáticos e nove mídias. O pacote do Worker 
 - A referência de orçamento para a sala é o [mínimo de US$ 5 mensais do Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) se o consumo agregado da conta ficar nas franquias. Não é teto de custo. A projeção exclui serviços externos de IA, impostos, outros projetos e excedentes.
 - No emulador, o processo workerd mais ocupado usou 2,80 s de CPU em 25,01 s e entre 258 e 271 MiB residentes, incluindo a infraestrutura local. Em 27 leituras, o pico de heap usado foi 35,8 MiB e o de memória de buffers foi 13,7 MiB. Esses valores não garantem o cumprimento dos [limites do ambiente remoto](https://developers.cloudflare.com/durable-objects/platform/limits/). A compactação e o SQLite local ao objeto ainda consomem tempo na mesma execução da física.
 
-Antes de aumentar o limite, acompanhe uma sessão de pelo menos um dia no ambiente de teste. Compare CPU por invocação, memória, duração, leituras, gravações, crescimento do banco, tráfego de mídia e tempo para recuperar atraso. Meça também o Safari em aparelho físico. O teste local usa WebKit para Windows.
+O ensaio curto com 12 conexões ainda precisa de acompanhamento prolongado para estimar custo e crescimento do banco. Acompanhe CPU por invocação, memória, duração, leituras, gravações, tráfego de mídia e tempo para recuperar atraso. O teste local de iPhone usa WebKit para Windows.
 
 ## Publicar e atualizar
 
-Use uma conta com D1, R2 e Durable Objects disponíveis. Restrinja o acesso aos dois participantes antes de abrir o cadastro, por exemplo com Cloudflare Access no endereço de teste. Não exponha uma segunda URL desprotegida. Use HTTPS para o Safari do iPhone. O endereço 127.0.0.1 do computador não funciona no telefone.
+Use uma conta com D1, R2 e Durable Objects disponíveis. Use HTTPS para o Safari do iPhone. O endereço 127.0.0.1 do computador só funciona localmente.
 
 A sala atual já tem banco, bucket e migration. Para outro ambiente, ajuste os nomes e crie apenas os recursos ausentes na conta de destino.
 
@@ -179,7 +183,7 @@ npm exec -- wrangler d1 create orbe-contas
 npm exec -- wrangler r2 bucket create orbe-midia
 ```
 
-Em [wrangler.jsonc](../wrangler.jsonc), confira se `database_id` é o identificador do D1 de destino. Preserve o nome do objeto, a classe e a migration `v1` ao atualizar o mesmo planeta. Antes da primeira publicação, prepare fora da árvore um arquivo de segredos com a linha `REGISTRATION_SHA256=<resumo hexadecimal SHA-256 do convite>`. Use um convite aleatório de alta entropia, sem espaços nem quebra de linha, e passe o caminho absoluto do arquivo em `$env:ORBE_SECRETS`. Sem essa configuração inicial o cadastro ficará aberto. A implantação existente já contém o segredo. O Wrangler o preserva em atualizações sem `--secrets-file`. Não grave o convite no Git.
+Em [wrangler.jsonc](../wrangler.jsonc), confira se `database_id` é o identificador do D1 de destino. Preserve os nomes dos objetos, a classe e a migração `v1` ao atualizar o mesmo planeta. O segredo existente `REGISTRATION_SHA256` protege apenas os convites antigos da sala original. Novos cadastros por senha em Nival independem dele. Não grave segredos no Git.
 
 Confira a conta e os destinos antes de aplicar migrations e enviar mídia. Em atualizações, envie as mídias apenas quando mudarem. As etapas abaixo gravam no ambiente remoto, exceto a verificação do pacote.
 
@@ -187,7 +191,7 @@ Confira a conta e os destinos antes de aplicar migrations e enviar mídia. Em at
 npm exec -- wrangler d1 migrations apply orbe-contas --remote
 node cloud/media.js --remote
 npm run check:cloud
-npm exec -- wrangler deploy --secrets-file "$env:ORBE_SECRETS"
+npm exec -- wrangler deploy --keep-vars
 ```
 
 Abra o endereço HTTPS nos dois aparelhos. Repita o ensaio de acesso e reconexão, incluindo a volta do Safari após bloquear a tela. Confira os contadores da conta antes de ampliar o acesso.

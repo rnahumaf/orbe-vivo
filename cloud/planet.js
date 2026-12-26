@@ -14,6 +14,8 @@ const ONLINE_BATCH = 32
 // 4 KiB de fonte podem ocupar seis vezes mais no JSON com escapes Unicode.
 const MAX_FRAME = 6 * LIMITS.bytes + 1024
 const TRIAL_LIMIT = 3 * 3600000
+// O limite é de simulação simultânea. Um cadastro não ocupa vaga permanente.
+export const ACTIVE_ORBS = 12
 const crew = (s) => [s, ...s.team]
 // Os sensores usam a superfície e os alvos do pacote. Só a trilha e
 // os clientes antigos da tela de memória precisam das observações completas.
@@ -109,16 +111,24 @@ export class Planet extends DurableObject {
       this.save()
     }
     const root = this.app.s
-    if (!find(root, player)) {
-      if (root.team.length) return failure('As duas vagas já foram ocupadas.', 409)
+    const existing = find(root, player)
+    const shared = req.headers.get('public-world') === 'nival' && trial == null
+    if (!existing || existing.standby) {
+      if (!shared && root.team.length) return failure('As duas vagas já foram ocupadas.', 409)
       // Uma chegada não pode retroagir ao último alarme e concorrer por
       // uma amostra minutos antes de a segunda expedição desembarcar.
       const entered = Date.now()
       this.advance()
       if (entered - this.through >= STEP)
         return failure('A estação está recuperando a simulação. Tente novamente.', 503)
-      this.app.join(player)
-      this.save()
+      if (!this.admit(player, shared)) {
+        const [browser, ws] = Object.values(new WebSocketPair())
+        ws.accept()
+        ws.close(4013, 'Nival ocupado')
+        const protocol = req.headers.get('Sec-WebSocket-Protocol')
+        return new Response(null, { status: 101, webSocket: browser,
+          headers: protocol ? { 'Sec-WebSocket-Protocol': protocol } : {} })
+      }
     }
     // O temporizador mantém a sala ativa durante a pilotagem. Use o socket
     // padrão para fechar até uma aba que só recebeu a base, sem enviar nada.
@@ -136,6 +146,30 @@ export class Planet extends DurableObject {
     const protocol = req.headers.get('Sec-WebSocket-Protocol')
     return new Response(null, { status: 101, webSocket: browser,
       headers: protocol ? { 'Sec-WebSocket-Protocol': protocol } : {} })
+  }
+
+  admit(player, shared) {
+    const members = crew(this.app.s)
+    const known = members.find((orb) => orb.identity === player)
+    if (known && !known.standby) return true
+    const active = members.filter((orb) => !orb.standby)
+    let retiring
+    if (shared && active.length >= ACTIVE_ORBS) {
+      const online = new Set([...this.clients.values()].map((c) => c.player))
+      retiring = active.filter((orb) => !online.has(orb.identity))
+        .sort((a, b) => (a.offlineAt ?? 0) - (b.offlineAt ?? 0) || a.player - b.player)[0]
+      if (!retiring) return false
+    }
+    try {
+      if (known) this.store.resume(known, this.radio)
+      else this.app.join(player, shared ? Infinity : undefined)
+      if (retiring) this.store.suspend(retiring, this.radio)
+    } catch (error) {
+      this.ctx.abort('Falha ao admitir a expedição.')
+      throw error
+    }
+    this.save()
+    return true
   }
 
   expired() {
@@ -314,7 +348,9 @@ export class Planet extends DurableObject {
   }
 
   drop(ws, code) {
-    if (!this.clients.delete(ws)) return
+    const client = this.clients.get(ws)
+    if (!client || !this.clients.delete(ws)) return
+    client.orb.offlineAt = this.app.s.t
     try { ws.close(code) } catch {}
     if (!this.clients.size) {
       clearInterval(this.timer)

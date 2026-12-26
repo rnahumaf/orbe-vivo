@@ -739,15 +739,27 @@ th {
 }
 #entry::backdrop { background: #0c1418 }
 #entry b, #chart-title, .metrics label:first-child { color: var(--action-hi) }
-#entry h2 { margin-top: 12px; font-size: 23px }
-#entry p:not(.error) { font-size: 13px; color: var(--muted) }
+#entry h2 { margin-top: 15px; font-size: 26px; line-height: 1.26 }
+#entry p:not(.error) { margin-top: 4px; font-size: 13px; color: var(--muted) }
 #entry :is(form,#created) { display: grid; gap: 14px }
+#entry form { margin: 16px 0 12px }
+#entry-tabs { display: flex; flex-wrap: nowrap; gap: 2px; padding: 3px; background: #0c1418; border-radius: 9px; margin: 18px 0 14px }
+#entry-tabs button { border: 0; color: var(--muted); background: none }
+#entry-tabs [aria-pressed='true'] { background: #23373b; color: var(--action-hi) }
+#entry-tabs button:hover:enabled { background: #253b44 }
 #entry :is(button,input) { min-height: 44px; width: 100% }
-#entry input { font-size: 16px }
+#entry input { font-family: inherit; font-size: 16px }
 #entry button { font-size: 14px }
-#entry #lost { text-align: left; color: var(--action-hi); background: none; border: 0; padding-inline: 0 }
+#entry #lost { margin-top: 4px; color: var(--action-hi); background: none; border: 0; padding-inline: 0 }
 #entry small { line-height: 1.55 }
 #entry input[readonly] { font-family: monospace; font-size: 14px }
+#entry #username[readonly] { font-family: inherit; font-size: 16px }
+@media (max-height: 620px), (max-width: 360px) {
+  #entry { padding: 16px 20px; max-height: 96dvh }
+  #entry form { gap: 10px; margin-block: 10px 2px }
+  #entry-tabs { margin-block: 10px }
+  #entry h2 { font-size: 22px; margin-top: 8px }
+}
 body.cloud :is(#pause,#runs,#invite), body:not(.cloud) #logout { display: none }
 .metrics, #extras { display: flex; gap: 8px; align-items: center; flex-wrap: wrap }
 #observations { width: min(94vw, 796px) }

@@ -74,6 +74,7 @@ export class Station {
     root.distanceKm ??= this.distanceKm
     const saved = this.codec && this.app.archive.takeRadio?.()
     for (const s of [root, ...root.team]) {
+      if (s.standby) continue
       const record = saved?.find((r) => r.player === s.player && r.identity === s.identity && r.id === s.id)
       this.add(s, record?.packets)
     }
@@ -89,12 +90,13 @@ export class Station {
   checkpoint() {
     if (!this.codec || !this.app.s) return
     const root = this.app.s
-    return [root, ...root.team].map((s) => {
-      const f = this.frames.get(s)
-      // Guarde a próxima a chegar. Trocar pela mais nova a cada alarme
-      // poderia adiar para sempre uma viagem maior que o intervalo entre eles.
-      return { id: s.id, identity: s.identity, player: s.player, packets: [f.last, f.pending[0]].filter(Boolean) }
-    })
+    return [root, ...root.team].filter((s) => !s.standby).map((s) => this.record(s))
+  }
+  record(s) {
+    const f = this.frames.get(s)
+    // Guarde a próxima a chegar. Trocar pela mais nova a cada alarme
+    // poderia adiar para sempre uma viagem maior que o intervalo entre eles.
+    return { id: s.id, identity: s.identity, player: s.player, packets: [f.last, f.pending[0]].filter(Boolean) }
   }
   send(s, op, args, id, nonce, backlog = 0) {
     const tx = stateOf(s)

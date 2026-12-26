@@ -56,7 +56,7 @@ async function connect(mf, cookie, binding, endpoint = radio) {
     client.bytes += Buffer.byteLength(data)
     const value = JSON.parse(data)
     if (data.includes(privateMarker)) client.receivedSource = true
-    if (/"(worldKey|code_hash|seed|registers|hasKey|usageRevision)"/.test(data)) client.leak = true
+    if (/"(worldKey|code_hash|password_hash|password|seed|registers|hasKey|usageRevision)"/.test(data)) client.leak = true
     if (value.state) {
       if (value.state.snapshot) client.binding = value.binding
       client.frames++
@@ -88,6 +88,62 @@ async function migrate(mf) {
   return db
 }
 
+test('Nival público reúne contas antigas e novas no mesmo planeta e retoma cada orbe depois do reinício',
+  { timeout: 50000 }, async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'orbe-poc-'))
+    let mf = new Miniflare(options(folder, [], true))
+    const send = (path, data, cookie = '') => mf.dispatchFetch(origin + '/api/' + path, {
+      method: 'POST', headers: { origin, 'Content-Type': 'application/json', cookie },
+      body: JSON.stringify(data),
+    })
+    const cookie = (r) => r.headers.get('Set-Cookie').split(';')[0]
+    const password = 'Nave de teste lunar 370'
+    const nival = radio + '?mundo=nival'
+    try {
+      await migrate(mf)
+      const previous = await send('register', { name: 'estrela', code: invitation })
+      const { binding } = await previous.json()
+      assert.equal((await send('password', { name: 'estrela', binding, password })).status, 401)
+      assert.equal((await send('password', { name: 'estrela', binding, password }, cookie(previous))).status, 200)
+      const old = await connect(mf, cookie(previous), binding, nival)
+      const group = [old]
+      for (const name of ['alfa', 'beta', 'gama']) {
+        const result = await send('register', { name, password, room: 'forjada' })
+        assert.equal(result.status, 200)
+        const data = await result.json()
+        assert.equal(data.original, false)
+        assert.equal(data.code, undefined)
+        assert.equal((await mf.dispatchFetch(radio + '?mundo=original',
+          { headers: { origin, cookie: cookie(result), Upgrade: 'websocket' } })).status, 400)
+        group.push(await connect(mf, cookie(result), data.binding, name === 'beta' ? radio : nival))
+      }
+      assert.equal((await send('register', { name: 'ALFA', password })).status, 409)
+      assert.equal((await send('login', { name: 'alfa', password: password + '1' })).status, 401)
+      assert.deepEqual(group.map((c) => c.state.player), [1, 2, 3, 4])
+      const order = { run: 1, op: 'brake', args: {}, serial: 1, nonce: crypto.randomUUID() }
+      assert.equal((await group[2].call('command', order)).result.link.cursor, 1)
+      await waitFor(() => group.every((c) => c.state.team?.length === group.length), 26000)
+      assert.equal(new Set(group.map((c) => c.state.texture)).size, 1)
+      for (const [i, c] of group.entries()) {
+        assert.equal(c.leak, undefined)
+        assert.equal(c.state.link.cursor, Number(i === 2))
+        assert.deepEqual(c.state.team.map((o) => o.player), [1, 2, 3, 4])
+      }
+      await mf.dispose()
+      mf = new Miniflare(options(folder, [], true))
+      for (const [i, name] of ['estrela', 'alfa', 'beta', 'gama'].entries()) {
+        const login = await send('login', { name, password })
+        assert.equal(login.status, 200)
+        const again = await connect(mf, cookie(login), group[i].binding, nival)
+        assert.equal(again.state.player, i + 1)
+        assert.equal(again.state.link.cursor, Number(i === 2))
+      }
+    } finally {
+      await mf.dispose()
+      if (folder.startsWith(join(tmpdir(), 'orbe-poc-'))) await rm(folder, { recursive: true, force: true })
+    }
+  })
+
 test('a conta original acessa Nival sem transferir comandos, vagas ou a missão anterior', { timeout: 50000 }, async () => {
   const folder = await mkdtemp(join(tmpdir(), 'orbe-poc-'))
   const mf = new Miniflare(options(folder, [], true))
@@ -103,7 +159,7 @@ test('a conta original acessa Nival sem transferir comandos, vagas ou a missão 
     const headers = { origin, Upgrade: 'websocket' }
     assert.equal((await mf.dispatchFetch(destination, { headers })).status, 401)
     assert.equal((await mf.dispatchFetch(radio + '?mundo=outra', { headers: { ...headers, cookie } })).status, 400)
-    const home = await connect(mf, cookie, binding)
+    const home = await connect(mf, cookie, binding, radio + '?mundo=original')
     const stop = { run: 1, op: 'brake', args: {}, serial: 1, nonce: crypto.randomUUID() }
     assert.equal((await home.call('command', stop)).result.link.cursor, 1)
     const nival = await connect(mf, cookie, binding, destination)
@@ -200,8 +256,8 @@ test('duas sessões reais no workerd, queda, reinício, rádio e isolamento', { 
     assert.equal((await first.call('diary?channel=conversa')).result.rows.length, 0)
     await delay(1300)
     await mf.dispose()
-    mf = new Miniflare(options(folder, metrics))
-    assert.equal((await auth('register', { name: 'terceiro' })).status, 409)
+    mf = new Miniflare(options(folder, metrics, true))
+    assert.equal((await auth('register', { name: 'terceiro', code: invitation })).status, 409)
     const old = await connect(mf, cookieA)
     const cookieBack = session(await auth('login', { name: 'aurora', code }))
     const back = await connect(mf, cookieBack)

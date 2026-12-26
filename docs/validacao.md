@@ -1,5 +1,15 @@
 # Validação de campo
 
+## Cadastro aberto em Nival
+
+Em 26 de dezembro de 2026 passaram os 250 testes do núcleo e os três cenários de `npm run test:cloud`. O workerd reuniu uma conta anterior e três novas no mesmo planeta. A equipe, o identificador de cada orbe e a fila de quem enviou o freio permaneceram corretos depois do reinício. Num cenário separado, o comando transmitido à missão original afetou somente aquele mundo.
+
+O Wrangler local recebeu cadastros pelo Chromium e pelo WebKit emulado. Os dois navegadores mostraram os mesmos dois orbes no menu **Equipe**. No celular emulado, o teste saiu, tentou uma senha inválida, voltou com a senha correta e recarregou a página. Outra conta de ensaio entrou com um link antigo no computador, definiu senha na sessão restaurada e transferiu o controle para o celular. A conferência visual das abas cobriu 320 × 568, 390 × 844, 844 × 390, 768 × 1024 e 1366 × 768. A orientação horizontal no celular usa rolagem dentro do diálogo. Não houve teste em iPhone físico.
+
+Em um ensaio curto no Miniflare, 12 clientes viram os 12 orbes em 16,82 s a partir da primeira conexão. A imagem mais antiga tinha 15,27 s. A 13ª conexão recebeu o código de espera 4013, conseguiu entrar após a saída de um piloto e recebeu seu próprio orbe. O primeiro piloto recuperou a identidade original na próxima vaga. O ensaio elevou apenas o limite local de cadastros por IP para preparar as contas sintéticas.
+
+No Node.js, um alarme offline com 12 orbes ativos e um suspenso avançou 60 s em 1.200 passos. Consumiu 10,31 s de CPU e 9,64 s de tempo decorrido no computador local. A gravação de 2.515.485 bytes ocupou cinco linhas de estado, fora o agendamento. Essa amostra não mede a fatura do Cloudflare nem o uso sustentado em produção.
+
 ## Nival · versão 0.4.0
 
 Em 26 de dezembro de 2026, os 247 testes de `npm test` passaram em Node.js 25.0.0. A suíte inclui migração de missões, rádio, visibilidade, energia, escavação, desgaste, extração concorrente e isolamento do firmware. A verificação independente do [Worker local](cloudflare.md#capacidade-e-custos) incluiu dois WebSockets no workerd, queda e retomada com firmware em trânsito. O ensaio longo avançou 144.000 passos com duas expedições e quatro retomadas. O instalador x64 foi compilado com .NET e Inno Setup. Não houve instalação sobre dados do usuário.

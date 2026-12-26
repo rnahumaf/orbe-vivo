@@ -12,7 +12,7 @@ const hook = registerHooks({
     return { shortCircuit: true, url: 'data:text/javascript,export class DurableObject {constructor(ctx){this.ctx=ctx}}' }
   },
 })
-const { Planet } = await import('../cloud/planet.js').finally(() => hook.deregister())
+const { Planet, ACTIVE_ORBS } = await import('../cloud/planet.js').finally(() => hook.deregister())
 
 function laboratory(t) {
   const db = new DatabaseSync(':memory:')
@@ -33,6 +33,56 @@ function laboratory(t) {
   const open = () => new Planet({ storage, abort() { throw new Error('Falha no checkpoint') } }, {})
   return { open, storage }
 }
+
+test('Nival mantém mais expedições do que pilotos ativos no mesmo mundo sem reutilizar identidades', (t) => {
+  const { open, storage } = laboratory(t)
+  let room = open()
+  room.app.create = () => create(52, 0, 0, true)
+  room.app.start()
+  const first = room.app.s
+  first.identity = 'conta-1'
+  room.radio.send(first, 'brake', {}, 1, 'freio')
+  for (let i = 2; i <= ACTIVE_ORBS; i++) assert.equal(room.admit('conta-' + i, true), true)
+  const group = [first, ...first.team]
+  assert.ok(group.length > 8)
+  for (const o of group) {
+    assert.equal(o.root, first)
+    assert.equal(o.items, first.items)
+    assert.notEqual(o.memory, group[o.player % group.length].memory)
+    room.clients.set(o.identity, { player: o.identity, orb: o })
+  }
+  assert.equal(room.admit('extra', true), false)
+  assert.equal(first.team.length, ACTIVE_ORBS - 1)
+  room.clients.delete(first.identity)
+  const cursor = first.transmission.cursor
+  const before = [first.body.x, first.body.y]
+  assert.equal(room.admit('extra', true), true)
+  assert.equal(first.standby, true)
+  room.app.tick(0.5)
+  room.save()
+  room = open()
+  room.app.s.pause = false
+  const root = room.app.s
+  assert.equal(root.worldKey, first.worldKey)
+  assert.equal(root.team.at(-1).identity, 'extra')
+  assert.equal(root.team.at(-1).player, ACTIVE_ORBS + 1)
+  assert.equal(root.standby, true)
+  room.app.tick(0.2)
+  assert.deepEqual([root.body.x, root.body.y], before)
+  assert.equal(room.admit(first.identity, true), true)
+  assert.equal(root.transmission.cursor, cursor)
+  assert.equal(root.transmission.queue[0].op, 'brake')
+  assert.equal(root.standby, undefined)
+  assert.equal(root.team[0].standby, true)
+  assert.equal(root.team.at(-1).transmission.cursor, 0)
+  room.app.tick(0.2)
+  room.save()
+  const again = open()
+  assert.equal(again.admit('conta-2', true), true)
+  assert.equal(again.app.s.team[0].player, 2)
+  assert.equal(again.app.s.team[0].transmission.cursor, 0)
+  assert.equal(storage.sql.exec('SELECT DISTINCT player FROM standby').toArray().length, 1)
+})
 
 if (process.env.ORBE_OFFLINE_HOURS === '1') test('duas horas sem clientes, com quatro retomadas da sala', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: 100000 })

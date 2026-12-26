@@ -40,14 +40,17 @@ export function attach(root, orb = root) {
   return orb
 }
 
-export function addOrb(s, identity) {
-  if (s.team.length + 1 >= MAX_ORBS) throw new Error('A equipe já está completa.')
+export function addOrb(s, identity, limit = MAX_ORBS) {
+  if (s.team.length + 1 >= limit) throw new Error('A equipe já está completa.')
   const home = s.exoplanet ? { x: 160, y: 171 } : s.body
-  for (let r = 20; r <= 80; r += 10) {
-    for (let i = 0; i < 24; i++) {
-      const a = i * Math.PI / 12 + (s.exoplanet ? Math.PI / 2 : 0)
+  const publicWorld = limit === Infinity
+  const bodies = [s.body, ...s.others]
+  for (let r = 20; r <= (publicWorld ? 480 : 80); r += 10) {
+    const count = publicWorld ? Math.max(24, Math.floor(r * Math.PI / 6)) : 24
+    for (let i = 0; i < count; i++) {
+      const a = i * 2 * Math.PI / count + (s.exoplanet ? Math.PI / 2 : 0)
       const p = { x: home.x + r * Math.cos(a), y: home.y + r * Math.sin(a) }
-      if (s.exoplanet && !s.body.inside && dist(s.body, p) < 12) continue
+      if (s.exoplanet && bodies.some((body) => !body.inside && dist(body, p) < (publicWorld ? 12 : body === s.body ? 12 : 10))) continue
       if (!s.tiles[tile(p.x, p.y)] || blocked(s, p) || s.items.some((o) => dist(o, p) < radius(o) + 7)) continue
       const orb = attach(s, newOrb(s.team.length + 2, p.x, p.y))
       orb.identity = identity

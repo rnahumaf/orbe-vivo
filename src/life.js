@@ -204,10 +204,10 @@ export class Life {
     if (!this.s || this.s.id !== id) throw new Error('Esta missão já terminou. Atualize a tela.')
     return this.s
   }
-  join(identity) {
+  join(identity, limit) {
     if (!this.s) throw new Error('Não há missão ativa.')
     if (this.s.exoplanet) expand(this.s, false, this.emit, { x: 160, y: 171 })
-    const orb = addOrb(this.s, identity)
+    const orb = addOrb(this.s, identity, limit)
     orb.landedAt = this.s.t
     const emit = this.emitter(orb)
     expand(orb, false, emit)
@@ -260,7 +260,7 @@ export class Life {
   tick(dt) {
     const root = this.s
     if (!root) return
-    const crew = [root, ...root.team]
+    const crew = [root, ...root.team].filter((orb) => !orb.standby)
     if (!this.archive.continuous && crew.every((o) => o.end)) {
       this.end(root.end)
       return
@@ -311,7 +311,7 @@ export class Life {
   view(comPercepcoes = false, member) {
     const s = member ?? this.s ?? this.preview
     const meteo = instruments(s)
-    const crew = [s.root, ...s.root.team]
+    const crew = [s.root, ...s.root.team].filter((orb) => !orb.standby)
     const status = s.end ? 'Missão encerrada' : !this.s ? EMPTY : s.pause ? 'Pausado' :
       s.body.desligado ? 'Sem luz suficiente' : s.pilot.evacuating ? (s.body.inside && !s.body.crossing ? 'Abrigado' : 'Buscando abrigo') :
       s.plan?.kind === 'deslocamento' && s.pilot.auto ? 'Piloto automático' :

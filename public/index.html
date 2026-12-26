@@ -195,15 +195,19 @@
       <p class="error" role="status"></p>
     </dialog>
     <dialog id="entry" aria-labelledby="entry-title">
-      <b>Orbe Vivo</b>
-      <h2 id="entry-title">Voltar ao planeta</h2>
-      <p id="entry-intro">Abra o link pessoal do seu orbe neste aparelho. A estação vai lembrar de você.</p>
-      <form id="account">
-        <label hidden>Explorador<input id="username" autocomplete="username" placeholder="Ex. aurora" required minlength="3" maxlength="24" autocapitalize="none" spellcheck="false" disabled></label>
-        <label>Link pessoal<input id="personal" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cole o link aqui" required maxlength="512"></label>
-        <button type="submit" class="primary" id="access">Abrir meu orbe</button>
-        <button type="button" id="lost">Perdi meu link</button>
-        <small id="entry-help">Primeira vez? Abra o convite que recebeu para criar uma conta.</small>
+      <div class="brand"><img src="./orbe.svg" width="28" height="28" alt=""><b>Orbe Vivo</b></div>
+      <h2 id="entry-title">Nival</h2>
+      <p id="entry-intro">Explore o mesmo planeta que os outros jogadores. Cada conta controla seu orbe.</p>
+      <div id="entry-tabs" role="group" aria-label="Acesso à estação">
+        <button type="button" id="signin" aria-pressed="true">Entrar</button>
+        <button type="button" id="signup" aria-pressed="false">Criar conta</button>
+      </div>
+      <form id="account" method="post">
+        <label>Nome de explorador<input id="username" name="username" autocomplete="username" placeholder="Ex. aurora" required minlength="3" maxlength="24" autocapitalize="none" spellcheck="false"></label>
+        <label>Senha<input id="password" name="password" type="password" autocomplete="current-password" required placeholder="Sua senha" maxlength="256" aria-describedby="entry-help"></label>
+        <label hidden>Link pessoal<input id="personal" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Cole o link aqui" required maxlength="512" disabled></label>
+        <small id="entry-help" hidden></small>
+        <button type="submit" class="primary" id="access">Entrar em Nival</button>
       </form>
       <div id="created" hidden>
         <label>Seu link pessoal<input id="new-link" type="password" autocomplete="off" readonly></label>
@@ -211,6 +215,7 @@
         <button class="primary" id="continue">Guardei o link. Entrar</button>
       </div>
       <p class="error" role="alert"></p>
+      <button type="button" id="lost">Já tenho um link pessoal</button>
     </dialog>
     <dialog id="observations" aria-labelledby="chart-title">
       <div class="hd">

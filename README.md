@@ -26,9 +26,13 @@ A estação fica a 4.500.000 km. O sinal leva cerca de 15 s por trecho. A imagem
 
 ## Jogar no iPhone ou no navegador
 
-Abra [Nival na estação Aurora](https://orbe-vivo.rnahumaf.workers.dev/?mundo=nival) no Safari. Se a estação pedir acesso, cole seu link pessoal no campo **Link pessoal** dessa página e toque em **Abrir meu orbe**. A conta permanente dá acesso aos dois mundos. A primeira conexão com Nival inicia a nova expedição.
+Abra [Nival](https://orbe-vivo.rnahumaf.workers.dev/) no Safari ou em outro navegador. Em **Criar conta**, escolha um nome de explorador e uma senha de 15 a 128 caracteres. Toque em **Criar conta e entrar**. Para voltar em outro aparelho, use a aba **Entrar** com o mesmo nome e senha. Guarde a senha no gerenciador do aparelho.
 
-Para retomar a [missão original](https://orbe-vivo.rnahumaf.workers.dev/), abra o endereço sem o parâmetro de mundo. Cada mundo mantém seu próprio relógio, orbe, firmware, inventário e fila de comandos. Guarde o endereço de Nival nos favoritos para abri-lo novamente. Sair da conta encerra a sessão nos dois mundos nesse navegador.
+**Já tinha conta?** Abra Nival no navegador em que ainda está conectado. A estação mostra o nome da conta e oferece **Definir minha senha**. Se estiver desconectado, escolha **Já tenho um link pessoal** e cole o link completo. Sem sessão nem link, peça uma recuperação ao administrador. Criar outra conta inicia outra expedição. A [missão original](https://orbe-vivo.rnahumaf.workers.dev/?mundo=original) continua disponível para as contas anteriores.
+
+Todos em Nival compartilham o terreno, o relógio, os objetos e os recursos. Abra **Menu da estação → Equipe** para ver os orbes ativos. Cada jogador controla seu próprio orbe, com memória, inventário e programa individuais. A mesma conta em outro aparelho transfere o controle. Sair encerra a sessão nesse navegador.
+
+Há espaço para 12 orbes ativos ao mesmo tempo. O piloto continua trabalhando após a desconexão até que outra expedição precise da vaga. Nesse caso, o orbe desconectado há mais tempo entra em espera e retoma seu estado na volta. Se todos estiverem conectados, a estação tenta de novo automaticamente.
 
 ## Testar o planeta compartilhado no Worker local
 
@@ -40,7 +44,7 @@ npm run init:cloud
 npm run dev:cloud
 ```
 
-Abra [o convite local](http://127.0.0.1:8787/#convite=local) em dois perfis de navegador. Escolha um nome, clique em **Criar conta** e guarde o link pessoal de cada jogador. A sala comporta duas contas permanentes. Abrir a mesma conta em outra aba transfere o controle. Sair encerra a sessão e deixa o piloto no planeta.
+Abra [Nival local](http://127.0.0.1:8787/) em perfis de navegador diferentes. Crie uma conta em cada perfil. Duas abas do mesmo perfil compartilham a sessão.
 
 O botão de ajustes na ficha abre **Comandos do orbe**. Arraste o terreno com um dedo e use dois para ampliar e girar. O **Observatório** reúne gráficos e o diário da expedição.
 
