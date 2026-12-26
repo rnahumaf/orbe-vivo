@@ -1,6 +1,6 @@
 {
   "name": "orbe-vivo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -9,6 +9,14 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "dev:cloud": "wrangler dev --local",
+    "init:cloud": "wrangler d1 migrations apply orbe-contas --local && node cloud/media.js --local",
+    "test:cloud": "npm run check:cloud && node --test cloud/acceptance.js",
+    "check:cloud": "wrangler deploy --dry-run --outdir .wrangler/bundle"
+  },
+  "devDependencies": {
+    "miniflare": "4.20260710.0",
+    "wrangler": "4.111.0"
   }
 }

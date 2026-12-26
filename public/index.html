@@ -2,22 +2,23 @@
 <html lang="pt-BR">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <meta name="orbe" content="LOCAL_SESSION" />
     <link rel="icon" type="image/svg+xml" href="./orbe.svg" />
     <title>Orbe Vivo</title>
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./app.js"></script>
   </head>
-  <body>
+  <body class="opening">
     <header>
       <div class="brand">
         <img src="./orbe.svg" width="31" height="31" alt="" />
         <h1>Orbe Vivo</h1>
       </div>
-      <div id="time">Conectando…</div>
+      <div id="clock"><span id="time">Conectando…</span><span id="signal"></span></div>
       <strong id="status"></strong>
       <nav>
+        <button id="observatory" disabled>Observatório</button>
         <button id="sound" aria-pressed="false" title="Ativar ou silenciar paisagem sonora ambiental">
           Som
         </button>
@@ -27,6 +28,7 @@
         <button id="pause" disabled>Pausar</button>
         <button id="budget">Orçamento</button>
         <button id="runs">Histórico</button>
+        <button id="logout" hidden>Sair</button>
       </nav>
     </header>
     <div class="notice" hidden id="notice" role="status"></div>
@@ -36,23 +38,15 @@
           <div role="group" aria-label="Visão e ações">
             <select id="mode" aria-label="Visão do mapa">
               <option value="global">Superfície</option>
+              <option value="visor">Visor 1ª pessoa</option>
               <option value="known">Memória</option>
               <option value="terreno">Solo</option>
               <option value="objetos">Sinais</option>
               <option value="termica">Térmica</option>
               <option value="path">Percurso</option>
             </select>
-            <button id="move" aria-label="Mover robô" aria-pressed="false">
-              Mover<span> robô</span>
-            </button>
-            <select id="place" aria-label="Colocar objeto">
-              <option value="">Adicionar</option>
-            </select>
-            <button id="pilha" title="Enviar uma pilha ao alcance do robô ou reiniciá-lo se faltar energia" disabled>
-              Enviar pilha
-            </button>
-            <button id="pet-orbe" title="Fazer carinho suave no Orbe" disabled>Carinho</button>
-            <button id="tickle-orbe" title="Fazer cócegas divertidas no Orbe" disabled>Cócegas</button>
+            <button id="crew" hidden>Equipe</button>
+            <span id="unit"></span>
           </div>
           <div role="group" aria-label="Câmera" id="zoom">
             <button
@@ -90,6 +84,7 @@
           </div>
         </nav>
         <div class="world" id="world">
+          <div id="waiting" hidden role="status">Aguardando a primeira imagem…</div>
           <canvas id="view-gl" aria-hidden="true"></canvas>
           <canvas
             id="view"
@@ -118,19 +113,15 @@
         </div>
         <span id="hint" hidden></span>
       </section>
-      <aside aria-label="Diário">
+      <aside aria-label="Estação Aurora">
         <div id="missao">
-          <div class="identificador">
-            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7" aria-hidden="true">
-              <path d="M12 21v-8C12 9 15 5 22 5c-1 7-5 9-10 9ZM12 17C6 17 3 15 2 9c6 0 10 3 10 8ZM6 21h12"/>
-            </svg>
-            Recuperação vegetal
-          </div>
+          <h2>Estação Aurora</h2>
+          <small id="range-info"></small>
           <div id="cover" hidden>
             <h2 id="welcome"></h2>
             <p id="help"></p>
             <button class="primary" id="start">Iniciar missão</button>
-            <small>Usa créditos do OpenRouter · Diário salvo neste dispositivo</small>
+            <small>Piloto local gratuito · Planejamento com modelo opcional</small>
           </div>
           <div class="contadores" id="progresso" hidden>
             <span><b id="especies"></b>Espécies</span>
@@ -143,12 +134,25 @@
               <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.7" aria-hidden="true">
                 <path d="m4 6 14 14A10 10 0 0 1 4 6Zm7 7 3-3M5 21l3-4M2 21h10M13 6a5 5 0 0 1 5 5M13 2a9 9 0 0 1 9 9"/>
               </svg>
-              Estação orbital Aurora
+              Rádio da equipe
               <span id="estado-radio"></span>
             </summary>
             <p id="sinal"></p>
           </details>
         </div>
+        <details id="controls" hidden>
+          <summary>Comandos do orbe</summary>
+        <div id="cmd" role="group" aria-label="Comandos elétricos" hidden>
+          <b>Rodas</b>
+          <button id="auto" aria-pressed="true">Automático</button>
+          <button id="brake">Frear</button>
+          <label>Esquerda<input id="left" aria-label="Roda esquerda" type="range" min="-100" max="100" value="80"><output for="left">80%</output></label>
+          <label>Direita<input id="right" aria-label="Roda direita" type="range" min="-100" max="100" value="80"><output for="right">80%</output></label>
+          <button id="pulse" class="primary">Pulso · 1 s</button>
+          <select id="tool" aria-label="Pinças e carga"><option value="">Pinças e carga</option></select>
+        </div>
+        </details>
+        <output id="receipt" role="status"></output>
         <h2 id="side-title" hidden>Percurso por lugar</h2>
         <nav id="channel" aria-label="Listas do diário">
           <button data-list="conversa" aria-pressed="true">Conversa</button>
@@ -162,24 +166,89 @@
           <input
             type="text"
             id="voice"
-            placeholder="Fale com o Orbe"
+            placeholder="Mensagem"
             aria-label="Mensagem para o Orbe"
             autocomplete="off"
             maxlength="600"
             required
-          /><button class="primary">Enviar</button>
+          /><button class="primary" title="Enviar pelo rádio">Enviar</button>
         </form>
+        <div id="intent-row">
+          <select id="intent" aria-label="Finalidade da mensagem"><option value="chat">Conversa</option><option value="plan">Planejamento</option></select>
+          <small id="model-state"></small>
+        </div>
+        <nav id="touch" aria-label="Operação">
+          <button id="show-radio">Rádio</button><button id="show-controls">Comandos</button>
+        </nav>
       </aside>
     </main>
+    <dialog id="entry" aria-labelledby="entry-title">
+      <b>Orbe Vivo</b>
+      <h2 id="entry-title">Entrar na estação</h2>
+      <p>Cada conta controla um orbe no planeta compartilhado.</p>
+      <form id="account">
+        <label>Explorador<input id="username" autocomplete="username" placeholder="Ex. aurora" required minlength="3" maxlength="24" autocapitalize="none" spellcheck="false"></label>
+        <label>Código de acesso<input id="passcode" type="password" autocomplete="current-password" placeholder="Cole seu código"></label>
+        <button class="primary">Entrar</button>
+        <button id="register">Criar conta</button>
+        <small>Guarde o código gerado para voltar ao mesmo orbe em outro aparelho.</small>
+      </form>
+      <div id="created" hidden>
+        <label>Guarde seu código de acesso. Ele só aparece uma vez.<input id="new-code" readonly></label>
+        <button class="primary" id="continue">Guardei o código. Entrar</button>
+      </div>
+      <p class="error" role="alert"></p>
+    </dialog>
+    <dialog id="observations" aria-labelledby="chart-title">
+      <div class="hd">
+        <h2 id="chart-title">Telemetria recebida</h2>
+        <select id="period" aria-label="Intervalo">
+          <option value="60">Último minuto</option><option value="300" selected>Últimos 5 min</option>
+          <option value="1800">Últimos 30 min</option><option value="86400">Histórico disponível</option>
+        </select>
+        <button data-close>Fechar</button>
+      </div>
+      <div class="metrics">
+        <label><select id="metric" aria-label="Medição principal"></select> <output id="value1"></output></label>
+        <label><select id="comparison" aria-label="Comparar com"></select> <output id="value2"></output></label>
+      </div>
+      <canvas id="graph" width="1000" height="320" aria-label="Variação de cada medida na sua escala"></canvas>
+      <input type="range" min="0" value="0" id="moment" aria-label="Explorar instante">
+      <div id="point"></div>
+      <div class="actions">
+        <button id="event-back">Evento anterior</button><button id="event-next">Próximo evento</button>
+        <button id="ask">Perguntar ao orbe</button>
+      </div>
+      <p class="error" role="status"></p>
     <footer>
-      <strong id="bateria" class="vital"></strong>
+      <strong id="solar" class="vital"></strong>
       <strong id="integridade" class="vital"></strong>
       <strong id="oxidacao" class="vital"></strong>
       <strong id="temperatura" class="vital"></strong>
-      <strong id="alegria" class="vital"></strong>
-      <button id="bag" title="Ver carga do robô e guia de montagem"></button>
       <span id="spend"></span>
     </footer>
+      <div id="extras"><button id="bag" title="Ver carga do robô e guia de montagem"></button></div>
+    </dialog>
+    <dialog id="team" aria-labelledby="team-heading">
+      <div class="hd"><h2 id="team-heading">Equipe de exploração</h2><button data-close>Fechar</button></div>
+      <p id="coordinates"></p>
+      <div id="members"></div>
+      <p id="findings"></p>
+      <button id="invite">Criar convite</button>
+      <label id="ticket" hidden>Link de uso único, válido por 5 minutos<input id="invitation" readonly></label>
+      <p class="error" role="status"></p>
+    </dialog>
+    <dialog id="scout" aria-labelledby="scout-heading">
+      <div class="hd"><h2 id="scout-heading">Programar explorador</h2><button data-close>Fechar</button></div>
+      <form id="program">
+        <label>Trajeto<select name="pattern"><option value="linha">Em linha</option><option value="zigue">Zigue-zague</option></select></label>
+        <label>Rumo em graus<input type="number" name="degrees" min="0" max="359" value="90" required></label>
+        <label>Percurso em metros<input type="number" name="meters" min="3" max="60" value="24" required></label>
+        <label>Metros entre fotos<input type="number" name="interval" min="3" max="20" value="6" required></label>
+        <button class="primary">Lançar explorador</button>
+      </form>
+      <p class="error" role="status"></p>
+    </dialog>
     <dialog id="carga" aria-labelledby="titulo-carga">
       <div class="hd">
         <h2 id="titulo-carga">Carga e montagem</h2>
@@ -215,9 +284,10 @@
         <button>Conectar</button>
       </form>
       <small id="connection"></small>
+      <small id="guest-note" hidden>A chave passa pelo servidor do anfitrião. Use apenas uma rede e um anfitrião de confiança. O orçamento é compartilhado.</small>
       <form id="prefs">
         <label
-          >Modelo para linguagem e expansão<select id="model">
+          >Modelo de planejamento<select id="model">
             <option value="openai/gpt-6-luna">GPT-6 Luna</option>
             <option value="deepseek/deepseek-v4.1-flash">DeepSeek V4.1 Flash</option>
           </select></label
@@ -225,6 +295,8 @@
         <label
           >Limite mensal em US$<input id="limit" type="number" step="0.01" min=".01" max="10000" required
         /></label>
+        <label><input type="checkbox" id="autonomous">Permitir consultas autônomas pagas</label>
+        <label><input type="checkbox" id="generation">Permitir geração regional paga</label>
         <button>Salvar</button>
       </form>
       <div class="money">

@@ -17,7 +17,7 @@ function campo(...carga) {
   s.seen = {}
   s.known = {}
   s.lastLook = null
-  s.climateAt = s.recallAt = s.radio.proximo = 1e6
+  s.climateAt = s.recallAt = 1e6
   s.body.items = carga.map((type) => ({ type, id: ++s.serial, born: s.t }))
   return s
 }
@@ -114,7 +114,7 @@ test('Raízes expostas perdem vigor mais rápido em movimento. O broto seco deix
     advance(b, 0.1, ignorar)
   }
   assert.ok(a.body.items[0].vigor < b.body.items[0].vigor)
-  passar(a, 20)
+  passar(a, 28)
   assert.equal(a.body.items[0].type, 'residuo')
   assert.equal(requestDecision(a).body.questions.ato.criteria.plantar, undefined)
   act(a, { ato: 'plantar', direcao: 'N' }, ignorar)
@@ -129,7 +129,7 @@ test('O prazo da cápsula continua correndo no chão e no depósito, inclusive a
     assert.equal(sense(s).corpo.carga[0].protecaoRestanteS, 180)
     if (onde === 'mala') act(s, { ato: 'deixar_mala', direcao: 'L' }, ignorar)
     else {
-      const abrigo = object(s, 'conteiner', 184, 171)
+      const abrigo = object(s, 'conteiner', 100, 180)
       act(s, { ato: 'depositar', alvo: 'v' + abrigo.id, peca: 'v' + o.id }, ignorar)
     }
     assert.equal(s.body.items.length, 0)

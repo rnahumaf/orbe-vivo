@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { act, advance } from '../src/body.js'
 import { create, ecology, look, object, sense } from '../src/world.js'
-import { recarregar, reparar, telemetria } from '../src/robo.js'
+import { reparar, telemetria } from '../src/robo.js'
 import { exposure, irradiacao, potencia, sky, surfaceHeat } from '../public/environment.js'
 import { render } from '../public/pixels.js'
 
@@ -39,7 +39,7 @@ test('A luz move a geração e o aquecimento diurno. A turbina funciona à noite
   assert.equal(potencia(sky(s), turbina), 0)
 })
 
-test('Os acumuladores só geram após a instalação, param no limite e transferem o necessário', () => {
+test('Os acumuladores só geram após a instalação, param no limite e permanecem isolados do orbe', () => {
   const s = campo()
   s.t = 3
   const painel = object(s, 'painel_solar', 182, 171)
@@ -50,59 +50,34 @@ test('Os acumuladores só geram após a instalação, param no limite e transfer
   advance(s, 3000, ignorar)
   assert.equal(painel.carga, 60)
   assert.equal(turbina.carga, 60)
-  s.body.bateria = 74
-  const eventos = []
-  recarregar(s, painel, (tipo, dados) => eventos.push({ tipo, dados }))
-  assert.equal(s.body.bateria, 100)
-  assert.equal(painel.carga, 34)
-  assert.equal(eventos[0].dados.ganho, 26)
-  recarregar(s, turbina, ignorar)
-  assert.equal(turbina.carga, 60)
-  s.body.bateria = 10
-  recarregar(s, turbina, ignorar)
-  assert.equal(turbina.carga, 0)
-  assert.equal(s.body.bateria, 70)
+  assert.equal('bateria' in s.body, false)
   assert.ok(s.items.includes(turbina))
 })
 
-test('Uma pilha parcialmente carregada pode voltar à mala e se esgota na segunda recarga', () => {
+test('O painel do orbe reinicia os sensores ao amanhecer sem consumir a bateria recuperada', () => {
   const s = campo()
   const pilha = object(s, 'pilha', 172, 171)
-  const carga = pilha.carga
-  s.body.bateria = 95
-  const alvo = 'v' + pilha.id
-  act(s, { ato: 'recarregar', alvo }, ignorar)
-  assert.equal(pilha.carga, carga - 5)
-  assert.equal(s.body.bateria, 100)
-  act(s, { ato: 'guardar', alvo }, ignorar)
-  assert.equal(s.body.items[0].carga, carga - 5)
-  assert.equal(s.items.length, 0)
-  s.body.bateria = 10
-  act(s, { ato: 'recarregar', alvo }, ignorar)
-  assert.equal(s.body.items.length, 0)
-  assert.equal(s.body.bateria, 10 + carga - 5)
-  recarregar(s, pilha, ignorar)
-  assert.equal(s.body.bateria, 10 + carga - 5)
-})
-
-test('Enquanto desligado o robô não descobre a paisagem. Um painel ao alcance permite reinício autônomo', () => {
-  const s = campo()
-  const painel = object(s, 'painel_solar', 183, 171)
-  s.body.bateria = 0
+  act(s, { ato: 'guardar', alvo: 'v' + pilha.id }, ignorar)
+  assert.equal(s.body.items[0].carga, pilha.carga)
+  s.t = 16 * 3600
   advance(s, 0.05, ignorar)
+  assert.equal(s.body.desligado, true)
   const planta = object(s, 'planta', 145, 171, true)
   look(s)
   assert.deepEqual(s.missao.descobertas, [])
   assert.deepEqual(sense(s).objetos, [])
-  assert.deepEqual(telemetria(s), { motorRPM: 0, ventoinhaRPM: 0 })
+  assert.deepEqual(telemetria(s), { motorRPM: 0, ventoinhaRPM: 0, esquerdaRPM: 0, direitaRPM: 0, velocidade: 0, rumo: 90 })
   const pixels = render(s, 'objetos', 160, 144).data
   assert.equal(new Set(new Uint32Array(pixels.buffer)).size, 1)
   act(s, { ato: 'andar', direcao: 'L' }, ignorar)
   assert.equal(s.plan, null)
-  for (let i = 0; i < 30 && s.body.desligado; i++) advance(s, 4, ignorar)
+  advance(s, 120, ignorar)
+  assert.equal(s.body.desligado, true)
+  s.t = 24 * 3600
+  advance(s, 0.05, ignorar)
   assert.equal(s.body.desligado, false)
-  assert.ok(s.body.bateria >= 3)
-  assert.equal(painel.carga, 0)
+  assert.ok(s.body.solar > 0)
+  assert.equal(s.body.items[0].carga, pilha.carga)
   assert.ok(s.seen[planta.id])
   assert.deepEqual(s.missao.descobertas, ['planta'])
 })
@@ -114,8 +89,8 @@ test('Estar em espera economiza energia. Movimento e trabalho acionam motor, ven
   act(cavando, { ato: 'cavar', direcao: 'L' }, ignorar)
   for (const s of [parado, esperando, movendo, cavando])
     for (let i = 0; i < 50; i++) advance(s, 0.1, ignorar)
-  assert.ok(esperando.body.bateria < 100 && esperando.body.bateria > parado.body.bateria)
-  assert.ok(parado.body.bateria > movendo.body.bateria && movendo.body.bateria > cavando.body.bateria)
+  assert.ok(esperando.body.energiaUsadaJ > 0 && esperando.body.energiaUsadaJ < parado.body.energiaUsadaJ)
+  assert.ok(parado.body.energiaUsadaJ < movendo.body.energiaUsadaJ && movendo.body.energiaUsadaJ < cavando.body.energiaUsadaJ)
   assert.equal(telemetria(parado).motorRPM, 0)
   assert.ok(telemetria(movendo).motorRPM > 0)
   assert.ok(telemetria(cavando).ventoinhaRPM > telemetria(parado).ventoinhaRPM)
@@ -130,14 +105,20 @@ test('Estar em espera economiza energia. Movimento e trabalho acionam motor, ven
 test('Areia, água e vento danificam o robô exposto. O contêiner isola o chassi e os sensores externos', () => {
   for (const clima of ['Tempestade de areia', 'Tempestade de água', 'Vento forte']) {
     const exposto = campo(clima), protegido = campo(clima)
-    const abrigo = object(protegido, 'conteiner', 135, 171)
-    const fora = object(protegido, 'broto', 174, 171, true)
+    const abrigo = object(protegido, 'conteiner', 100, 180)
+    // Isole os efeitos do clima depois de completar a manobra de entrada.
+    protegido.weather = 'Céu aberto'
     act(protegido, { ato: 'entrar', alvo: 'v' + abrigo.id }, ignorar)
+    advance(protegido, 6, ignorar)
+    assert.equal(protegido.body.inside?.id, abrigo.id)
+    const aoFechar = protegido.body.integridade
+    protegido.weather = clima
+    const fora = object(protegido, 'broto', 174, 171, true)
     for (const s of [exposto, protegido])
       for (let i = 0; i < 15; i++) advance(s, 4, ignorar)
     assert.ok(exposto.body.integridade < 100)
-    assert.ok(exposto.body.bateria < protegido.body.bateria)
-    assert.equal(protegido.body.integridade, 100)
+    if (clima === 'Tempestade de areia') assert.ok(exposto.body.solar < protegido.body.solar)
+    assert.equal(protegido.body.integridade, aoFechar)
     assert.equal(protegido.body.oxidacao, 0)
     assert.equal(protegido.body.umidade, 0)
     if (clima === 'Tempestade de água') {
@@ -150,6 +131,8 @@ test('Areia, água e vento danificam o robô exposto. O contêiner isola o chass
     assert.deepEqual(leitura.objetos.map((o) => o.tipo), ['conteiner'])
     assert.ok(!protegido.seen[fora.id])
     act(protegido, { ato: 'sair' }, ignorar)
+    protegido.weather = 'Céu aberto'
+    advance(protegido, 6, ignorar)
     assert.equal(protegido.body.inside, null)
     assert.ok(protegido.seen[fora.id])
   }
@@ -176,7 +159,7 @@ test('Oxidação e calor acumulados ameaçam a integridade mesmo com os motores 
   advance(s, 1, ignorar)
   assert.equal(s.body.integridade, 0)
   assert.equal(s.end, 'falha irreversível do robô')
-  assert.deepEqual(telemetria(s), { motorRPM: 0, ventoinhaRPM: 0 })
+  assert.deepEqual(telemetria(s), { motorRPM: 0, ventoinhaRPM: 0, esquerdaRPM: 0, direitaRPM: 0, velocidade: 0, rumo: 90 })
   const t = s.t
   advance(s, 60, ignorar)
   assert.equal(s.t, t)

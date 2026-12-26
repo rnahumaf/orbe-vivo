@@ -1,4 +1,7 @@
-import { alturaMonte, catalogo, cell, noise, radius, relevo, tile, vivo } from './land.js'
+import { machine3D } from './machine3d.js'
+import { altitude, ground, heightAt, imprint } from './relief.js'
+import { part3D } from './parts3d.js'
+import { alturaMonte, buried, catalogo, cell, noise, portable, radius, relevo, tile, vivo } from './land.js'
 import { moisture, spacing, terrain } from './soil.js'
 import { material, medidasConteiner, Montagem, cor, MeshBatch } from './geometria.js'
 import { mala3D } from './robo3d.js'
@@ -18,10 +21,39 @@ const geradorLocal = (o, seed) => {
   return () => noise(o.x * 101 + i++, o.y * 37, seed)
 }
 
+// Subdivida apenas os quadrados que contêm marcas. As bordas compartilham
+// vértices e as depressões têm profundidade física, inclusive sob as rodas.
+function grooves(lote, s, base, x, y, tinta, ao, piles, special) {
+  const surface = special ? material.terra : material.solo
+  const t = (x, y) => cor(terreno[terrain(s, x, y)] ?? terreno.areia)
+  const a = t(x, y), b = t(x + 8, y), c = t(x + 8, y + 8), d = t(x, y + 8)
+  const blend = (u, v) => special ? tinta : a.map((n, i) =>
+    n * (1 - Math.max(u, v)) + c[i] * Math.min(u, v) + (u > v ? b[i] * (u - v) : d[i] * (v - u)))
+  const point = (i, j) => {
+    const drop = imprint(s, i, j)
+    const rise = piles ? relevo(piles, { x: i, y: j }) : 0
+    const color = rise > 0 ? cor(0xb99376) : drop > 0 ? cor(0x945c3c) :
+      drop < 0 ? cor(0xefa960) : blend((i - x) / 8, (j - y) / 8)
+    return { pos: [i, j, base(i, j) - drop / 100 + rise], color }
+  }
+  let row = Array.from({ length: 9 }, (_, i) => point(x + i, y))
+  for (let j = 1; j <= 8; j++) {
+    const next = Array.from({ length: 9 }, (_, i) => point(x + i, y + j))
+    for (let i = 0; i < 8; i++) {
+      const a = row[i], b = row[i + 1], c = next[i + 1], d = next[i]
+      const n = [a.pos[2] - b.pos[2], a.pos[2] - d.pos[2], 1]
+      for (const q of [a, b, c, a, c, d]) lote.ponto(q.pos, n, i, j, q.color, surface, ao)
+    }
+    row = next
+  }
+}
+
 // A camada de memória usa exclusivamente as células e os objetos vistos.
 function chao(lote, s, limites, memoria) {
   const x0 = Math.floor(limites.x / spacing) * spacing, y0 = Math.floor(limites.y / spacing) * spacing
   const x1 = limites.x + limites.width, y1 = limites.y + limites.height
+  const { base, piles } = ground(s)
+  if (lote.pebbles) lote.pebbles.length = 0
   const p = spacing
   for (let y = y0; y <= y1; y += p) {
     for (let x = x0; x <= x1; x += p) {
@@ -29,12 +61,18 @@ function chao(lote, s, limites, memoria) {
       if (memoria ? !visto : !s.tiles[tile(x, y)]) continue
       const tipo = memoria ? visto.soil : terrain(s, x + 4, y + 4)
       const umidade = memoria ? visto.umidade : moisture(s, x, y)
-      const especial = ['canteiro', 'terra', 'trilha'].includes(tipo)
+      const especial = ['canteiro', 'terra'].includes(tipo)
       const tinta = cor(terreno[tipo] ?? terreno.areia)
       const ao = 0.98 - umidade * 0.32
       const a = [x, y, 0], b = [x + p, y, 0], c = [x + p, y + p, 0], d = [x, y + p, 0]
-      const normal = [0, 0, 1]
-      if (especial || memoria) lote.quad(a, b, c, d, normal, p, p, tinta, especial ? material.terra : material.solo, ao, ao)
+      for (const q of [a, b, c, d]) q[2] = base(q[0], q[1])
+      const nx = (a[2] - b[2]) / p, ny = (a[2] - d[2]) / p
+      const f = 1 / Math.hypot(nx, ny, 1)
+      const normal = [nx * f, ny * f, f]
+      const deposits = !memoria && piles.get(cell(x, y))
+      if (deposits || (s.tracks && !memoria && [a, b, c, d].some((q) => s.tracks[cell(q[0], q[1])])))
+        grooves(lote, s, base, x, y, tinta, ao, deposits, especial)
+      else if (especial || memoria) lote.quad(a, b, c, d, normal, p, p, tinta, especial ? material.terra : material.solo, ao, ao)
       else {
         const amostra = ([u, v]) => cor(terreno[terrain(s, u, v)] ?? terreno.areia)
         const ca = amostra(a), cb = amostra(b), cc = amostra(c), cd = amostra(d)
@@ -45,8 +83,9 @@ function chao(lote, s, limites, memoria) {
         lote.ponto(c, normal, p, p, cc, material.solo, ao)
         lote.ponto(d, normal, 0, p, cd, material.solo, ao)
       }
+      if (deposits) continue
       const n = noise(x, y, s.seed + 99)
-      const m = new Montagem(lote, x + 4, y + 4)
+      const m = new Montagem(lote, x + 4, y + 4, base(x + 4, y + 4))
       if (tipo === 'canteiro' || tipo === 'terra') {
         for (let i = -3; i <= 3; i += 2)
           m.caixa(0, i, 0.2, 7.4, 1.2, 0.48, tipo === 'canteiro' ? 0x51362b : 0x9a5730, material.terra)
@@ -55,14 +94,20 @@ function chao(lote, s, limites, memoria) {
           m.caixa(3.5, -3.5, 1.51, 0.38, 0.38, 3.02, branco)
           m.caixa(2.71, -3.5, 2.6, 1.74, 0.26, 1.13, 0x70d27e)
         }
-      } else if (tipo === 'trilha') {
-        for (const lado of [-2.4, 2.4]) m.caixa(lado, 0, 0.04, 1.46, 7.6, 0.08, 0x926145, material.terra)
       } else if (n < (tipo === 'cascalho' ? 0.52 : 0.21)) {
         const rng = geradorLocal({ x, y }, s.seed + 37)
-        const quantidade = n < 0.07 ? 6 : 2
+        const range = (x - s.body.x) ** 2 + (y - s.body.y) ** 2
+        if (range > 145 ** 2) continue
+        const quantidade = n < 0.07 && range < 80 ** 2 ? 6 : 2
         for (let i = 0; i < quantidade; i++) {
           const escala = 0.17 + rng() ** 3 * 0.95
           const pedrisco = m.junta(rng() * 7 - 3.5, rng() * 7 - 3.5, 0, rng() * volta)
+          if (lote.pebbles && range < 68 ** 2 && escala >= 0.48) {
+            const [u, v] = pedrisco.ponto(0, 0, 0)
+            lote.pebbles.push(u - lote.origin.x, v - lote.origin.y, altitude(s, u, v), escala)
+            rng()
+            continue
+          }
           const a = pedrisco.ponto(-escala, -escala, 0), b = pedrisco.ponto(escala, -escala * 0.5, 0)
           const c = pedrisco.ponto(0, escala, 0), d = pedrisco.ponto(escala * 0.4, 0, escala * 0.86)
           const cor = restos[Math.floor(rng() * restos.length)]
@@ -75,11 +120,44 @@ function chao(lote, s, limites, memoria) {
   }
 }
 
-function roda(m, x, y, z, r) {
-  m.cilindro(x, y, z, r, r * 0.62, sombra, 10, material.borracha)
-  m.cilindro(x, y, z + r * 0.59, r * 0.62, r * 0.07, zinco, 10)
-  m.cilindro(x, y, z + r * 0.64, r * 0.36, r * 0.08, aco, 8)
+// Blocos de 3 m. Só os blocos tocados e a borda compartilhada refazem
+// seus triângulos entre duas atualizações de clima. As marcas preservam
+// a identidade dos ramos sem mudanças na aplicação dos deltas de rede.
+function terrainBlocks(lote, s, limites) {
+  const span = 48, previous = lote.blocks
+  const current = new Map()
+  if (lote.pebbles) lote.pebbles.length = 0
+  const tag = [lote.origin.x, lote.origin.y, s.seed, s.ambienteEm, s.id,
+    ...s.items.filter((o) => o.type === 'conteiner' || o.type === 'monte').map((o) => o.id + '.' + (o.camadas ?? 0)),
+    ...Object.keys(s.tiles)].join('/')
+  for (let y = Math.floor(limites.y / span) * span; y < limites.y + limites.height; y += span) {
+    for (let x = Math.floor(limites.x / span) * span; x < limites.x + limites.width; x += span) {
+      if (!s.tiles[tile(x, y)]) continue
+      const key = x + ',' + y
+      const old = previous.get(key)
+      const markers = []
+      for (let i = x; i <= x + span; i += 8) {
+        for (let j = y; j <= y + span; j += 8) {
+          const k = cell(i, j)
+          const track = s.tracks?.[k]
+          markers.push(track && JSON.stringify(track), s.soil?.[k], s.wear?.[k] >= 500)
+        }
+      }
+      const same = old && old.tag === tag && markers.every((value, i) => old.markers[i] === value)
+      const batch = old?.batch ?? new MeshBatch(1000)
+      if (!same) {
+        batch.reset()
+        batch.origin = lote.origin
+        if (lote.pebbles) batch.pebbles = []
+        chao(batch, s, { x, y, width: span - 1, height: span - 1 }, false)
+      }
+      current.set(key, { tag, batch, markers })
+      lote.append(batch)
+    }
+  }
+  lote.blocks = current
 }
+
 function destrocos(m, rng, n, r) {
   for (let i = 0; i < n; i++) {
     const a = rng() * volta, d = r * (0.54 + 0.39 * rng())
@@ -89,10 +167,12 @@ function destrocos(m, rng, n, r) {
       i % 2 ? material.concreto : material.metal, rng() - 0.5)
   }
 }
-function morro(m, o, rng) {
-  const r = radius(o), n = 19
+function morro(m, o, rng, surface) {
+  // A superfície não revela o sorteio de cada camada.
+  const areia = [0xb18a64, 0xbb906b, 0xb99376, 0x9e7352]
+  const r = radius(o), n = 15
   let anterior
-  for (let j = 0; j <= 5; j++) {
+  for (let j = 0; !surface && j <= 5; j++) {
     const d = r * (1 - j / 5)
     const anel = []
     for (let i = 0; i < n; i++) {
@@ -104,29 +184,24 @@ function morro(m, o, rng) {
     if (j) {
       for (let i = 0; i < n; i++) {
         const k = (i + 1) % n
-        const cor = restos[Math.floor(rng() * restos.length)]
+        const cor = areia[Math.floor(rng() * areia.length)]
         m.lote.face(anterior[i], anterior[k], anel[i], null, cor, material.concreto, 0.72)
         if (j < 5) m.lote.face(anel[i], anterior[k], anel[k], null, cor, material.concreto, 0.68)
       }
     }
     anterior = anel
   }
-  // Placas, fios comprimidos, eixos e pneus seguem a altura da camada ainda presente.
-  for (let i = 0; i < r * 4.6; i++) {
+  // Somente fragmentos anônimos atravessam a areia da superfície.
+  for (let i = 0; i < r * 0.5; i++) {
     const a = i * 2.39996, d = r * Math.sqrt(rng()) * 0.95
-    const local = m.junta(d * Math.cos(a), d * Math.sin(a), alturaMonte(o, d), a + rng() * 2.1)
-    const cor = restos[Math.floor(rng() * restos.length)]
+    const dx = d * Math.cos(a), dy = d * Math.sin(a)
+    const [x, y] = m.ponto(dx, dy, 0)
+    const z = surface ? heightAt(surface, { x, y }) - m.z : alturaMonte(o, d)
+    const local = m.junta(dx, dy, z, a + rng() * 2.1)
+    const cor = areia[Math.floor(rng() * areia.length)]
     const inclina = (rng() - 0.45) * 1.6
-    if (i % 21 === 0) roda(local, 0, 0, 0.2, 1.9 + rng() * 1.35)
-    else if (i % 7 === 0) {
-      local.tubo([-3, 0, -0.65], [3, 0, 2.75], 0.7, cor, 6)
-      local.tubo([-2, 1.3, -0.65], [4, 1.3, 2.75], 0.51, aco, 6)
-    } else {
-      local.caixa(0, 0, 0.34, 1.8 + rng() * 4.7, 1.1 + rng() * 3.7, 0.5 + 2 * rng(), cor, material.metal, inclina)
-      if (i % 5 === 0) local.caixa(0, 0, 1.26, 4.2, 0.85, 0.6, branco, material.metal, inclina)
-    }
+    local.caixa(0, 0, 0.34, 1.8 + rng() * 4.7, 1.1 + rng() * 3.7, 0.5 + 2 * rng(), cor, material.metal, inclina)
   }
-  destrocos(m, rng, 24, r + 2)
 }
 function ruina(m, o, rng, semente) {
   const paredao = (x, y, h, w) => {
@@ -205,43 +280,35 @@ function ruina(m, o, rng, semente) {
   }
   destrocos(m, rng, 21, 16)
   const [x, y] = m.ponto(-8, 8, 0)
-  emitRock3D(m.lote, { id: o.id, composition: (o.id % 2) ? 1 : 3, x, y, size: 4.1 }, semente)
+  emitRock3D(m.lote, { id: o.id, composition: (o.id % 2) ? 1 : 3, x, y, z: m.z, size: 4.1 }, semente)
 }
 
 function conteiner(m, o, corte) {
-  const azulMarinho = 0x245866, verniz = 0x367a82
-  const { lateral, altura, piso } = medidasConteiner
-  m.caixa(0, 0, piso / 2, 23.6, 2 * lateral + 0.74, piso, aco)
-  for (const y of [-lateral, lateral]) {
-    const h = corte && y > 0 ? 1.65 : altura
-    m.caixa(0, y, h / 2, 23.4, 0.72, h, azulMarinho)
-    for (let i = -10; i < 11; i += 1.6)
-      m.caixa(i, y, h / 2, 0.95, 1.18, h - 0.8, verniz)
-    for (const x of [-11.6, 11.6]) {
-      m.caixa(x, y, h / 2, 1, 1.35, h, aco)
-      m.caixa(x, y, h - 0.73, 1.15, 1.45, 1.46, amarelo)
-    }
-    if (!corte) {
-      m.caixa(4.35, y * 1.101, 7.1, 6.5, 0.18, 3.3, branco)
-      for (let i = 0; i < 4; i++) m.caixa(2.02 + i * 1.35, y * 1.12, 7.12, 0.56, 0.19, 2.44, aco)
+  const { lateral: w, frente: l, altura: h, piso } = medidasConteiner
+  const tinta = 0x2e6a78
+  m.caixa(0, 0, piso / 2, l * 2, w * 2, piso, aco)
+  for (const k of [-1, 1]) {
+    const z = corte && k > 0 ? 2.1 : h
+    m.caixa(0, k * (w - 0.5), z / 2, 2 * l, 0.68, z, tinta)
+    for (let i = -l + 2; i < l; i += 3.7)
+      m.caixa(i, k * (w - 0.5), z / 2, 1.63, 1.03, z - 0.7, 0x3e7987)
+    for (const x of [-l + 1, l - 1])
+      m.caixa(x, k * (w - 1), z / 2, 2, 2, z, amarelo)
+    if (!corte && !o.open) {
+      m.caixa(l - 0.65, k * w / 2, h / 2, 1, w - 0.35, h, tinta)
+      for (const j of [-4, 4]) m.cilindro(l, k * w / 2 + j, 1, 0.39, h - 2, zinco)
+      m.caixa(l + 0.4, k * 7, 11, 0.55, 7, 1.2, branco)
     }
   }
-  m.caixa(-11.6, 0, altura / 2, 0.71, 2 * lateral, altura, verniz)
+  m.caixa(-l + 0.6, 0, h / 2, 1, w * 2, h, tinta)
   if (!corte) {
-    for (const y of [-lateral / 2, lateral / 2]) {
-      m.caixa(11.63, y, altura / 2, 0.86, lateral - 0.18, altura, verniz)
-      for (const k of [-1.87, 1.87]) m.cilindro(12.24, y + k, 1, 0.22, altura - 1.8, zinco, 6)
-      m.caixa(12.45, y, 5.1, 0.37, 4.1, 0.54, branco)
-    }
-    m.caixa(0, 0, altura, 23.9, 2 * lateral + 0.7, 0.54, azulMarinho)
-    for (let x = -10; x <= 10; x += 1.63) m.caixa(x, 0, altura + 0.34, 0.88, 2 * lateral - 0.3, 0.33, verniz)
-    for (const x of [-9.1, 9.1]) m.caixa(x, 0, altura + 0.45, 1.54, 2 * lateral + 0.3, 0.22, amarelo)
-    m.caixa(0, 0, altura + 0.61, 5.7, 1.65, 0.16, branco)
-    m.caixa(0, 0, altura + 0.62, 1.65, 5.7, 0.16, branco)
+    m.caixa(0, 0, h - 0.6, l * 2, w * 2, 1.2, tinta)
+    for (let x = -l + 2; x < l; x += 3.7) m.caixa(x, 0, h, 1.6, w * 2, 0.35, 0x418695)
+    for (const [x, y] of [[15, 4], [4, 15]]) m.caixa(0, 0, h + 0.22, x, y, 0.19, branco)
+    for (const x of [-33, 33]) m.caixa(x, 0, h + 0.4, 13, 20, 0.6, 0x234586, material.vidro)
   } else {
     for (let i = 0; i < (o.estoque?.length ?? o.quantidade ?? 0); i++)
-      m.caixa(-9.95 + Math.floor(i / 12) * 2.1, 2.23 * (i % 4) - 3.4, 2 + 2.28 * (Math.floor(i / 4) % 3),
-        2.08, 2.08, 2.12, i % 2 ? tijolo : amarelo)
+      m.caixa(-l + 4 + 5 * Math.floor(i / 6), (i % 6 - 2.5) * 5.5, piso + 2, 4.4, 5, 4, i % 2 ? tijolo : amarelo)
   }
 }
 
@@ -321,58 +388,18 @@ function avulso(m, o, rng) {
       for (let j = 0; j < 4; j++) m.caixa(-2.65 + j * 1.74, 2.3, 3.43, 1.03, 4, 1.66, zinco)
       destrocos(m, rng, 6, 7.7)
       break
-    case 'sucata':
-      m.caixa(-0.42, 0.1, 0.91, 5.39, 3.34, 1.75, ferrugem, material.metal, -0.23)
-      m.caixa(0.4, -0.84, 2.18, 5.1, 2.1, 1.2, zinco, material.metal, 0.67)
-      roda(m, 1.48, 0.62, 1.7, 1.94)
-      m.tubo([-2, 0.4, 0.4], [-3.44, 1, 4.27], 0.42, aco)
-      break
-    case 'circuito':
-      m.caixa(0, 0, 0.4, 4.7, 3.96, 0.65, 0x247168)
-      m.caixa(-0.43, 0, 0.96, 2.1, 2.22, 0.64, sombra)
-      for (let i = 0; i < 5; i++) m.caixa(1.57, -1.15 + 0.57 * i, 0.79, 1.5, 0.25, 0.14, amarelo)
-      break
-    case 'peca':
-      roda(m, 0, 0, 0, 1.98)
-      for (let i = 0; i < 8; i++) m.junta(0, 0, 0, i * volta / 8).caixa(0, 2.05, 0.75, 0.69, 0.85, 1.39, amarelo)
-      break
-    case 'chapa':
-      for (let i = 0; i < 3; i++) m.junta(0, 0, 0, i * 0.23).caixa(0, 0, 0.26 + i * 0.44, 5, 3.3, 0.49, i === 1 ? aco : zinco)
-      break
-    case 'fio':
-      m.cilindro(0, 0, 0, 2.19, 2.58, aco)
-      for (let i = 0; i < 4; i++) m.cilindro(0, 0, 0.41 + i * 0.46, 2.36, 0.4, 0xef753c, 12)
-      m.cilindro(0, 0, 2.59, 1.03, 0.32, sombra)
-      break
-    case 'pilha':
-      m.cilindro(0, 0, 0, 1.86, 4.6, sombra, 12)
-      m.cilindro(0, 0, 1.25, 1.91, 3, amarelo, 12)
-      m.cilindro(0, 0, 4.6, 1.12, 0.56, branco, 10)
-      for (const giro of [0, Math.PI / 2]) m.junta(0, 0, 0, giro).caixa(0, 0, 5.21, 1.38, 0.43, 0.09, sombra)
-      m.caixa(0, 1.86, 2.87, 0.56, 0.14, 2.06, sombra)
-      m.caixa(0, 1.9, 2.87, 1.75, 0.14, 0.56, sombra)
-      break
-    case 'agua':
-    case 'capsula':
-      m.cilindro(0, 0, 0, 1.93, 4.61, o.type === 'agua' ? 0x42c1fd : 0x72db8a, 10, material.vidro)
-      for (const z of [0, 3.96]) m.cilindro(0, 0, z, 2.05, 0.66, branco, 10)
-      m.cilindro(0, 0, 4.6, 1.25, 0.87, aco, 10)
-      break
-    case 'substrato':
-    case 'residuo':
-      m.esfera(0, 0, 1.25, 2.65, 2.1, 1.64, 0x844a2e, material.terra, 7, 5)
-      if (o.type === 'substrato') m.caixa(0, 0, 1.51, 0.86, 4.36, 3.13, branco)
-      break
     case 'mala': mala3D(m, o.items, true)
   }
 }
-export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 0, vento = 0 } = {}) {
+export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 0, vento = 0, surface } = {}) {
   const rng = geradorLocal(o, seed)
   const giro = o.type === 'conteiner' ? medidasConteiner.giro : (rng() - 0.5) * (o.type === 'ruina' ? 1.86 : 0.85)
   const m = new Montagem(lote, o.x, o.y, z, giro)
-  if (o.type === 'monte') morro(m, o, rng)
+  if (o.type === 'maquina') machine3D(new Montagem(lote, o.x, o.y, z), o)
+  else if (portable(o) && !vivo(o)) part3D(m, o)
+  else if (o.type === 'monte') morro(m, o, rng, surface)
   else if (o.type === 'ruina') ruina(m, o, rng, seed)
-  else if (o.type === 'conteiner') conteiner(m, o, corte)
+  else if (o.type === 'conteiner') conteiner(m, surface?.body.crossing === o.id ? { ...o, open: true } : o, corte)
   else if (vivo(o)) vegetal(m, o, rng)
   else if (['condensador', 'turbina_eolica', 'painel_solar', 'estufa'].includes(o.type)) equipamento(m, o, tempo, vento)
   else avulso(m, o, rng)
@@ -380,19 +407,29 @@ export function emitirObjeto(lote, o, { seed = 0, z = 0, corte = false, tempo = 
 
 export function buildWorldMeshes(s, limites, memoria = false, aberto, lote = new MeshBatch()) {
   lote.reset()
-  chao(lote, s, limites, memoria)
+  if (lote.blocks && !memoria) terrainBlocks(lote, s, limites)
+  else chao(lote, s, limites, memoria)
   const piso = lote.count
-  const itens = (memoria ? Object.values(s.seen) : s.items).filter((o) =>
+  const itens = (memoria ? Object.values(s.seen) : s.items).filter((o) => !buried(o) &&
     o.x + radius(o) >= limites.x && o.x - radius(o) < limites.x + limites.width &&
     o.y + radius(o) >= limites.y && o.y - radius(o) < limites.y + limites.height)
-  const montes = itens.filter((o) => o.type === 'monte')
   const rotores = []
   for (const o of itens) {
     if (o.type === 'turbina_eolica') rotores.push(o)
     else emitirObjeto(lote, o, {
-      seed: s.seed, corte: aberto === o.id || s.body.inside?.id === o.id,
-      z: o.type === 'monte' ? 0 : relevo(montes, o),
+      seed: s.seed, surface: memoria ? null : s, corte: !s.visor && (aberto === o.id || s.body.inside?.id === o.id),
+      z: o.z ?? ((o.type === 'monte' ? altitude(s, o.x, o.y) : heightAt(s, o)) - (o.sand ?? 0) * 2),
     })
+  }
+  for (const o of itens) {
+    if (!o.links?.length && !o.anchored) continue
+    const z = altitude(s, o.x, o.y)
+    const m = new Montagem(lote, o.x, o.y, z)
+    if (o.anchored) m.cilindro(0, 0, 0, 0.38, 2, amarelo, 8)
+    for (const id of o.links ?? []) {
+      const other = id > o.id && itens.find((it) => it.id === id)
+      if (other) m.tubo([0, 0, 0.8], [other.x - o.x, other.y - o.y, altitude(s, other.x, other.y) - z + 0.8], 0.26, aco)
+    }
   }
   return { lote, piso, rotores, itens }
 }

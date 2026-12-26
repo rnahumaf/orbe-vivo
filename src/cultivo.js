@@ -18,6 +18,7 @@ export function avaliarExtracao(s, o) {
     id: separar ? s.serial + 1 : o.id,
     type: 'broto',
     especie: o.especie,
+    ...(o.ecotype && { ecotype: o.ecotype }),
     born: separar ? s.t : o.born,
     extraido: true,
     protegido: Boolean(capsula),
@@ -54,7 +55,7 @@ export function plantar(s, d, emit) {
   const ponto = workSite(s, d.direcao)
   const [broto] = s.body.items.splice(i, 1)
   const { id, type, especie, vigor } = broto
-  const muda = { id, type, especie, vigor, ...ponto, born: s.t, crescimento: 0, cultivado: true }
+  const muda = { id, type, especie, vigor, ...(broto.ecotype && { ecotype: broto.ecotype }), ...ponto, born: s.t, crescimento: 0, cultivado: true }
   s.items.push(muda)
   s.missao.plantios++
   const texto = `Transplantei um broto de ${especies[especie]}. Vou acompanhar a umidade.`
@@ -69,7 +70,7 @@ function propagar(s, o, emit) {
     if (dist(o, p) > RAIO_PROPAGACAO || moisture(s, p.x, p.y) < UMIDADE_PROPAGACAO) continue
     if (s.items.some((vizinho) => dist(vizinho, p) <= radius(vizinho) + 1)) continue
     const muda = object(s, 'broto', p.x, p.y)
-    Object.assign(muda, { especie: o.especie, vigor: 75, cultivado: true, matriz: o.id })
+    Object.assign(muda, { ...(o.ecotype && { ecotype: o.ecotype }), especie: o.especie, vigor: 75, cultivado: true, matriz: o.id })
     molhar(s, p, -0.09)
     o.crescimento = 0
     o.vigor -= 20
@@ -88,7 +89,7 @@ function secar(o, emit) {
 // O prazo continua correndo na mala deixada no solo e no estoque de cada contêiner.
 export function atualizarCultivo(s, ceu, dt, emit) {
   const estufas = s.items.filter((o) => o.type === 'estufa')
-  const cargas = [s.body.items]
+  const cargas = [s.body.items, ...(s.team ?? []).map((orb) => orb.body.items)]
   for (const o of [...s.items]) {
     if (o.estoque || o.items) cargas.push(o.estoque ?? o.items)
     if (!vivo(o)) continue
@@ -110,8 +111,8 @@ export function atualizarCultivo(s, ceu, dt, emit) {
     if (!umida || estresse || luz < 0.15) continue
     const fator = estufa ? 1 : clamp(s.oxigenio / 8, 0.25, 1)
     const meta = metaCrescimento(o)
-    o.crescimento = Math.min(meta, o.crescimento + segundos * fator * Math.min(1, luz * 2))
-    molhar(s, o, -segundos * 0.00036)
+    o.crescimento = Math.min(meta, o.crescimento + segundos * fator * (o.ecotype?.growth ?? 1) * Math.min(1, luz * 2))
+    molhar(s, o, -segundos * 0.00036 * (o.ecotype?.water ?? 1))
     if (o.crescimento < meta) continue
     if (o.type === 'broto') {
       o.type = o.especie
@@ -124,7 +125,8 @@ export function atualizarCultivo(s, ceu, dt, emit) {
       if (o.type !== 'broto') continue
       const inicio = o.extraidoEm + (o.protegido ? PROTECAO_SEGUNDOS : 0)
       const exposto = clamp(s.t - inicio, 0, dt)
-      const trepidacao = itens === s.body.items && s.plan?.kind === 'deslocamento' ? 0.65 : 0
+      const robo = itens === s.body.items ? s : s.team?.find((orb) => itens === orb.body.items)
+      const trepidacao = ['deslocamento', 'pulso'].includes(robo?.plan?.kind) ? 0.65 : 0
       o.vigor -= exposto * (1.4 + trepidacao)
       if (o.vigor <= 0) {
         secar(o, emit)

@@ -45,14 +45,14 @@ test('A mala distingue peso e volume. As pinças têm limites próprios e não r
   assert.ok(bagLoad(sucata).speedMult < bagLoad([]).speedMult)
 })
 
-test('Uma carga pesada reduz a distância percorrida e exige mais bateria no mesmo intervalo', () => {
+test('Uma carga pesada reduz a distância percorrida e exige mais energia no mesmo intervalo', () => {
   const leve = oficina(), pesado = oficina(...Array(12).fill('chapa'))
   for (const s of [leve, pesado]) {
     act(s, { ato: 'andar', direcao: 'L', marcha: 'rapida', metros: 'longa' }, ignorar)
-    for (let i = 0; i < 80; i++) advance(s, 0.1, ignorar)
+    for (let i = 0; i < 15; i++) advance(s, 0.1, ignorar)
   }
   assert.ok(pesado.distance < leve.distance)
-  assert.ok(pesado.body.bateria < leve.body.bateria)
+  assert.ok(pesado.body.energiaUsadaJ > leve.body.energiaUsadaJ)
   assert.ok(pesado.body.integridade < leve.body.integridade)
 })
 
@@ -61,16 +61,19 @@ test('Mover, guardar e soltar mantêm a identidade da peça e respeitam colisõe
   const fio = object(s, 'fio', 165, 171)
   const alvo = 'v' + fio.id
   act(s, { ato: 'mover', alvo, direcao: 'L' }, ignorar)
-  assert.equal(fio.x, 179)
+  assert.ok(fio.vx > 0 && fio.vy === 0)
+  advance(s, 1, ignorar)
+  assert.ok(fio.x > 165 && fio.x <= 176)
+  assert.equal(fio.vx, undefined)
   act(s, { ato: 'guardar', alvo }, ignorar)
   assert.equal(s.body.items[0].id, fio.id)
   assert.equal(s.body.items[0].x, undefined)
   assert.equal(s.items.length, 0)
   object(s, 'carcaca', 177, 171)
-  s.soil[cell(160, 157)] = 'canteiro'
+  s.soil[cell(160, 161)] = 'canteiro'
   for (const direcao of ['L', 'N', 'O']) act(s, { ato: 'soltar', peca: alvo, direcao }, ignorar)
   assert.equal(s.body.items.length, 0)
-  assert.deepEqual(position(s.items[1]), { x: 146, y: 171 })
+  assert.deepEqual(position(s.items[1]), { x: 150, y: 171 })
   assert.equal(s.items[1].id, fio.id)
 })
 
@@ -151,7 +154,7 @@ test('Cada receita usa componentes distintos e sua montagem é possível a parti
     assert.equal(produto.type, obra)
     assert.equal(produto.id, antes + 1)
     assert.equal(s.body.items.length + s.items.length, 1)
-    assert.ok(s.body.bateria < 100)
+    assert.ok(s.body.solar > 0 && !s.body.desligado)
     if (obra === 'conteiner') assert.deepEqual(produto.estoque, [])
     if (['painel_solar', 'turbina_eolica'].includes(obra)) assert.equal(produto.carga, 0)
     if (obra === 'condensador') assert.equal(produto.agua, 0)
@@ -167,18 +170,18 @@ test('Uma construção bloqueada por um canteiro ou uma estrutura preserva os in
   assert.equal(s.serial, serial)
   assert.deepEqual(s.body.items, antes)
   assert.equal(s.items.length, 1)
-  assert.equal(s.body.bateria, 100)
+  assert.equal(s.body.energiaUsadaJ ?? 0, 0)
 })
 
 test('Um depósito distante não revela o estoque, nem indiretamente pela ação de desmontar', () => {
   const s = oficina()
-  const abrigo = object(s, 'conteiner', 211, 171)
+  const abrigo = object(s, 'conteiner', 80, 180)
   look(s)
   const vazio = requestDecision(s)
   abrigo.estoque.push({ id: ++s.serial, type: 'agua', born: 0 })
   assert.deepEqual(requestDecision(s), vazio)
   assert.ok(!s.seen[abrigo.id].estoque && !s.seen[abrigo.id].quantidade)
-  s.body.x += 24
+  s.body.x -= 24
   look(s)
   assert.ok(sense(s).objetos[0].deposito[0].tipo === 'agua')
   assert.equal(s.seen[abrigo.id].quantidade, 1)
@@ -191,9 +194,12 @@ test('Um depósito distante não revela o estoque, nem indiretamente pela ação
 
 test('O contêiner permite armazenar, retomar, desmontar carga e montar componentes com a porta fechada', () => {
   const s = oficina('sucata', 'circuito')
-  const abrigo = object(s, 'conteiner', 136, 171)
+  const abrigo = object(s, 'conteiner', 100, 180)
   const saida = position(s.body), circuito = s.body.items[1]
   act(s, escolher(s, { ato: 'entrar' }), ignorar)
+  assert.equal(s.plan.kind, 'passagem')
+  advance(s, 6, ignorar)
+  assert.equal(s.body.inside.id, abrigo.id)
   act(s, escolher(s, { ato: 'depositar', item_depositar: 'v' + circuito.id }), ignorar)
   assert.equal(abrigo.estoque[0].id, circuito.id)
   const copia = JSON.parse(JSON.stringify(s))
@@ -206,10 +212,11 @@ test('O contêiner permite armazenar, retomar, desmontar carga e montar componen
   act(copia, escolher(copia, { ato: 'retirar' }), ignorar)
   assert.equal(copia.items[0].estoque.length, 0)
   assert.deepEqual(copia.body.items.map((o) => o.type), ['chapa', 'fio', 'circuito'])
-  assert.deepEqual(disponiveis(copia.body.items, true), ['peca'])
-  act(copia, escolher(copia, { ato: 'construir' }), ignorar)
+  assert.deepEqual(disponiveis(copia.body.items, true).sort(), ['controlador', 'peca'])
+  act(copia, escolher(copia, { ato: 'construir', obra: 'peca' }), ignorar)
   assert.deepEqual(copia.body.items.map((o) => o.type), ['fio', 'peca'])
   act(copia, escolher(copia, { ato: 'sair' }), ignorar)
+  advance(copia, 6, ignorar)
   assert.deepEqual(position(copia.body), saida)
   assert.equal(copia.body.inside, null)
   assert.equal(copia.items.length, 1)
@@ -217,7 +224,7 @@ test('O contêiner permite armazenar, retomar, desmontar carga e montar componen
 
 test('O depósito cheio e a retirada acima da capacidade das pinças mantêm o item na origem', () => {
   const s = oficina('fio', 'chapa')
-  const abrigo = object(s, 'conteiner', 136, 171)
+  const abrigo = object(s, 'conteiner', 100, 180)
   abrigo.estoque = Array.from({ length: LIMITE_DEPOSITO }, () => ({ type: 'fio', id: ++s.serial }))
   const alvo = 'v' + abrigo.id
   s.body.bagWorn = false

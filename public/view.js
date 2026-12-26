@@ -87,3 +87,17 @@ export function angleLabel(angle = 0) {
 export function pitchLabel(pitch = DEFAULT_PITCH) {
   return Math.round((clampPitch(pitch) * 180) / Math.PI) + '°'
 }
+
+
+export const focal = (width, visor = false) => visor ? width / (2 * Math.tan(95 * Math.PI / 360)) : width * 0.96
+export function projectSurface(x, y, z, focus, yaw, pitch, width) {
+  const q = project3D(x, y, z - (focus.z ?? 0), focus, yaw, pitch)
+  const w = Math.max(0.001, 1 - q.depth / focal(width))
+  return { x: q.x / w, y: q.y / w }
+}
+export function surfacePoint(x, y, focus, yaw, pitch, width, z = 0) {
+  const f = focal(width), sn = Math.sin(pitch), c = Math.cos(pitch)
+  const h = z - (focus.z ?? 0)
+  const v = (y * (1 - h * sn / f) + h * c) / Math.max(0.06, sn + y * c / f)
+  return screenToWorld(x * (1 - (v * c + h * sn) / f), v, focus, yaw)
+}

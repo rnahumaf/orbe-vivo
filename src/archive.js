@@ -1,3 +1,6 @@
+import { channels } from './channels.js'
+import { Worker } from 'node:worker_threads'
+import { splitRegions, storeRegions } from './regions.js'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { digest, verifyEvent } from './audit.js'
@@ -7,50 +10,21 @@ import { join } from 'node:path'
 const month = () => new Date().toISOString().slice(0, 7)
 const date = () => new Date().toISOString()
 const money = (n) => Math.round(n * 1e9) / 1e9
-const channels = {
-  conversa: [
-    'voz',
-    'falar',
-    'refletir',
-    'planejar',
-    'carinho',
-    'cocegas',
-    'pilha',
-    'recarga',
-    'reparo',
-    'descoberta',
-    'achado',
-    'canteiro',
-    'extracao',
-    'plantio',
-    'rega',
-    'maturacao_observada',
-    'perda_observada',
-    'descendente',
-    'orbita',
-    'transmitir',
-    'brincadeira',
-    'entrada',
-    'saida',
-    'estoque',
-    'desconstrucao',
-    'construcao',
-    'receita_aprendida',
-  ],
-  decisoes: ['decisao'],
-  percepcoes: ['percepcao', 'evocacao', 'habito', 'vida', 'pausa', 'fim'],
-}
 export const fileName = (id) => 'run-' + String(id).padStart(6, '0') + '.json'
 
 // Diário, estado atual e reserva de cobrança são gravados na mesma transação.
 export class Archive {
-  constructor(folder) {
+  constructor(folder, writer = false) {
     this.folder = folder
     this.usageRevision = 0
     this.sequence = 0
-    mkdirSync(folder, { recursive: true, mode: 0o700 })
-    this.db = new DatabaseSync(join(folder, 'orbe.sqlite'))
-    this.db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;')
+    this.pending = new Map()
+    this.jobs = new Map()
+    if (folder !== ':memory:') mkdirSync(folder, { recursive: true, mode: 0o700 })
+    this.db = new DatabaseSync(folder === ':memory:' ? folder : join(folder, 'orbe.sqlite'))
+    this.db.exec('PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;')
+    if (writer) return
+    this.db.exec('PRAGMA journal_mode = WAL;')
     this.db.exec(
       [
         'CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT, seed INTEGER, start TEXT, end TEXT, reason TEXT, state TEXT, seq INTEGER DEFAULT 0, hash TEXT, distance REAL DEFAULT 0, seconds REAL DEFAULT 0, decisions INTEGER DEFAULT 0)',
@@ -58,6 +32,7 @@ export class Archive {
         'CREATE TABLE IF NOT EXISTS events(run INTEGER REFERENCES runs(id), seq INTEGER, type TEXT, entry TEXT, PRIMARY KEY(run, seq))',
         'CREATE INDEX IF NOT EXISTS events_type ON events(run,type,seq)',
         'CREATE TABLE IF NOT EXISTS charges(id TEXT PRIMARY KEY, run INTEGER REFERENCES runs(id), stamp TEXT, model TEXT, cause TEXT, reserved REAL, cost REAL, input INTEGER, output INTEGER)',
+        'CREATE TABLE IF NOT EXISTS regions(run INTEGER REFERENCES runs(id), region TEXT, data TEXT, PRIMARY KEY(run, region))',
         'CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT)',
       ].join(';'),
     )
@@ -65,7 +40,49 @@ export class Archive {
       if (!existsSync(this.path(id))) this.export(id)
     }
   }
+  background(onError) {
+    if (this.folder === ':memory:') return
+    this.signal = new Int32Array(new SharedArrayBuffer(4))
+    this.issued = 0
+    this.writer = new Worker(new URL('./checkpoint.js', import.meta.url), {
+      workerData: { folder: this.folder, signal: this.signal }, execArgv: [],
+    })
+    this.writer.on('error', (error) => {
+      for (const resolve of this.jobs.values()) resolve(null)
+      this.jobs.clear()
+      onError(error)
+    })
+    this.writer.on('message', (message) => {
+      if (message.read) return this.receiveRegions?.(message)
+      const { ticket, id, seq } = message
+      if (message.billed) {
+        this.usageRevision++
+        this.jobs.get(ticket)?.(message.charge)
+        this.jobs.delete(ticket)
+      }
+      if (id === this.active) this.sequence = Math.max(this.sequence, seq)
+      for (const [key, item] of this.pending)
+        if (item.ticket <= ticket) this.pending.delete(key)
+    })
+  }
+  // Somente transações exclusivas (início, fim, reserva e acerto de
+  // orçamento) e fechamento precisam alcançar a fila do diário.
+  drain() {
+    if (!this.writer) return
+    for (;;) {
+      const n = Atomics.load(this.signal, 0)
+      if (n === this.issued) {
+        // As confirmações podem estar na fila de mensagens mesmo depois
+        // do COMMIT. A próxima transação já pode substituir esses dados.
+        this.pending.clear()
+        return
+      }
+      if (n < 0 || Atomics.wait(this.signal, 0, n, 8000) === 'timed-out')
+        throw new Error('Falha ao persistir a missão.')
+    }
+  }
   transaction(action) {
+    this.drain()
     this.db.exec('BEGIN IMMEDIATE')
     try {
       const result = action()
@@ -103,7 +120,7 @@ export class Archive {
       ])
     })
   }
-  write(state, events, reason = null) {
+  write(state, events, reason = null, batch) {
     const row = this.db.prepare('SELECT seq, hash FROM runs WHERE id=? AND end IS NULL').get(state.id)
     if (!row) throw new Error('Missão encerrada.')
     const insert = this.db.prepare('INSERT INTO events VALUES(?,?,?,?)')
@@ -120,6 +137,7 @@ export class Archive {
       row.hash = digest(payload)
       insert.run(state.id, row.seq, type, JSON.stringify({ ...payload, sha256: row.hash }))
     }
+    if (!reason) storeRegions(state, this.db, batch)
     this.sequence = row.seq
     this.db
       .prepare(
@@ -131,17 +149,32 @@ export class Archive {
         row.hash,
         state.distance,
         state.t,
-        state.turn,
+        state.turn + (state.team ?? []).reduce((n, o) => n + o.turn, 0),
         reason ? date() : null,
         reason,
         state.id,
       )
   }
-  save(state, events = [], reason = null) {
+  save(state, events = [], reason = null, billing) {
+    if (this.writer && !reason) {
+      const batch = splitRegions(state)
+      const ticket = this.issued + 1
+      this.active = state.id
+      this.writer.postMessage({ state, events, batch, ticket, billing })
+      this.issued = ticket
+      for (const [key, region] of batch?.regions ?? []) this.pending.set(key, { region, ticket })
+      if (billing?.reserve) return new Promise((resolve) => this.jobs.set(ticket, resolve))
+      return
+    }
     this.transaction(() => this.write(state, events, reason))
-    if (reason) this.export(state.id)
+    if (reason) {
+      this.active = null
+      this.receiveRegions = null
+      this.pending.clear()
+    }
+    if (reason && this.folder !== ':memory:') this.export(state.id)
   }
-  history(id, last = Number.MAX_SAFE_INTEGER, count = 80, diary = false, after = 0) {
+  history(id, last = Number.MAX_SAFE_INTEGER, count = 80, diary = false, after = 0, player) {
     const types =
       diary === true ? Object.values(channels).flat() : Object.hasOwn(channels, diary) ? channels[diary] : []
     if (diary && !types.length) throw new Error('Lista de diário inválida.')
@@ -150,24 +183,26 @@ export class Archive {
       .prepare(
         'SELECT entry FROM events WHERE run=? AND seq<? AND seq>?' +
           filter +
+          (player ? " AND (type='sinal' OR COALESCE(json_extract(entry,'$.dados.orbe'),1)=?)" : '') +
           ' ORDER BY seq ' +
           (after ? 'ASC' : 'DESC') +
           ' LIMIT ?',
       )
-      .all(id, last, after, ...types, count)
+      .all(id, last, after, ...types, ...(player ? [player] : []), count)
     return (after ? rows : rows.reverse()).map((r) => JSON.parse(r.entry))
   }
   // A recordação consulta somente os registros sensoriais originais.
-  sensory(id, first, before = 0) {
+  sensory(id, first, before = 0, player = 1) {
     const sql =
-      "SELECT entry FROM events WHERE run=? AND seq<? AND type='contexto' AND json_extract(entry,'$.dados.endpoint')='decisions' ORDER BY seq "
+      "SELECT entry FROM events WHERE run=? AND seq<? AND type='contexto' AND json_extract(entry,'$.dados.endpoint')='decisions'" +
+      " AND COALESCE(json_extract(entry,'$.dados.orbe'),1)=? ORDER BY seq "
     const order = first ? 'ASC LIMIT 1' : before ? 'DESC LIMIT 1' : 'DESC LIMIT 1 OFFSET 1'
-    const row = this.db.prepare(sql + order).get(id, before || Number.MAX_SAFE_INTEGER)
+    const row = this.db.prepare(sql + order).get(id, before || Number.MAX_SAFE_INTEGER, player)
     if (!row) return null
     const { n, dados } = JSON.parse(row.entry)
     const [text, picture] = dados.entrada.state
     const { agora, percurso } = JSON.parse(typeof text === 'string' ? text : text.text)
-    return { n, agora, percurso, picture }
+    return { n, agora, percurso, picture, orbe: player }
   }
   budget() {
     const today = date().slice(0, 10)
@@ -185,6 +220,9 @@ export class Archive {
     }
   }
   reserve(state, model, cause, reserved, context) {
+    // A chamada da rede só parte após a reserva. O último checkpoint
+    // já contém a divisão das regiões, mesmo se a reserva for recusada.
+    if (this.writer) return this.save(state, [], null, { reserve: [model, cause, reserved, context] })
     return this.transaction(() => {
       const { used, held, limit } = this.budget()
       if (money(used + held + reserved) > limit) return null
@@ -199,13 +237,14 @@ export class Archive {
       return id
     })
   }
-  finishCall(state, id, receipt, events) {
+  finishCall(state, id, receipt, events, batch) {
+    if (this.writer) return this.save(state, events, null, { settle: [id, receipt] })
     this.transaction(() => {
       this.db
         .prepare('UPDATE charges SET cost=?,input=?,output=? WHERE id=? AND run=?')
         .run(receipt.custoUSD, receipt.entrada, receipt.saida, id, state.id)
       this.usageRevision++
-      this.write(state, [{ type: 'uso', data: { id, ...receipt } }, ...events])
+      this.write(state, [{ type: 'uso', data: { id, ...receipt } }, ...events], null, batch)
     })
   }
   list() {
@@ -268,6 +307,8 @@ export class Archive {
     renameSync(file + '.tmp', file)
   }
   close() {
+    this.drain()
     this.db.close()
+    return this.writer?.terminate()
   }
 }

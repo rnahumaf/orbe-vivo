@@ -4,7 +4,7 @@ import { act, advance, interrupt } from '../src/body.js'
 import { requestDecision, selectDecision } from '../src/mind.js'
 import { create, look, object, restoreEnvironment, sense } from '../src/world.js'
 import { locaisDeTrabalho } from '../src/field.js'
-import { blocked, cell, dist, UNIT } from '../public/land.js'
+import { door, blocked, cell, dist, UNIT } from '../public/land.js'
 
 function field() {
   const s = create(83)
@@ -47,8 +47,8 @@ function decide(s, overrides, compact = true) {
 }
 test('O Jev compartilha condições, distingue alvos e não pede aproximação de algo já ao alcance', () => {
   const s = field()
-  const close = object(s, 'chapa', 166, 211)
-  const other = object(s, 'chapa', 202, 211)
+  const close = object(s, 'chapa', 166, 211, false, 2)
+  const other = object(s, 'chapa', 202, 211, false, 2)
   const estrutura = object(s, 'ruina', 125, 202)
   const req = requestDecision(s, true)
   const q = req.body.questions
@@ -158,7 +158,7 @@ test('Um contato sucessivo pode contornar uma barreira, com trajetória, tempo e
   assert.equal(s.wake, 'Fim do desvio por reflexo')
   assert.ok(s.distance > 2 && s.distance <= 3.001)
   assert.ok(dist(start, s.body) > UNIT)
-  assert.ok(s.t > 6 && s.body.bateria < 100)
+  assert.ok(s.t > 1 && s.t < 6 && s.body.energiaUsadaJ > 0)
   assert.ok(log.some((e) => e.type === 'trecho_planejado'))
   assert.equal(log.filter((e) => e.type === 'decisao').length, 1)
 })
@@ -171,7 +171,7 @@ test('Uma exploração tem um só turno e uma imagem, e desvia sem atravessar ob
   finish(s, emit, () => assert.equal(blocked(s, s.body), null))
   assert.equal(s.wake, 'Destino alcançado')
   assert.ok(Math.abs(s.distance - 8) < 0.01)
-  assert.ok(s.t > 20)
+  assert.ok(s.t >= 8 / 3 && s.t < 20)
   assert.equal(s.turn, 1)
   assert.equal(events.filter((e) => e === 'trecho_planejado').length, 7)
   const state = requestDecision(s).body.state
@@ -180,13 +180,13 @@ test('Uma exploração tem um só turno e uma imagem, e desvia sem atravessar ob
 })
 test('Um contêiner só desperta ao entrar em vista. A memória não atualiza o mundo oculto', () => {
   const s = field()
-  const abrigo = object(s, 'conteiner', 241, 202)
+  const abrigo = object(s, 'conteiner', 32, 211)
   assert.equal(sense(s).marcosLembrados.length, 0)
-  act(s, { ...walk, acordar: 'marco' }, noop)
+  act(s, { ...walk, direcao: 'O', acordar: 'marco' }, noop)
   finish(s)
   assert.equal(s.wake, 'Ponto de referência à vista')
-  assert.ok(dist(s.body, abrigo) <= 66)
-  s.body.x = 140
+  assert.ok(dist(s.body, door(abrigo)) <= 66)
+  s.body.x = 180
   look(s)
   const obs = sense(s)
   assert.equal(obs.objetos.length, 0)
@@ -217,7 +217,7 @@ test('Solo oco rende um único material. É possível guardá-lo em um contêine
   delete s.soil[cell(o.x, o.y)]
   dig()
   assert.equal(events.filter((e) => e.type === 'achado').length, 1)
-  const abrigo = object(s, 'conteiner', s.body.x + 24, s.body.y)
+  const abrigo = object(s, 'conteiner', s.body.x - 60, s.body.y + 9)
   act(s, decide(s, { ato: 'depositar' }), emit)
   assert.equal(abrigo.estoque[0].id, o.id)
   assert.equal(s.body.items.length, 0)

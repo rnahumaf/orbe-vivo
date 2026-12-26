@@ -25,10 +25,6 @@ export function faseVegetal(o, agua) {
 export function caracterizar(s, o, silvestre = false) {
   const n = noise(o.x, o.y, s.seed + 827)
   if (o.type === 'ruina') o.variante = Math.floor(n * ruinas.length)
-  if (o.type === 'monte') {
-    o.camadas = 3 + Math.floor(n * 5)
-    o.radius = 13 + o.camadas * 1.6
-  }
   if (o.type === 'conteiner') o.estoque = []
   if (o.type === 'pilha') o.carga = 24 + Math.floor(n * 22)
   if (gerador(o)) o.carga = 0
@@ -42,8 +38,9 @@ export function caracterizar(s, o, silvestre = false) {
   return o
 }
 export function appearance(o) {
+  if (o.name) return o.name + ' · ' + description[o.type]
   if (o.type === 'ruina') return ruinas[o.variante] ?? description.ruina
-  if (o.type === 'monte') return `Morro de detritos · ${o.camadas} camadas`
+  if (o.type === 'monte') return 'Pilha de detritos'
   if (vivo(o)) return `${description[o.type]} · ${especies[o.especie]}`
   return o.perfil?.forma ?? description[o.type]
 }

@@ -12,6 +12,7 @@ export function paisagemLocal(canvas) {
   function pintar(lote, quadro, sombra = false, silhueta = false) {
     const { centro, largura, altura, atmosfera, camera } = quadro
     const { dia, sol } = atmosfera
+    const [lens, base, distance] = quadro.lente ?? [Infinity, 0, Infinity]
     const [c, s, sen, cos] = camera
     const [lx, ly] = sol, inv = 1 / Math.hypot(lx, ly, 1)
     const dados = lote.data, pixels = imagem.data
@@ -22,15 +23,21 @@ export function paisagemLocal(canvas) {
     for (let i = inicio; i < lote.count * v; i += 3 * v) {
       const tipo = Math.floor(dados[i + 12])
       if (sombra && tipo === material.solo) continue
+      let clipped = false, far = 0
       for (let j = 0; j < 3; j++) {
-        const k = i + j * v, z = dados[k + 2]
+        const k = i + j * v, z = dados[k + 2] - base
         const x = dados[k] - centro.x - (sombra ? lx * z : 0)
         const y = dados[k + 1] - centro.y - (sombra ? ly * z : 0)
         const dy = -s * x + c * y
-        projetado[j * 3] = w / 2 + (c * x + s * y) * sx
-        projetado[j * 3 + 1] = h / 2 + (dy * sen - (sombra ? 0 : z * cos)) * sy
-        projetado[j * 3 + 2] = dy * cos + (sombra ? 0.01 : z * sen)
+        const depth = dy * cos + (sombra ? 0.01 : z * sen)
+        const ratio = quadro.lente ? lens / (distance - depth) : 1
+        if (ratio < 0 || ratio > lens / 0.4) clipped = true
+        far += Math.hypot(x, y) / 3
+        projetado[j * 3] = w / 2 + (c * x + s * y) * sx * ratio
+        projetado[j * 3 + 1] = h / 2 + (dy * sen - (sombra ? 0 : z * cos)) * sy * ratio
+        projetado[j * 3 + 2] = quadro.lente ? ratio : depth
       }
+      if (clipped) continue
       const [ax, ay, az, bx, by, bz, cx, cy, cz] = projetado
       const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx))), x1 = Math.min(w - 1, Math.floor(Math.max(ax, bx, cx)))
       const y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy))), y1 = Math.min(h - 1, Math.floor(Math.max(ay, by, cy)))
@@ -42,7 +49,9 @@ export function paisagemLocal(canvas) {
       const luz = clamp((lx * dados[i + 3] + ly * dados[i + 4] + dados[i + 5]) * inv, 0, 1)
       const ao = dados[i + 12] - tipo
       const ganho = tipo === material.luz ? 1.13 : (0.53 + luz * 0.74) * ao * (0.53 + 0.48 * dia)
-      const r = 255 * ganho * dados[i + 8], g = 250 * ganho * dados[i + 9], b = 248 * ganho * dados[i + 10]
+      const haze = atmosfera.atmosfera ? 1 - Math.exp(-2.3 * (far / ((distance ? 320 : 190) * (1 - 0.71 * atmosfera.neblina))) ** 2) : 0
+      const channel = (j) => 255 * ((1 - haze) * ganho * dados[i + 8 + j] + haze * (atmosfera.atmosfera?.[j] ?? 0))
+      const r = channel(0), g = channel(1), b = channel(2)
       for (let y = y0; y <= y1; y++) {
         let a = (x0 - cx) * dxA + (y - cy) * dyA
         let b1 = (x0 - cx) * dxB + (y - cy) * dyB
@@ -105,7 +114,7 @@ export function paisagemLocal(canvas) {
     pintar(animados, quadro, false, true)
     pintar(animados, quadro)
     alvo.putImageData(imagem, 0, 0)
-    ctx.fillStyle = '#172326'
+    ctx.fillStyle = atmosfera.atmosfera ? 'rgb(' + atmosfera.atmosfera.map((k) => 255 * k).join(',') + ')' : '#172326'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(base, 0, 0, canvas.width, canvas.height)
   }

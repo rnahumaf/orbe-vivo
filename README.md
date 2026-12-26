@@ -1,47 +1,93 @@
 # Orbe Vivo
 
-Orbe é um bichinho virtual que pilota um robô de exploração. Entre silos rompidos e morros de detritos, ele procura os últimos sinais de vida vegetal. O desafio é recuperar água e componentes, manter o robô funcionando e cultivar uma segunda geração de plantas.
+O Orbe Vivo simula um planeta seco explorado por robôs solares. Cada jogador controla um orbe por rádio. O piloto local explora a superfície, reage a obstáculos e tenta se abrigar antes de chuvas e tempestades de areia. A exploração funciona sem chave de API.
 
-## Primeira missão no Windows
+## Jogar online
 
-Use [Node.js 22.16 ou posterior](https://nodejs.org/) e uma [chave do OpenRouter](https://openrouter.ai/settings/keys) com acesso aos modelos. O servidor usa os módulos do próprio Node.js.
+Abra [a estação de teste](https://orbe-vivo.rnahumaf.workers.dev/) no computador ou no Safari do iPhone. Escolha um nome, cole o convite em **Código de acesso** e use **Criar conta**. Guarde o código pessoal que a estação gera. Ao retornar, use esse código pessoal com **Entrar**. A sala comporta dois jogadores. Cada conta controla um orbe.
 
-- **Aplicativo instalado:** abra **Orbe Vivo** pelo menu Iniciar. A janela requer o .NET Desktop Runtime 8 e o Microsoft Edge WebView2.
-- **Navegador:** com o aplicativo fechado, execute `npm start` no PowerShell e abra [127.0.0.1:48576](http://127.0.0.1:48576/). As duas formas de acesso compartilham a porta e o banco de dados.
+A primeira imagem leva cerca de 15 segundos. O recibo do orbe leva pelo menos 30 segundos a partir do envio. Se o sinal cair, mantenha a aba aberta para que a estação recupere os envios pendentes. O piloto continua no planeta.
 
-1. Explore a prévia gratuita. A superfície começa às 8h, com 4,2% de oxigênio e solo quase seco.
-2. Em **Orçamento**, confira a meta inicial de US$ 5 por mês, escolha o modelo de linguagem e clique em **Conectar**. Se já configurou a chave no ambiente, deixe o campo em branco.
-3. Clique em **Iniciar missão**. A partir daí, o app pode gerar cobranças reais. Sugira algo como “Você consegue preparar dois canteiros antes de retirar um broto?”. O Orbe decide como agir.
+## Testar o planeta compartilhado localmente
 
-**Atualização de uma vida antiga:** ao abrir o servidor pela primeira vez nesta versão, o programa arquiva o estado anterior no evento `transicao_mundo`. O mapa, o corpo, os pertences e as tarefas recomeçam. O histórico, as lembranças, as mensagens, a numeração e os gastos permanecem. Antes de atualizar, você pode copiar `%LOCALAPPDATA%\OrbeVivo` com o app fechado.
+Com Node.js e npm, execute no diretório do projeto
 
-## Do pátio à primeira muda
+```powershell
+npm ci
+npm run init:cloud
+npm run dev:cloud
+```
 
-1. **Recuperar materiais.** Vasculhar um morro consome uma camada; cavar expõe terra. Sucata rende chapa e fio. Carcaças também fornecem circuito e peça de reposição. Clique em **Mala** ou **Pinças** para consultar a carga, as receitas e o manual.
-2. **Garantir energia e abrigo.** Pilhas e geradores recarregam a bateria. O painel solar depende de luz e a turbina freia nas rajadas extremas. Contêineres protegem o robô de areia, chuva e vento e guardam objetos. Uma peça de reposição permite reparar o chassi e reduzir a oxidação.
-3. **Preparar o cultivo.** Cada canteiro exige terra escavada, uma ampola de água e substrato. Um condensador pode recolher orvalho à noite e água nas tempestades. A estufa reduz a evaporação e protege os canteiros próximos.
-4. **Transportar e plantar.** Uma cápsula na carga protege as raízes por três minutos após a extração. Sem proteção, o vigor cai rapidamente, sobretudo em movimento. Plante em canteiro livre com pelo menos 24% de umidade.
-5. **Acompanhar a próxima geração.** Mantenha a matriz iluminada e hidratada. Para proliferar, ela precisa amadurecer, completar o ciclo de crescimento, ter pelo menos 70% de vigor e encontrar outro canteiro livre a até 1,125 m, com 30% de umidade ou mais. O diário registra o descendente quando o robô o avista.
+Abra [127.0.0.1:8787](http://127.0.0.1:8787/) em dois perfis de navegador. Escolha um nome, clique em **Criar conta** e guarde o código de acesso. Para retomar, use **Entrar** com o mesmo nome e código. A sala comporta duas contas permanentes. Abrir a mesma conta em outra aba transfere o controle. Sair encerra a sessão e deixa o piloto no planeta.
 
-## Mapa e diário
+No computador, abra **Comandos do orbe** no rádio lateral. Em telas estreitas, alterne **Rádio** e **Comandos** abaixo da cena. Arraste o terreno com um dedo e use dois para ampliar e girar. O **Observatório** compara as últimas leituras recebidas. O Worker funciona com o piloto de fábrica, sem chaves de IA. O rádio informa quando não há modelo para responder.
 
-- **Superfície** mostra a área gerada para a pessoa. **Memória** mostra o último registro de cada lugar visto pelo Orbe. Passe o ponteiro sobre uma planta para acompanhar vigor, umidade e crescimento. **Depósito** permite inspecionar um contêiner.
-- Arraste o mapa, use a roda para ampliar e o botão direito ou `Shift` + arrasto para girar e inclinar. `Q`/`E` giram, `R`/`F` inclinam. Clique nos graus para restaurar a orientação e em **Localizar** para voltar a seguir o robô.
-- **Solo**, **Sinais** e **Térmica** mostram os sensores. **Percurso** agrupa observações por local e horário. A câmera da pessoa é independente das decisões do Orbe.
-- **Conversa** reúne mensagens, descobertas e contatos com a estação orbital Aurora. **Decisões** exibe as escolhas do Jev. **Percepções** mostra as leituras atuais e as anotações do robô. Clique num registro para expandi-lo ou role para cima e use **Voltar ao vivo** para retomar o acompanhamento.
-- **Mover robô**, **Adicionar** e **Enviar pilha** permitem intervir. Carinho e cócegas afetam a alegria. **Som** ativa o áudio ambiente.
+Os comandos e mensagens levam cerca de 15 s para alcançar o orbe. O retorno leva mais 15 s. A estação mostra a idade da imagem, o estado do sinal e o recibo. A tempestade pode interromper a transmissão. O piloto continua trabalhando.
 
-## Pausa e histórico
+O endereço 127.0.0.1 só atende o computador local. No iPhone, use o endereço HTTPS da estação online. Veja [publicação, limites e custos da sala](docs/cloudflare.md). O planeta do Worker e as missões do servidor Windows usam bancos independentes.
 
-Sem bateria, o robô desliga e aguarda energia de emergência. O tempo continua passando. Use **Reiniciar com pilha** para ajudar. Se a integridade chegar a zero, a missão termina.
+## Abrir no Windows
 
-Ao fechar a janela, o app pausa e salva a missão. No navegador, use **Pausar** antes de sair e `Ctrl+C` para encerrar o servidor. Sem consultas de estado por 15 segundos, o servidor pausa automaticamente. Uma chamada em andamento ainda pode gerar custo. A missão reabre pausada.
+Use [Node.js 22.16 ou posterior](https://nodejs.org/). O servidor usa os módulos do próprio Node.js.
 
-**Histórico → Novo mundo** encerra a missão após confirmação. **Exportar JSON** também funciona com uma missão ativa. O banco `orbe.sqlite` e os arquivos finais `run-*.json` ficam em `%LOCALAPPDATA%\OrbeVivo`. Esses registros contêm conversas e imagens sensoriais em texto aberto. Para verificar a sequência e os hashes do JSON original:
+- Para jogar no navegador, execute `npm start` e abra [127.0.0.1:48576](http://127.0.0.1:48576/).
+- Para usar a versão instalada, abra **Orbe Vivo** no menu Iniciar. A janela requer o .NET Desktop Runtime 8 e o Microsoft Edge WebView2. As duas formas de acesso compartilham a porta e o banco. Use uma de cada vez.
+
+Clique em **Iniciar missão** para sair do pátio com o piloto ativo. **Frear** interrompe a navegação. Abra **Comandos do orbe**, ajuste as duas rodas na lateral e envie um **Pulso** de um segundo. Potências iguais fazem o orbe seguir em frente. Potências opostas de mesmo módulo fazem o chassi girar no lugar. **Automático** devolve o controle ao piloto.
+
+## Experimentar a encosta
+
+Com a porta livre, execute `node server.js --demonstracao` e abra o [aplicativo local](http://127.0.0.1:48576/). Essa missão usa uma amostra fixa em memória. Fechar o servidor descarta o ensaio e mantém intactas as missões do disco.
+
+1. Inicie a missão. O orbe começa freado. Aumente o zoom duas vezes para observar a carga e as rodas.
+2. Em **Pinças e carga**, segure o **Sensor de pressão** e engate a chapa **Dissipador** (0,64 kg). Cada seleção já envia um comando.
+3. Com as duas rodas a 80%, envie um pulso. Observe o rastro da chapa entre os sulcos dos pneus. Desengate.
+4. Empilhe o sensor sobre a **Biela**. As referências das peças aparecem no menu e na inspeção pelo ponteiro. Experimente o apoio central ou a borda.
+5. A primeira frente de areia chega pouco depois das 8h02. O piloto tenta voltar ao abrigo antes da rajada, inclusive sob freio. A segurança depende da potência disponível e do caminho até a porta. Acompanhe o aviso, a mudança de rumo e a entrada em **Conversa**.
+
+Com `node server.js --estacao`, a instalação de ensaio oferece um eixo, uma plataforma vertical e uma guia horizontal interligados. Use **Mover junta** em **Pinças e carga**. Observe a leitura de deslocamento e consulte o gráfico em **Observatório**.
+
+## Explorar em equipe no servidor Windows
+
+O anfitrião abre **Equipe** e gera um convite individual. O link vale cinco minutos e permite uma entrada. Cada aba convidada guarda a credencial da missão na sessão. Recarregar a aba mantém o orbe. Fechá-la pode perder o acesso. A equipe comporta oito orbes, incluindo o anfitrião. O painel mostra a distância de cada membro e os sinais raros transmitidos por rádio.
+
+Por padrão o acesso fica neste computador. Para receber outros computadores em uma rede privada de confiança, informe o IPv4 da interface do anfitrião antes de iniciar o servidor. Substitua o endereço de exemplo pelo seu.
+
+```powershell
+$env:ORBE_LAN = '192.168.1.20'
+npm start
+```
+
+O anfitrião abre o endereço local. Os convidados usam os links do painel. O modo em rede usa HTTP sem criptografia. Evite redes públicas, encaminhamento de portas e chaves de serviço nesse modo.
+
+## Observar e construir
+
+- Em **Superfície**, arraste para mover a câmera e use a roda para ampliar. Gire e incline com o botão direito, `Shift` + arrasto, `Q`/`E` ou `R`/`F`. Clique nos graus para restaurar a orientação e em **Localizar** para seguir o orbe.
+- **Visor 1ª pessoa** usa a câmera da cabeça, com campo horizontal de 95°. **Memória** mostra observações anteriores. **Solo**, **Sinais** e **Térmica** mostram leituras. Em **Percurso**, consulte o horário e os eventos por local.
+- O sensor distingue até dez objetos por leitura e estima a composição do restante. Use **Ler próximos sinais da área** ou examine de novo uma pilha. Vasculhar retira uma peça física por vez. Para abrir galerias, escave terra livre e insira a sonda no poço. Recolha a sonda antes de mover o chassi.
+- No **Observatório**, clique em **Mala** ou **Pinças** para consultar a carga. Solte, arraste, una ou fixe peças próximas. Peso, inclinação, vento, atrito e apoio alteram o resultado. Um objeto pode tombar quando outro orbe retira a base.
+- Monte um controlador com circuito e fio. Combine o controlador com chapa, peça de reposição e bateria recuperada para montar um minirrobô. Programe rumo, distância, intervalo e trajetória. As fotos e leituras chegam em **Conversa** enquanto houver energia e alcance de rádio.
+- O orbe principal depende da luz. A poeira reduz potência e alcance visual. Limpe o painel e os sensores quando puder. Sem luz suficiente, o robô aguarda o sol. Os contêineres têm painel externo e depósito. Uma peça de reposição permite reparar o chassi.
+
+## Recuperar a vegetação
+
+Cave terra livre, recolha água e obtenha substrato antes de preparar um canteiro. O condensador recolhe orvalho à noite e chuva durante tempestades. A estufa reduz a evaporação. Uma cápsula protege as raízes por três minutos após a extração. Plante em canteiro livre com pelo menos 24% de umidade.
+
+Para proliferar, a matriz precisa amadurecer, completar o ciclo de crescimento, ter pelo menos 70% de vigor e encontrar outro canteiro livre a até 1,125 m, com pelo menos 30% de umidade. O diário registra o descendente quando o robô o avista.
+
+## Planejar, pausar e exportar
+
+No servidor Windows, conecte uma chave do OpenRouter em **Orçamento** para conversar. Escolha **Conversa** para obter uma resposta, ou **Planejamento** para permitir propostas de ações e ajustes. Uma consulta pode gerar cobrança. A meta inicial de US$ 5 mensais é compartilhada. Veja [modelos, custos e privacidade](docs/provedores.md).
+
+A missão continua mesmo com todas as abas fechadas enquanto o servidor estiver ativo. **Pausar** interrompe o mundo para todos. Use `Ctrl+C` para encerrar o servidor. A janela instalada encerra seu próprio servidor ao fechar. Uma missão recuperada reabre pausada. **Histórico → Novo mundo** encerra a missão após confirmação.
+
+O banco `orbe.sqlite` e os relatórios finais `run-*.json` ficam em `%LOCALAPPDATA%\OrbeVivo`. **Exportar JSON** fica disponível depois do encerramento e do tempo de transmissão final. Conversas, leituras e imagens ficam em texto aberto. Para conferir a sequência e os hashes de um relatório original, execute
 
 ```powershell
 node .\src\audit.js "$env:LOCALAPPDATA\OrbeVivo\run-000001.json"
 ```
+
+Missões da versão 2 conservam o mapa, os recursos, o inventário e o histórico. A migração troca o sistema de energia, atualiza o piloto e materializa as camadas restantes das pilhas. Para registros anteriores sem versão de superfície, o evento `transicao_mundo` guarda o estado antigo e a exploração recomeça com novo corpo e mapa. As lembranças, mensagens, contadores e despesas permanecem.
 
 ## Desenvolvimento
 
@@ -55,8 +101,12 @@ Com o SDK do .NET 8 ou superior e o Inno Setup 6, gere o instalador por usuário
 
 O resultado é `Instalar-OrbeVivo.exe` nessa pasta. A desinstalação preserva os dados das missões.
 
-Veja [Simulação e memória](docs/concepcao.md) e [Modelos, custos e privacidade](docs/provedores.md).
+Consulte [simulação e memória](docs/concepcao.md), [validação de campo](docs/validacao.md) e [lista de correções](docs/correcoes.md).
+
+Os sons de campo estão em `public/expedicao.mp3`. As gravações de motores, superfícies, pinças, impactos, vento e rádio foram geradas com Sound e preparadas para reprodução local.
 
 ## Licença
 
 Código sob licença [MIT](LICENSE) © 2026 Rodrigo Nahum. Texturas [Brown Mud Rocks 01](https://polyhaven.com/a/brown_mud_rocks_01) e [Aerial Asphalt 01](https://polyhaven.com/a/aerial_asphalt_01), de Rob Tuytel, sob [CC0 no Poly Haven](https://polyhaven.com/license).
+
+A superfície e as estruturas também usam os materiais [Sandy Gravel](https://polyhaven.com/a/sandy_gravel), de Charlotte Baglioni, e [Rusty Metal Sheet](https://polyhaven.com/a/rusty_metal_sheet), de Amal Kumar. A malha de cascalho deriva de [Rock 07](https://polyhaven.com/a/rock_07), de Jenelle van Heerden, com redução de vértices para instanciamento. Esses três assets têm [licença CC0](https://polyhaven.com/license).

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { create, look, object } from '../src/world.js'
-import { act } from '../src/body.js'
+import { act, advance } from '../src/body.js'
 import { MeshBatch, material, medidasConteiner, VERTEX_STRIDE } from '../public/geometria.js'
 import { buildWorldMeshes, emitirObjeto } from '../public/mesh3d.js'
 import { robo3D } from '../public/robo3d.js'
@@ -24,9 +24,9 @@ function vertices(lote, filtro = () => true) {
 }
 const emissivo = (v) => Math.floor(v[12]) === material.luz
 
-test('O robô se apoia no relevo. Levantar o chassi, mover as esteiras e carregar a mala alteram a malha', () => {
+test('O robô se apoia no relevo. Os eixos giram independentemente e a mala acompanha o volume', () => {
   const s = create(20)
-  Object.assign(s.body, { x: 0, y: 0, z: 7 })
+  Object.assign(s.body, { x: 0, y: 0, z: 7, angle: Math.PI / 2 })
   s.plan = { kind: 'deslocamento', points: [{ x: 0, y: 16 }], cursor: 0 }
   const parado = robo(s)
   assert.ok(parado.count > 0)
@@ -35,46 +35,51 @@ test('O robô se apoia no relevo. Levantar o chassi, mover as esteiras e carrega
     assert.ok(v.every(Number.isFinite))
     assert.ok(Math.abs(Math.hypot(v[3], v[4], v[5]) - 1) < 1e-5)
   }
-  const esteiras = (lote) => vertices(lote, (v) => Math.floor(v[12]) === material.borracha)
-  const apoio = (lote) => Math.min(...esteiras(lote).map((v) => v[2]))
+  const rodas = (lote) => vertices(lote, (v) => Math.floor(v[12]) === material.borracha)
+  const apoio = (lote) => Math.min(...rodas(lote).map((v) => v[2]))
   assert.ok(Math.abs(apoio(parado) - 7) < 0.05)
-  assert.notDeepEqual(esteiras(robo(s, 0.4)), esteiras(parado))
-  const topoMala = (lote) => Math.max(...vertices(lote, (v) => v[1] < -5 && Math.abs(v[0]) < 3).map((v) => v[2]))
+  s.body.spinL = 0.4
+  assert.notDeepEqual(rodas(robo(s)), rodas(parado))
+  assert.deepEqual(rodas(robo(s)).filter((v) => v[0] < 0), rodas(parado).filter((v) => v[0] < 0))
+  const topoMala = (lote) => Math.max(...vertices(lote, (v) => v[1] < -4.97 && Math.abs(v[0]) < 3).map((v) => v[2]))
   s.body.items = Array.from({ length: 7 }, () => ({ type: 'sucata' }))
   assert.ok(topoMala(robo(s)) > topoMala(parado) + 1)
   s.body.bagWorn = false
   assert.equal(topoMala(robo(s)), -Infinity)
-  s.body.held = true
-  assert.ok(Math.abs(apoio(robo(s)) - 10) < 0.05)
+  const mesh = vertices(parado)
+  const altura = Math.max(...mesh.map((v) => v[2])) - apoio(parado)
+  const largura = 2 * Math.max(...rodas(parado).map((v) => v[0]))
+  assert.ok(Math.abs(altura / 16 - 0.8) < 0.02)
+  assert.ok(Math.abs(largura / 16 - 0.5) < 0.02)
 })
 
-test('As pinças trabalham viradas para o alvo. A sinalização de carga diminui e se apaga no desligamento', () => {
+test('As pinças trabalham viradas para o alvo. Os sensores se apagam no desligamento', () => {
   const s = create(23)
   Object.assign(s.body, { x: 0, y: 0 })
   const acesas = vertices(robo(s), emissivo)
-  s.body.bateria = 10
-  const alerta = vertices(robo(s), emissivo)
-  assert.ok(alerta.length > 0 && alerta.length < acesas.length)
-  assert.ok(alerta.some((v) => v[8] > 0.95 && v[9] < 0.4))
+  assert.ok(acesas.length > 0)
+  s.body.items.push({ type: 'fio', pinca: 1 })
+  assert.ok(vertices(robo(s)).length > vertices(robo(create(23))).length)
+  s.body.items = []
   for (const kind of ['escavação', 'desmontagem']) {
     s.plan = { kind, ponto: { x: 16, y: 0 } }
     const alturaPincas = (t) => {
       s.t = t
-      const pontas = vertices(robo(s), (v) => v[0] > 7.5)
-      assert.ok(pontas.some((v) => v[1] < -4) && pontas.some((v) => v[1] > 4))
+      const pontas = vertices(robo(s), (v) => v[0] > 6.7)
+      assert.ok(pontas.some((v) => v[1] < -3) && pontas.some((v) => v[1] > 3))
       return Math.min(...pontas.map((v) => v[2]))
     }
-    assert.ok(alturaPincas(Math.PI / 10) < alturaPincas(3 * Math.PI / 10) - 1)
+    assert.ok(alturaPincas(Math.PI / 12) < alturaPincas(Math.PI / 4) - 1)
   }
   s.plan = null
   s.body.desligado = true
   assert.equal(vertices(robo(s), emissivo).length, 0)
 })
 
-test('No contêiner o teto sai de cena e o robô cabe entre a carga, o piso e as paredes, mesmo durante um carinho', () => {
+test('No contêiner o teto sai de cena e o robô cabe entre a carga, o piso e as paredes', () => {
   const s = create(37)
   s.items = []
-  const abrigo = object(s, 'conteiner', 135, 171)
+  const abrigo = object(s, 'conteiner', 100, 180)
   const { piso, lateral, giro, altura } = medidasConteiner
   const limites = { x: 100, y: 140, width: 65, height: 65 }
   const teto = (aberto) => {
@@ -82,7 +87,7 @@ test('No contêiner o teto sai de cena e o robô cabe entre a carga, o piso e as
     return Math.max(...vertices(lote).map((v) => v[2]))
   }
   assert.ok(teto() > altura)
-  assert.equal(teto(abrigo.id), altura)
+  assert.equal(teto(abrigo.id), Math.fround(altura))
   const caixas = new MeshBatch()
   emitirObjeto(caixas, abrigo, { corte: true })
   const vazio = caixas.count
@@ -93,14 +98,15 @@ test('No contêiner o teto sai de cena e o robô cabe entre a carga, o piso e as
   const bordaCarga = Math.max(...vertices(caixas).slice(vazio).map((v) => local(v).x))
   assert.ok(Number.isFinite(bordaCarga))
   act(s, { ato: 'entrar', alvo: 'v' + abrigo.id }, () => {})
+  assert.equal(s.plan.kind, 'passagem')
+  advance(s, 6, () => {})
   assert.equal(s.body.inside.id, abrigo.id)
-  assert.equal(teto(), altura)
-  s.care = { kind: 'carinho', at: 0 }
+  assert.equal(teto(), Math.fround(altura))
   for (const t of [0, 0.4, 1.2]) {
     s.t = t
     for (const v of vertices(robo(s))) {
       const { x, y } = local(v)
-      assert.ok(x > bordaCarga && x < 11)
+      assert.ok(x > bordaCarga && x < medidasConteiner.frente - 0.6)
       assert.ok(Math.abs(y) < lateral - 0.6)
       assert.ok(v[2] >= piso && v[2] < altura - 0.27)
     }

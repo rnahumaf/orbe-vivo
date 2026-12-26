@@ -8,7 +8,7 @@ const componentes = {
   residuo: ['substrato'],
   painel_solar: ['chapa', 'circuito'],
   turbina_eolica: ['chapa', 'fio', 'peca'],
-  condensador: ['chapa', 'fio'],
+  condensador: ['chapa', 'fio', 'platina'],
   estufa: ['circuito', 'chapa'],
   conteiner: ['chapa', 'chapa', 'peca'],
 }

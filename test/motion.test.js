@@ -1,3 +1,4 @@
+import { compact } from '../src/piles.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Tracking } from '../public/camera.js'
@@ -31,12 +32,22 @@ test('A câmera cede espaço ao corpo e depois desliza entre posições observad
   track.receive(paused, 1200)
   const still = track.frame(1200, paused)
   assert.deepEqual(track.frame(1500, paused), still)
-  const carry = { ...sample(230, 2), body: { x: 230, y: 99, held: true } }
+  const carry = { ...sample(230, 2), body: { x: 230, y: 99 } }
   track.receive(carry, 1600)
   assert.equal(track.frame(1600, carry).body.x, 230)
   const other = { ...sample(13, 0), sceneId: 2 }
   track.receive(other, 1640)
   assert.equal(track.frame(1640, other).center.x, 13)
+})
+
+test('um recibo novo não reduz a janela entre duas capturas do rádio', () => {
+  const track = new Tracking()
+  const sample = (t, x) => ({ sceneId: 1, t, body: { x, y: 70 } })
+  track.receive(sample(0, 0), 0)
+  track.receive(sample(0, 0), 142)
+  track.receive(sample(0.2, 5), 200)
+  assert.ok(track.sample(350).x < 5)
+  assert.equal(track.sample(440).x, 5)
 })
 
 test('Uma aproximação menor que a precisão das coordenadas termina sem criar um percurso vazio', () => {
@@ -63,6 +74,8 @@ test('Pontos repetidos no início de uma volta não cancelam o percurso até a o
   const start = s.plan.points[0]
   s.plan.points.splice(1, 0, start, start)
   advance(s, 0.1, emit)
+  assert.ok(s.body.spinL * s.body.spinR < 0)
+  advance(s, 0.2, emit)
   assert.ok(s.distance > 0)
   for (let i = 0; i < 120 && s.plan; i++) advance(s, 0.1, emit)
   assert.ok(s.distance > 0.9)
@@ -83,7 +96,7 @@ test('Um obstáculo em cada lado deixa uma única passagem para o reflexo', () =
   for (let i = 0; i < 150 && s.plan; i++) {
     const start = { ...s.body }
     advance(s, 0.1, emit)
-    assert.ok(dist(s.body, start) <= 0.41)
+    assert.ok(dist(s.body, start) <= 1.801)
     assert.equal(blocked(s, s.body), null)
   }
   assert.equal(s.plan, null)
@@ -103,7 +116,8 @@ test('A resistência permite sair de uma sobreposição, subir detritos e respei
   assert.equal(resistance(s, p, { x: 159.5, y: 171 }), null)
   assert.ok(resistance(s, p, { x: 160.5, y: 171 }))
   s.items = []
-  const topo = object(s, 'monte', 165, 171)
+  for (const x of [162, 168]) for (const y of [168, 174]) object(s, 'fio', x, y)
+  const [topo] = compact(s)
   assert.equal(resistance(s, p, topo), null)
   assert.equal(resistance(s, p, { x: 16000, y: 171 }), 'limite')
 })

@@ -1,0 +1,154 @@
+import { gzipSync, gunzipSync } from 'node:zlib'
+import { channels } from '../src/channels.js'
+import { splitRegions } from '../src/regions.js'
+
+const visible = new Set(Object.values(channels).flat())
+const chunk = 512 * 1024
+const encode = (value) => gzipSync(JSON.stringify(value), { level: 1 })
+export const codec = { encode, decode: (data) => JSON.parse(gunzipSync(data)) }
+
+// Um setor de 8 × 8 regiões costuma caber em uma linha. A coordenada y do
+// atlas ocupa menos de 2²¹ regiões. O índice inteiro dispensa um segundo
+// índice no SQLite. O objeto só hospeda uma missão.
+function sector(key) {
+  const [x, y] = key.split(',').map(Number)
+  return Math.floor(x / 8) * 2 ** 21 + Math.floor(y / 8)
+}
+
+function regional(sql, store) {
+  const individual = new Set()
+  sql.exec('CREATE TABLE IF NOT EXISTS sectors(id INTEGER PRIMARY KEY, names TEXT NOT NULL, data BLOB NOT NULL)')
+  function read(id) {
+    const row = sql.exec('SELECT data FROM sectors WHERE id=?', id).toArray()[0]
+    return row ? codec.decode(Buffer.from(row.data)) : {}
+  }
+  function write(statement, ...args) {
+    store.regionWrites += sql.exec(statement, ...args).rowsWritten
+  }
+  function compress(value) {
+    const json = JSON.stringify(value)
+    const bytes = gzipSync(json, { level: 1 })
+    store.regionInput += Buffer.byteLength(json)
+    store.regionOutput += bytes.length
+    return bytes
+  }
+  return {
+    // connectRegions enumera as chaves ao iniciar e consulta uma por vez.
+    // Cada região antiga migra quando volta a sair da janela ativa.
+    prepare(statement) {
+      return {
+        all(run) {
+          const rows = sql.exec(statement, run).toArray()
+          for (const row of rows) individual.add(row.region)
+          for (const { names } of sql.exec('SELECT names FROM sectors'))
+            for (const region of JSON.parse(names)) rows.push({ region })
+          return rows
+        },
+        get(run, key) {
+          if (!individual.has(key)) return { data: read(sector(key))[key] }
+          const { data } = sql.exec(statement, run, key).toArray()[0]
+          return { data: typeof data === 'string' ? JSON.parse(data) : codec.decode(Buffer.from(data)) }
+        },
+      }
+    },
+    decodeRegion: (region) => region,
+    save(root) {
+      const { removed, regions } = splitRegions(root)
+      const changed = new Map()
+      function edit(key) {
+        const id = sector(key)
+        if (!changed.has(id)) changed.set(id, read(id))
+        return changed.get(id)
+      }
+      for (const key of removed) {
+        if (individual.delete(key)) write('DELETE FROM regions WHERE run=? AND region=?', root.id, key)
+        else delete edit(key)[key]
+      }
+      for (const [key, region] of regions) edit(key)[key] = region
+      for (const [id, group] of changed) {
+        const names = Object.keys(group)
+        const data = names.length && compress(group)
+        if (data && data.length <= 2 * chunk) {
+          write('INSERT OR REPLACE INTO sectors VALUES(?,?,?)', id, JSON.stringify(names), data)
+          continue
+        }
+        write('DELETE FROM sectors WHERE id=?', id)
+        // Um setor muito denso pode ultrapassar o limite de linha do objeto.
+        for (const key of names) {
+          write('INSERT OR REPLACE INTO regions VALUES(?,?,?)', root.id, key, compress(group[key]))
+          individual.add(key)
+        }
+      }
+    },
+  }
+}
+
+export class PlanetStore {
+  constructor(storage) {
+    this.continuous = true
+    this.storage = storage
+    const { sql } = storage
+    this.regionInput = this.regionOutput = this.regionWrites = 0
+    this.db = regional(sql, this)
+    sql.exec('CREATE TABLE IF NOT EXISTS regions(run INTEGER,region TEXT,data BLOB,PRIMARY KEY(run,region))')
+    sql.exec('CREATE TABLE IF NOT EXISTS snapshot(part INTEGER PRIMARY KEY,data BLOB NOT NULL)')
+    const parts = sql.exec('SELECT data FROM snapshot ORDER BY part').toArray()
+    const data = parts.length ? codec.decode(Buffer.concat(parts.map((p) => Buffer.from(p.data)))) : {}
+    this.parts = parts.length
+    this.state = data.state
+    this.through = data.through ?? Date.now()
+    this.events = data.events ?? []
+    this.sequence = data.sequence ?? 0
+    this.usageRevision = 0
+    this.priority = false
+    this.bytes = 0
+    this.writes = 0
+  }
+  start(state) {
+    state.id = 1
+    this.state = state
+  }
+  current() { return this.state }
+  preferences() { return { limit: 0, autonomous: false, generation: false } }
+  budget() { return { limit: 0, groups: [], used: 0, held: 0 } }
+  delivered() { this.priority = true }
+
+  save(state, events) {
+    for (const { type, at, data } of events) {
+      if (!visible.has(type)) continue
+      const { orbe, texto, label, resultado, motivo, fragmento, foto, escolha } = data
+      this.events.push({ tipo: type, segundos: at, n: ++this.sequence,
+        dados: { orbe, texto, label, resultado, motivo, fragmento, foto, escolha } })
+    }
+    if (this.events.length > 512) this.events.splice(0, this.events.length - 512)
+  }
+
+  history(id, before, limit, channel, after, player) {
+    const types = channel === true ? visible : new Set(Object.hasOwn(channels, channel) ? channels[channel] : [])
+    const rows = this.events.filter((e) => types.has(e.tipo) && e.n < before && e.n > after &&
+      (e.tipo === 'sinal' || (e.dados.orbe ?? 1) === player))
+    return after ? rows.slice(0, limit) : rows.slice(-limit)
+  }
+
+  // Uma gravação atômica inclui as regiões que saíram da janela, as filas de
+  // rádio, os recibos, o tempo já simulado e os dois inventários.
+  checkpoint(app, through) {
+    if (!app.s) return
+    app.flush()
+    const { sql } = this.storage
+    this.storage.transactionSync(() => {
+      this.db.save(app.s)
+      const data = encode({ state: app.s, through, events: this.events, sequence: this.sequence })
+      const parts = Math.ceil(data.length / chunk)
+      for (let i = 0; i < parts; i++) {
+        const bytes = data.subarray(i * chunk, (i + 1) * chunk)
+        this.writes += sql.exec('INSERT OR REPLACE INTO snapshot VALUES(?,?)', i, bytes).rowsWritten
+      }
+      if (parts < this.parts) this.writes += sql.exec('DELETE FROM snapshot WHERE part>=?', parts).rowsWritten
+      this.parts = parts
+      this.bytes = data.length
+    })
+    this.through = through
+    this.priority = false
+  }
+}

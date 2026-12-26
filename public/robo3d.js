@@ -1,7 +1,9 @@
-import { bagLoad, clamp } from './land.js'
-import { Montagem, material, medidasConteiner } from './geometria.js'
+import { chassis } from './relief.js'
+import { bagLoad, clamp, hands, medidasConteiner } from './land.js'
+import { Montagem, material, VERTEX_STRIDE } from './geometria.js'
+import { gripSize, part3D } from './parts3d.js'
 
-const grafite = 0x243237, junta = 0x536361, esmalte = 0x29bfa9, claro = 0xfff3cf, cobre = 0xf89a42
+const grafite = 0x243237, claro = 0xfff3cf, cobre = 0xf89a42
 
 export function mala3D(m, itens, noChao = false) {
   const altura = 3.4 + 2.2 * bagLoad(itens).fillRatio
@@ -12,80 +14,104 @@ export function mala3D(m, itens, noChao = false) {
   m.caixa(0, -1.48, altura / 2, 1.6, 0.1, 0.7, claro)
 }
 
-// Eixo Y local para a frente; o visor se move independentemente das esteiras.
-export function robo3D(lote, s, corpo, fase = 0) {
+export function headTurn(s, giro) {
+  if (!s.attention || s.body.desligado || s.ended) return 0
   const p = s.body
-  const desligado = p.desligado || s.ended
-  const acao = s.plan?.kind, proximo = s.plan?.points?.[s.plan.cursor] ?? s.plan?.ponto
-  const tempo = s.t
-  const gesto = !desligado && s.care?.kind, duracao = tempo - (s.care?.at ?? tempo)
-  const pirueta = gesto && s.care.gesture === 'pirueta' ? 2 * Math.PI * duracao / 3.5 : 0
-  const vibracao = gesto === 'cocegas' ? 0.28 * Math.sin(duracao * 18) : 0
-  const olhar = (o) => Math.atan2(p.x - o.x, o.y - p.y)
-  const giro = p.inside ? medidasConteiner.giro : (proximo ? olhar(proximo) : -0.22) + pirueta + vibracao
-  const vertical = p.held ? 10 : p.inside ? medidasConteiner.piso : corpo.z ?? p.z
-  const base = new Montagem(lote, corpo.x, corpo.y, vertical, giro)
-  const tinta = p.oxidacao > 55 ? 0x967058 : esmalte
-  const pulsando = s.care?.gesture === 'luzes' && Math.sin(tempo * 12) > 0
-  const sinal = desligado ? 0x444847 : p.bateria < 20 ? 0xff5329 : pulsando ? 0xffc448 : 0x75ffef
-  const led = desligado ? material.vidro : material.luz
-  const cavando = acao === 'escavação' || acao === 'desmontagem'
-  const alavanca = cavando ? 0.8 + 0.72 * Math.sin(tempo * 5) : 0.1
-  const carroceria = base.junta(0, 0, 0.06 * Math.sin(fase * 2))
-  carroceria.caixa(0, 0, 2, 8.8, 7.6, 2.35, grafite)
-  carroceria.caixa(0, 0, 3.9, 7.9, 7.5, 2.1, tinta)
-  carroceria.caixa(0, 0, 4.92, 8.2, 7.8, 0.44, claro)
-  carroceria.caixa(0, 3.88, 3.9, 4.4, 0.35, 1.15, grafite)
-  for (let i = 0; i < 5; i++) {
-    const ativo = !desligado && p.bateria > 20 * i
-    carroceria.caixa(-1.55 + 0.78 * i, 4.08, 3.9, 0.54, 0.14, 0.62,
-      ativo ? sinal : junta, ativo ? material.luz : material.vidro)
-  }
-  if (p.bagWorn) mala3D(carroceria.junta(0, -4.7, 2.8), p.items)
-  for (const lado of [-1, 1]) {
-    const x = 4.9 * lado
-    const esteira = base.junta(x, 0, 0)
-    esteira.caixa(0, 0, 1.96, 2.9, 8.6, 3.42, grafite, material.borracha)
-    for (const y of [-3.7, 0, 3.7]) {
-      esteira.tubo([-1.5, y, 1.97], [1.5, y, 1.97], 1.95, grafite, 12, material.borracha)
-      esteira.tubo([1.49 * lado, y, 1.97], [1.58 * lado, y, 1.97], 1.32, junta, 10)
-      esteira.tubo([1.58 * lado, y, 1.97], [1.69 * lado, y, 1.97], 0.64, cobre)
-    }
-    for (let i = 0; i < 8; i++) {
-      const y = -4.2 + ((i * 1.05 + fase) % 8.4)
-      esteira.caixa(0, y, 3.87, 3.1, 0.62, 0.31, 0x435052, material.borracha)
-    }
-    carroceria.caixa(x, 0, 4.33, 2.98, 7.9, 0.55, tinta)
-    carroceria.caixa(x, 2.57, 4.64, 3.04, 0.73, 0.11, claro)
-    // No abrigo, recolha as pinças e a antena para não atravessar a porta e o teto.
-    const braco = carroceria.junta(lado * 4.6, p.inside ? 0.65 : 2.4, 5.25)
-    braco.tubo([0, 0, 0], [lado, 1.7, 0.85], 0.6, junta)
-    braco.tubo([lado, 1.7, 0.85], [lado, 4.3, -1 - alavanca], 0.54, cobre)
-    braco.tubo([lado - 0.72, 1.7, 0.85], [lado + 0.72, 1.7, 0.85], 0.89, grafite)
-    braco.caixa(lado, 4.32, -1.3 - alavanca, 2.1, 1.16, 0.83, claro)
-    for (const pinça of [-0.8, 0.8]) {
-      braco.caixa(lado + pinça, 4.85, -2.1 - alavanca, 0.52, 1.2, 1.46, junta, material.metal, 0.2)
-    }
-  }
+  const look = Math.atan2(p.x - s.attention.x, s.attention.y - p.y) - giro
+  return clamp(Math.atan2(Math.sin(look), Math.cos(look)), -1.2, 1.2)
+}
 
-  const atencao = s.attention && !desligado ? olhar(s.attention) - giro : 0
-  const angulo = clamp(Math.atan2(Math.sin(atencao), Math.cos(atencao)), -1.4, 1.4)
-  const aceno = gesto === 'carinho' ? 0.5 * Math.sin(duracao * 4) : 0
-  const altura = desligado ? 8 : (p.inside ? 8.35 : 9.75) + 0.14 * Math.sin(tempo * 2) + aceno - 0.32 * alavanca
-  carroceria.cilindro(0, 0, 5.1, 2.25, 1.85, junta, 12)
-  const cabeca = carroceria.junta(0, 0.26, altura, angulo)
-  cabeca.esfera(0, 0, 0, 5.62, 4.28, 4.08, claro, material.metal, 18, 12)
-  cabeca.esfera(0, 2.05, 0.97, 5.14, 3.04, 3.32, grafite, material.vidro, 18, 12)
-  cabeca.esfera(0, 2.47, 1.24, 4.77, 2.92, 3.06, 0x092432, material.vidro, 18, 12)
-  const piscar = tempo % 6.7 > 6.53 || gesto === 'carinho' || desligado
-  for (const lado of [-1, 1]) {
-    cabeca.tubo([4.96 * lado, 0, 0], [5.78 * lado, 0, 0], 1.67, tinta, 10)
-    cabeca.tubo([5.78 * lado, 0, 0], [5.89 * lado, 0, 0], 0.84, grafite, 10)
-    cabeca.esfera(lado * 1.87, 4.75, 2.64, piscar ? 0.88 : 0.65, piscar ? 0.25 : 0.63,
-      piscar ? 0.21 : 1.22, sinal, led, 10, 6)
+// O eixo +Y do modelo aponta para a frente. Cada lado mantém sua própria fase.
+export function robo3D(lote, s, corpo, fase = 0) {
+  const p = s.body, off = p.desligado || s.ended
+  const giro = p.inside ? medidasConteiner.giro : (corpo.angle ?? p.angle ?? 0) - Math.PI / 2
+  const base = p.inside ? p.z + medidasConteiner.piso : corpo.z ?? p.z
+  const begin = lote.count
+  const m = new Montagem(lote, corpo.x, corpo.y, base, giro)
+  const rust = Math.max(p.oxidacao ?? 0, 100 - (p.integridade ?? 100)) / 100
+  const dark = rust > 0.35 ? 0x684033 : 0x25343b, teal = s.other ? 0xd07735 : 0x24b9a6, white = 0xfff2d2, gold = 0xf99336
+  const carga = hands(p)
+  const livres = [1, 2].filter((index) => !carga.some((o) => o.pinca === index))
+  const low = s.distant
+  const work = ['escavação', 'desmontagem'].includes(s.plan?.kind)
+  const reach = work ? 1.5 + Math.sin(s.t * 6) : 0
+  m.caixa(0, 0, 2.9, 5.45, 6, 2.65, dark)
+  m.caixa(0, 0, 4.45, 6, 6, 1.2, teal)
+  m.caixa(0, 0, 5.18, 5.96, 5.92, 0.34, white)
+  if (p.bagWorn) mala3D(m.junta(0, -3.6, 3), p.items.filter((o) => !o.pinca))
+  for (const k of [-1,1]) {
+    for (const y of [-chassis.wheelbase / 2, chassis.wheelbase / 2]) {
+      m.tubo([k * 2.56, y, 1.75], [k * 3.91, y, 1.75], 1.75, 0x1c292e, low ? 8 : 16, material.borracha)
+      m.tubo([k * 3.92, y, 1.75], [k * 4, y, 1.75], 1.18, 0x7d9292, low ? 7 : 14)
+      if (low) continue
+      m.tubo([k * 4, y, 1.75], [k * 4.06, y, 1.75], 0.6, teal, 10)
+      for(let j=0; j<12; j++) {
+        const phase = k > 0 ? (corpo.spinL ?? p.spinL) : (corpo.spinR ?? p.spinR)
+        const a = j * Math.PI / 6 + (phase ?? fase)
+        m.caixa(k * chassis.track / 2, y + 1.66 * Math.sin(a), 1.75 + 1.66 * Math.cos(a), chassis.tire, 0.27, 0.16, 0x435356, material.borracha, -a)
+      }
+    }
+    const item = carga.find((o) => o.pinca === (k > 0 ? 1 : 2)) ??
+      (!p.bagWorn ? carga.filter((o) => !o.pinca)[livres.indexOf(k > 0 ? 1 : 2)] : null)
+    const gap = item ? gripSize(item) : 0.6
+    let x = k * 3, y = item ? 8.2 : 6.23 + reach, z = (item ? 4.2 : 3.36) - reach
+    if (p.grasp && !item && livres[0] === (k > 0 ? 1 : 2)) {
+      const dx = p.grasp.x - corpo.x, dy = p.grasp.y - corpo.y
+      const a = clamp((s.t - p.grasp.start) / 0.22, 0, 1)
+      x += (dx * Math.cos(giro) + dy * Math.sin(giro) - x) * a
+      y += (dy * Math.cos(giro) - dx * Math.sin(giro) - y) * a
+      z += (p.grasp.z - base - z) * a
+    }
+    m.tubo([k * 2.5, 0.84, 5.1], [k * 3.44, 2.9, 6.2], 0.45, dark)
+    m.tubo([k * 3.44, 2.9, 6.2], [x, y - 1, z + 0.4], 0.39, gold)
+    if (!low) m.esfera(k * 3.44, 2.9, 6.2, 0.56, 0.58, 0.58, white)
+    m.caixa(x, y - gap, z + 0.15, 2 * gap + 0.5, 0.71, 0.65, white)
+    for (const h of [-1, 1]) m.caixa(x + h * (gap + 0.14), y, z, 0.33, 1.4 + gap, 0.81, dark)
+    if (item) part3D(m.junta(x, y, z - 0.36), item)
   }
-  cabeca.esfera(0, 5.28, 1.61, 0.56, 0.2, 0.17, sinal, led, 8, 4)
-  const antena = [-4.57, -1.24, p.inside ? 3.45 : 5.8]
-  cabeca.tubo([-3.4, -1, 1.6], antena, 0.16, junta, 6)
-  cabeca.esfera(...antena, 0.69, 0.69, 0.69, desligado ? cobre : 0xffbc45, led, 8, 5)
+  for (const sign of [-1, 1]) {
+    for (let j = 0; j < 9; j++) {
+      const wear = ((j * 5 + sign + 9) % 9) / 9
+      if (wear < rust || wear < p.dust)
+        m.caixa(sign * 3.01, j * 0.6 - 2.4, 4.38, 0.05, 0.52, 0.35 + 0.44 * wear,
+          wear < rust ? 0x903f24 : 0xb58e61, material.terra)
+    }
+  }
+  m.cilindro(0, 0, 5, 0.95, 3.45, dark, 14)
+  m.cilindro(0, 0, 6.25, 1.3, 0.71, gold, 14)
+  const head = m.junta(0, 0, 0, headTurn(s, giro))
+  head.caixa(0, 0, 9, 5.8, 4.1, 3.28, white)
+  head.caixa(0, 2.03, 9, 5.3, 1.36, 2.42, dark)
+  const dust = p.dust > 0.38
+  for (const k of [-1, 1]) {
+    const x = k * 1.25
+    head.tubo([x, 2.6, 9], [x, 2.84, 9], 0.83, dust ? 0xbe9264 : teal, 14)
+    head.tubo([x, 2.85, 9], [x, 2.95, 9], 0.56, 0x08212a, 14)
+    head.tubo([x, 2.97, 9], [x, 3, 9], 0.28, off ? dark : 0x82ffff, 10, off ? material.vidro : material.luz)
+  }
+  m.cilindro(0, -0.45, 10.35, 0.49, 2, dark)
+  m.caixa(0, -0.45, 12.36, 7.8, 5.5, 0.4, white)
+  for (let i = 0; i < 6; i++)
+    for (let j = 0; j < 4; j++) {
+      const coberta = (i * 7 + j * 5) % 24 < p.dust * 24
+      m.caixa((i - 2.5) * 1.25, -0.45 + (j - 1.5) * 1.31, 12.59, 1.16, 1.21, 0.11,
+        coberta ? 0xbe9363 : 0x25497c, coberta ? material.terra : material.vidro)
+    }
+  if (!p.inside && (p.roll || p.pitch)) incline(lote, begin, m, corpo.pitch == null ? p : corpo)
+}
+
+function incline(lote, begin, m, p) {
+  const d = lote.data, x = m.x - (lote.origin?.x ?? 0), y = m.y - (lote.origin?.y ?? 0)
+  const c = Math.cos(p.pitch), s = Math.sin(p.pitch), a = Math.cos(p.roll), b = Math.sin(p.roll)
+  for (let i = begin * VERTEX_STRIDE; i < lote.count * VERTEX_STRIDE; i += VERTEX_STRIDE) {
+    for (const j of [i, i + 3]) {
+      const ox = j === i ? x : 0, oy = j === i ? y : 0, oz = j === i ? m.z : 0
+      const dx = d[j] - ox, dy = d[j + 1] - oy, z = d[j + 2] - oz
+      const u = m.c * dx + m.s * dy, v = -m.s * dx + m.c * dy
+      const rx = a * u - b * z, h = b * u + a * z, ry = c * v - s * h
+      d[j] = ox + m.c * rx - m.s * ry
+      d[j + 1] = oy + m.s * rx + m.c * ry
+      d[j + 2] = oz + s * v + c * h
+    }
+  }
 }

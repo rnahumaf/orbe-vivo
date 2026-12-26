@@ -5,7 +5,7 @@ export const VERTEX_STRIDE = 13
 export const material = {
   solo: 0, metal: 1, concreto: 2, borracha: 3, vidro: 4, folha: 5, luz: 6, terra: 7, tinta: 8,
 }
-export const medidasConteiner = { giro: -0.18, piso: 0.93, lateral: 7.4, altura: 15 }
+export { medidasConteiner } from './land.js'
 const cores = new Map()
 export function cor(hex) {
   if (Array.isArray(hex)) return hex
@@ -27,6 +27,18 @@ export class MeshBatch {
   reset() {
     this.count = 0
   }
+  append(batch) {
+    const offset = this.count * VERTEX_STRIDE
+    this.count += batch.count
+    const size = this.count * VERTEX_STRIDE
+    if (size > this.data.length) {
+      const next = new Float32Array(Math.max(size, this.data.length * 2))
+      next.set(this.data)
+      this.data = next
+    }
+    this.data.set(batch.data.subarray(0, batch.count * VERTEX_STRIDE), offset)
+    if (batch.pebbles) this.pebbles.push(...batch.pebbles)
+  }
   vert(x, y, z, nx, ny, nz, u, v, r, g, b, a, mat, ao) {
     const i = this.count++ * VERTEX_STRIDE
     if (i >= this.data.length) {
@@ -35,8 +47,8 @@ export class MeshBatch {
       this.data = nova
     }
     const d = this.data
-    d[i] = x
-    d[i + 1] = y
+    d[i] = x - (this.origin?.x ?? 0)
+    d[i + 1] = y - (this.origin?.y ?? 0)
     d[i + 2] = z
     d[i + 3] = nx
     d[i + 4] = ny

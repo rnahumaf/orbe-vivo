@@ -61,13 +61,13 @@ test('Passagens repetidas das esteiras abrem uma trilha que o tempo apaga', () =
   assert.equal(s.wear[cell(164, 172)], undefined)
 })
 
-test('Suspensão, abrigo e imobilidade não abrem trilha. Escavações e canteiros têm prioridade', () => {
+test('Repouso sem sol, abrigo e imobilidade não abrem trilha. Escavações e canteiros têm prioridade', () => {
   const s = field()
   advance(s, 12, noop)
   const de = { x: 160, y: 171 }, para = { x: 176, y: 171 }
-  s.body.held = true
+  s.body.desligado = true
   tread(s, de, para)
-  s.body.held = false
+  s.body.desligado = false
   s.body.inside = { id: 1 }
   tread(s, de, para)
   s.body.inside = null

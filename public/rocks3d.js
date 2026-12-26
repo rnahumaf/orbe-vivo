@@ -285,7 +285,7 @@ export function emitRock3D(batch, o, worldSeed = 0) {
   const rng = makeRng(((o.id || 1) * 2654435761) ^ ((worldSeed | 0) * 1597334677) ^ (comp * 97 + 19))
   const cx = o.x,
     cy = o.y
-  const z0 = 0
+  const z0 = o.z ?? 0
 
   if (comp === 0) {
     // 0: BASALTO VULCÂNICO — aglomerado de colunas prismáticas angulares e lascas escuras!

@@ -1,4 +1,5 @@
-import { aoAlcance, cell, clamp, dist, noise, radius, SIGHT, solid, tile, visible, vivo } from './land.js'
+import { aboveHorizon } from './relief.js'
+import { aoAlcance, boxPoint, buried, medidasConteiner, cell, clamp, dist, noise, radius, SIGHT, solid, tile, visible, vivo } from './land.js'
 import { sky, surfaceHeat, terrain } from './environment.js'
 import { moisture } from './soil.js'
 
@@ -30,10 +31,19 @@ export function render(s, modo, width, height, centro = s.body, fase = 0, comRob
   const x0 = Math.round(centro.x) - Math.floor(width / 2)
   const y0 = Math.round(centro.y) - Math.floor(height / 2)
   const sensor = sensory(modo), memoria = modo === 'path' || modo === 'known'
+  const shelter = p.inside && s.items.find((o) => o.id === p.inside.id)
   const abrigado = sensor && p.inside && !p.desligado && !p.end
   const camada = ['sensor', 'path'].includes(modo) ? s.vision ?? 'terreno' : modo
   const itens = memoria ? Object.values(s.seen) : s.items
-  const local = { tiles: s.tiles, weather: s.weather, occluders: itens.filter((o) => solid(o) && dist(o, p) < SIGHT + 18) }
+  const ridges = new Map()
+  function exposed(x, y) {
+    const key = cell(x, y)
+    if (!ridges.has(key)) ridges.set(key, aboveHorizon(s.surface ?? s, p, {
+      x: Math.floor(x / 8) * 8 + 4, y: Math.floor(y / 8) * 8 + 4,
+    }))
+    return ridges.get(key)
+  }
+  const local = { tiles: s.tiles, weather: s.weather, occluders: (s.surface?.items ?? itens).filter((o) => solid(o) && dist(o, p) < SIGHT + radius(o)) }
   const mascara = new Uint8Array(width * height)
   function ponto(x, y, tinta) {
     x = Math.round(x) - x0
@@ -55,15 +65,16 @@ export function render(s, modo, width, height, centro = s.body, fase = 0, comRob
       const x = i + x0, y = j + y0, k = j * width + i
       if (abrigado) {
         // A vedação isola o interior inclusive da temperatura do piso externo.
-        const dx = Math.abs(x - p.x), dy = Math.abs(y - p.y)
-        const dentro = dx <= 11 && dy <= 6
+        const local = boxPoint({ x, y }, shelter || p)
+        const dx = medidasConteiner.frente - Math.abs(local.x), dy = medidasConteiner.lateral - Math.abs(local.y)
+        const dentro = dx >= 0 && dy >= 0
         mascara[k] = dentro ? 1 : 0
-        const fundo = camada === 'termica' ? termica(21) : dx === 11 || dy === 6 ? escuro : aco
+        const fundo = camada === 'termica' ? termica(21) : dx < 1 || dy < 1 ? escuro : aco
         data.set(dentro ? fundo : oculto, k * 4)
         continue
       }
       const registro = memoria && s.known[cell(x, y)]
-      const visto = sensor ? visible(local, p, x, y) : memoria ? Boolean(registro) : s.tiles[tile(x, y)]
+      const visto = sensor ? visible(local, p, x, y) && exposed(x, y) : memoria ? Boolean(registro) : s.tiles[tile(x, y)]
       mascara[k] = visto ? 1 : 0
       let tinta = oculto
       if (visto) {
@@ -79,6 +90,7 @@ export function render(s, modo, width, height, centro = s.body, fase = 0, comRob
   }
   if (!sensor || !p.inside) {
     for (const o of itens) {
+      if (buried(o) || (sensor && s.targets && !s.targets.includes(o.id))) continue
       if (sensor && !visible(local, p, o.x, o.y)) continue
       if (camada === 'termica') continue
       if (camada === 'objetos') {

@@ -1,18 +1,22 @@
 # Simulação e memória
 
-O Orbe comanda um robô de esteiras. A civilização da estação Aurora acompanha a recuperação vegetal de uma superfície abandonada. A pessoa pode ajudar, sugerir objetivos e observar o resultado. O piloto decide o que fazer com os recursos encontrados.
+O servidor é a autoridade para o tempo, o planeta, os corpos e a identidade das peças. O navegador manda um comando de motor ou o identificador de uma operação disponível. O servidor confere o alcance, a ocupação das pinças, a energia e as restrições do piloto antes de atuar. Um comando não pode criar carga nem indicar coordenadas arbitrárias.
 
-## Superfície
+## Planeta e persistência
 
-O mundo usa 16 unidades por metro, células de solo de 8 × 8 unidades e regiões de 96 × 96. A prévia tem semente fixa. Cada missão recebe uma semente própria. O pátio inicial oferece abrigo, sucata e energia; as colônias vegetais ficam além da primeira leitura. A exploração abre regiões até o limite de 14 em cada direção.
+O atlas esférico usa seis faces de projeção equiangular. Cada metro equivale a 16 unidades, cada célula de solo tem lado de 0,5 m e cada região mede 6 m × 6 m. Em `public/planet.js`, um passo segue o arco de círculo máximo e transporta a orientação pela superfície. O raio é de aproximadamente 4.005 km. O servidor gera a janela de regiões ao redor de cada orbe e minirrobô. A prévia e a demonstração têm sementes fixas. A missão normal tem semente pública de relevo e chave privada aleatória.
 
-`src/ruinas.js` posiciona os objetos. A semente e as coordenadas determinam os depósitos subterrâneos e o conteúdo de cada camada dos morros. As esteiras sobem sobre detritos e perdem velocidade. A escavação rebaixa o morro. Os achados e os excedentes da desmontagem precisam de espaço antes de qualquer consumo.
+A chave, as coordenadas e o domínio da amostra determinam depósitos, vestígios, escavações e sucessão do clima. O relevo influencia a ocorrência de bacias. Distritos geológicos e industriais afetam a densidade de ruínas e materiais. As probabilidades nominais de superfície são da ordem de uma ocorrência de água em 2.000 regiões, vegetação em 6.000 e platina em 32.000. As condições locais modificam essas chances. O posicionamento ainda exige espaço. O pátio inicial tem abrigo, peças e captação solar.
 
-O clima alterna entre céu aberto, poeira, vento forte e tempestades de água ou areia. O solo perde água conforme a composição, a luz e o vento. A chuva repõe parte dessa água. As esteiras deixam trilhas que a areia apaga aos poucos. A evolução do solo, dos geradores e das plantas ocorre em intervalos de aproximadamente quatro segundos simulados e nas mudanças de clima.
+Peças soltas podem se acumular. Só concentrações de pelo menos quatro itens elegíveis formam uma pilha. A representação compacta substitui esses objetos no desenho. O servidor conserva seus identificadores, características e quantidade. Cada escavação bem-sucedida retira o próximo membro físico. A leitura de sinais e a abertura da interface não consomem camadas. A sonda escava galerias a 1,5 m de profundidade em passos de 50 cm, com até 12 m de cabo. A superfície sustenta o robô e seu painel.
 
-## Manutenção e transporte
+O clima, as plantas e o solo avançam a cada quatro segundos e nas mudanças de tempo. A chuva e a deposição variam conforme a posição na frente que se desloca. O excedente de água segue o maior desnível hidráulico local, com transferências simultâneas. O vento redistribui areia entre vértices. A umidade afeta a tração, a resistência, a evaporação e a oxidação. Uma região descarregada guarda um instantâneo dos acumuladores de clima. A recarga aplica o saldo de chuva, secagem, vento e soterramento. Regiões que ainda contêm cultivo, equipamento ativo ou estruturas com apoios continuam carregadas.
 
-O chassi aquece com a insolação e o esforço. Areia, vento, corrosão, superaquecimento e trabalho reduzem a integridade. A água acumulada favorece a oxidação. O contêiner veda o robô e permite organizar a carga, desmontar objetos transportados e montar componentes portáteis.
+## Rodas, pinças e energia
+
+O chassi de 7,8 kg tem cerca de 80 cm de altura e 50 cm de largura. Dois pares de rodas independentes, separados por 41,25 cm, permitem girar no eixo ou descrever curvas contínuas. O limite nominal é de 3 m/s. A velocidade atingida depende do torque, da luz, da carga, da inclinação, da umidade e do solo. Os quatro contatos dos pneus e as peças arrastadas deformam a malha. O mapa grava profundidades por ponto e também a terra deslocada nas bordas.
+
+O painel de 36 W alimenta o orbe diretamente. Abaixo de 0,25 W ele suspende o trabalho até a volta da luz. A poeira reduz a potência e o alcance dos sensores. As baterias recuperadas alimentam dispositivos auxiliares. O minirrobô usa um conversor de 1,2 a 12 V. O programa define azimute, distância de 3 a 60 m, amostras a cada 3 a 20 m e trajetória em linha ou zigue-zague. O rádio transmite em um raio de 100 m. A câmera de bordo projeta as malhas com teste de profundidade em 192 × 120 pixels.
 
 | Local | Capacidade |
 | --- | --- |
@@ -20,7 +24,7 @@ O chassi aquece com a insolação e o esforço. Areia, vento, corrosão, superaq
 | Pinças sem mala | 2,5 kg, 6 L e até 2 objetos |
 | Contêiner | 40 kg e até 24 objetos |
 
-Mais peso aumenta o consumo e reduz a velocidade. Cada gerador armazena até 60 pontos de carga. Pilhas parcialmente usadas conservam o restante. Na falta de bateria, o circuito de emergência pode usar uma pilha transportada ou uma fonte próxima com conexão desobstruída. Uma pilha enviada pela pessoa reinicia o robô desligado com 35% de bateria. A integridade esgotada encerra a missão.
+O engate suporta conjuntos de até 8 kg. O limite do braço é de 16 N·m. Juntas conectam peças próximas e âncoras fixam pontos no solo. As dimensões de apoio vêm da geometria da peça. O polígono dos contatos distribui o peso e os momentos entre bases coplanares. A umidade reduz o atrito e o limite do material. Uma peça em queda pode pousar sobre duas bases ou colidir com a lateral de outra peça. A retirada da base, o excesso de carga ou o tombamento liberam a peça sob gravidade e atrito.
 
 ## Cultivo
 
@@ -30,18 +34,30 @@ O cultivo depende de luz e de umidade entre 21% e 90%. Em condições ideais, a 
 
 As regras de plantio e proliferação estão em `public/nature.js` e `src/cultivo.js`. O manual da interface e o do piloto compartilham as receitas e orientações de `public/receitas.js`.
 
-## Percepção e movimento
+## Piloto e observação
 
-O alcance visual é de 66 unidades, reduzido para 34 durante tempestades de areia. Obstáculos opacos interrompem a visão. O interior vedado isola as câmeras externas. A memória guarda cópias dos objetos vistos e da umidade observada; o conteúdo de depósitos distantes permanece oculto. O modelo recebe distâncias relativas, passagens, sinais, estado da carga e uma grade de piso e temperatura. A inspeção global da pessoa fica fora desse contexto.
+O piloto de fábrica opera sem modelo. Estima o espaço de passagem, procura materiais e brotos, economiza energia quando a luz cai, desvia de colisões e usa relatos dos minirrobôs. Um alerta interrompe a tarefa, solta o reboque e prioriza o abrigo conhecido mais próximo. O robô atravessa a porta com os próprios motores. Sem abrigo conhecido, ele tenta encontrar cobertura. Não há garantia de sucesso com pouca luz ou rota obstruída.
 
-O piloto pode explorar 4, 8 ou 12 metros numa decisão. O robô revê as passagens a cada metro. Uma colisão pode provocar um desvio; se estiver cercado, o robô espaça as tentativas. O movimento, o esforço e o tempo continuam sendo contabilizados. Mensagens, clima perigoso, sinais escolhidos e alertas de manutenção podem interromper uma ação.
+O sensor distingue até dez objetos. O restante produz uma estimativa de composição. Uma nova varredura muda a amostra e uma pilha admite até três níveis de precisão. O alcance normal é de 66 unidades e cai para 34 sob areia, antes da perda adicional pela sujeira. O relevo e as barreiras opacas interrompem a visão. Cada jogador tem sua própria memória e compartilha por rádio os sinais raros. O conteúdo de um contêiner só aparece ao alcance. A câmera livre fica fora do contexto de [planejamento](provedores.md).
 
-Ao fim de um percurso, o Jev recebe o trajeto efetivo e as observações agrupadas por lugar, com horário e ordem de captura. Uma lembrança recuperada vem do registro sensorial original. A interface 3D usa as mesmas malhas no WebGL2 e na rasterização local. A imagem enviada ao piloto é calculada separadamente por `public/pixels.js`.
+## Rádio e instalação de ensaio
 
-## Rádio e diário
+A estação simula 4.500.000 km de distância. Cada trecho dura 4.500.000 / 299.792,458 segundos antes dos atrasos de processamento. O estado da câmera, o mapa, as leituras, o histórico e os efeitos sonoros partem da mesma sequência de observações. Quando há um apagão, o orbe pode continuar mudando. A estação mantém a última imagem e só confirma uma ação após a volta do recibo.
 
-Aurora pergunta pelas descobertas e pelo próximo plano. O primeiro contato ocorre na abertura. Novas chamadas ocorrem após cinco minutos da abertura ou da resposta, com lembretes a cada seis minutos se a estação continuar aguardando. `transmitir` pede ao modelo um relato a partir das percepções. A sugestão de Aurora depende da carga, do clima, da manutenção e do progresso conhecido.
+A linguagem de projetos define entre três e seis corpos em árvore. Cada nó tem um material de densidade conhecida, dimensões, eixo, razão de transmissão, mola e área exposta ao vento. O validador verifica campos, conectividade, geometria, massa e limites. Não há execução de scripts. A instalação de teste converte o trabalho sobre o eixo em deslocamento vertical e horizontal. A memória registra a variação medida pela pinça. O histórico industrial, a mola e a relação mecânica permanecem privados.
 
-O histórico separa mudanças físicas de observações. Por exemplo, `proliferacao` marca o nascimento e `descendente` registra o primeiro avistamento. Só o segundo atualiza o contador da missão. Em uma execução controlada com semente `14033` e decisões fictícias, o Orbe transplantou capim-de-sal às 08:03:05, observou a maturação às 08:04:36 e encontrou o primeiro descendente às 08:07:08. A escolha de outros trajetos ou ações muda esse resultado.
+Os projetos da versão 2 incluem amortecimento e limites de curso nas guias. Nas novas regiões, os depósitos e o relevo da bacia influenciam a ligação entre rotores, peneira e elevador. A oficina central e os projetos existentes preservam a versão 1. A fila de antecipação mantém até 48 projetos e descarta resultados tardios para setores já materializados.
 
-O estado usa `versaoMundo: 2`. Uma missão antiga aberta pelo servidor tem o estado anterior registrado uma vez em `transicao_mundo`. A nova superfície começa com um robô íntegro e preserva o histórico, o tempo, as lembranças, as mensagens e os contadores de distância e decisões. Os arquivos encerrados mantêm o formato `orbe-vivo/1`. A [auditoria](../README.md#pausa-e-histórico) detecta cortes e alterações acidentais; o encadeamento de hashes não autentica a autoria.
+## Atualização e histórico
+
+O servidor acumula tempo real em passos de 50 ms. O navegador interpola poses confirmadas entre respostas. As versões de estado e de cena têm cursores por jogador. O servidor envia o solo próximo a cada corpo em uma janela de até sete por sete regiões, incluindo a margem da malha. Uma gota altera a célula correspondente. Se a chuva altera muitas células de uma região, o pacote agrupa as amostras de umidade dessa região. Se faltar um delta, o próximo pedido recupera uma base integral. O WebGL2 usa mapas PBR e sombras, instâncias de cascalho, menos geometria para objetos distantes e blocos de solo de 3 m. Um worker remonta as malhas alteradas durante a navegação. A alternativa local usa rasterização por software com menos efeitos.
+
+No servidor Node, uma gravação normal transfere o estado e o diário a um worker SQLite em uma transação. O gerenciador conserva regiões recém-descarregadas em memória até a confirmação. O início, o encerramento e os acertos de orçamento sincronizam a fila. Ao abrir uma missão, o servidor lê os endereços das regiões descarregadas. Assim, a geração de território inédito não consulta o banco. O worker lê as regiões já visitadas um setor antes da entrada na janela ativa, com cache de até 512 regiões. Se a região for necessária antes da resposta, a leitura de emergência ainda usa SQLite síncrono.
+
+O diário separa o evento físico da observação. Por exemplo, `proliferacao` registra um nascimento, enquanto `descendente` registra seu primeiro avistamento e atualiza o contador. O estado atual usa `versaoMundo: 3`. Os relatórios encerrados preservam o formato `orbe-vivo/1`. A [auditoria](../README.md#planejar-pausar-e-exportar) detecta cortes e alterações acidentais. O encadeamento de hashes não autentica a autoria.
+
+No [Worker](cloudflare.md), o Durable Object executa o mesmo núcleo. O SQLite do objeto assume o lugar da dupla de processos de persistência do Node. A sessão e o vínculo com a conta sobrevivem à troca do processo. A fila de imagens é transitória e recomeça com a próxima captura disponível.
+
+## Limites do modelo atual
+
+A encosta e o restante da superfície usam as mesmas equações. O cálculo dos apoios aproxima as faces por retângulos úteis da malha e aceita até 4 mm de diferença de altura. As colisões laterais impedem a passagem, sem calcular a rotação livre de cada fragmento. As juntas horizontais mantêm distâncias rígidas. Não há ainda um solucionador geral de contatos 3D, flambagem de vigas ou malha contínua de cavernas. A hidrologia usa umidade e escoamento em células. O clima geral segue um calendário compartilhado, com intensidade espacial. O cálculo remoto por acumuladores aproxima os efeitos de longos intervalos. A [validação de campo](validacao.md) delimita a cobertura observada.

@@ -1,0 +1,13 @@
+CREATE TABLE players (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+  code_hash TEXT NOT NULL,
+  joined INTEGER NOT NULL
+) STRICT;
+
+CREATE TABLE sessions (
+  digest TEXT PRIMARY KEY,
+  player TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  expires INTEGER NOT NULL
+) STRICT;
+CREATE INDEX expiration ON sessions(expires);

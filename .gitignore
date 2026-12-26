@@ -25,3 +25,9 @@ run-*.json.tmp
 # Arquivos locais do Windows
 Thumbs.db
 Desktop.ini
+
+# Cloudflare local
+.wrangler/
+.dev.vars
+.dev.vars.*
+node_modules/

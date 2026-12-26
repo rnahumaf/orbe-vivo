@@ -1,19 +1,24 @@
-import { catalogo, dist, EDGE, noise, radius, TILE, tile, visible } from '../public/land.js'
+import { blueprint, candidate } from './blueprint.js'
+import { install } from './machines.js'
+import { compact, exterior } from './piles.js'
+import { identify, partAt } from './parts.js'
+import { deposit, draw, geology } from './resources.js'
+import { catalogo, dist, noise, radius, TILE, tile, visible } from '../public/land.js'
 import { caracterizar } from '../public/nature.js'
 import { centro } from '../public/soil.js'
 import { prepareGround } from './hydrology.js'
 
-export function object(s, type, x, y, silvestre = false) {
-  if (!Object.hasOwn(catalogo, type)) throw new Error('Tipo de objeto desconhecido.')
+export function object(s, type, x, y, silvestre = false, variant) {
+  if (type === 'monte' || !Object.hasOwn(catalogo, type)) throw new Error('Tipo de objeto desconhecido.')
   const o = { id: ++s.serial, type, x: Math.round(x), y: Math.round(y), born: s.t }
-  s.items.push(caracterizar(s, o, silvestre))
+  s.items.push(identify(s, caracterizar(s, o, silvestre), variant))
   return o
 }
 
-// O raio inclui toda a base. Reserve espaço para as esteiras e para a saída do abrigo.
+// O raio inclui toda a base. Reserve espaço para as rodas e para a saída do abrigo.
 export function cabeNoSolo(s, objeto, folga = 1) {
   const r = radius(objeto)
-  if (dist(objeto, s.body) < r + 6) return false
+  if (dist(objeto, s.body) < r + 6 || s.others?.some((p) => dist(p, objeto) < r + 6)) return false
   for (const dx of [-r, r])
     for (const dy of [-r, r])
       if (!s.tiles[tile(objeto.x + dx, objeto.y + dy)]) return false
@@ -26,7 +31,7 @@ export function cabeNoSolo(s, objeto, folga = 1) {
 // Uma peça solta pode ficar sobre o morro. A altura acompanha as camadas restantes.
 export function locaisParaSoltar(s, origem, tipos) {
   const p = s.body
-  const area = { ...s, items: s.items.filter((o) => o !== origem && o.type !== 'monte') }
+  const area = { ...s, tiles: s.tiles, others: s.others, weather: s.weather, soil: s.soil, items: s.items.filter((o) => o !== origem && o.type !== 'monte') }
   const rumo = Math.atan2((origem.y ?? p.y) - p.y, (origem.x ?? p.x) - p.x)
   const candidatos = origem.type ? [] : [origem]
   for (const raio of [12, 18]) {
@@ -48,63 +53,81 @@ export function locaisParaSoltar(s, origem, tipos) {
 
 // Um antigo pátio de triagem serve de origem. Sinais de vida ficam além da vista inicial.
 const patio = [
-  ['conteiner', 113, 158],
+  ['conteiner', 100, 180],
   ['ruina', 96, 103, 0],
   ['ruina', 165, 88, 1],
   ['ruina', 247, 139, 2],
-  ['ruina', 82, 240, 3],
-  ['monte', 198, 143],
-  ['monte', 122, 212],
-  ['monte', 252, 214],
+  ['ruina', 80, 270, 3],
   ['carcaca', 173, 211],
-  ['sucata', 145, 182],
+  ['sucata', 173, 182],
   ['pilha', 175, 168],
-  ['fio', 132, 139],
+  ['fio', 113, 120],
   ['circuito', 155, 145],
   ['painel_solar', 207, 190],
-  ['agua', 139, 111],
-  ['substrato', 210, 108],
-  ['broto', 262, 174],
-  ['grama', 55, 196],
-  ['planta', 275, 85],
 ]
 
 function povoar(s, tx, ty) {
-  const sorteio = (i) => noise(tx * 193 + i, ty, s.seed + 543)
-  const tipos = ['sucata', 'sucata', 'sucata', 'chapa', 'fio', 'circuito', 'carcaca', 'peca', 'pilha']
-  const raro = sorteio(1)
-  const plano = [
-    sorteio(2) < 0.65 ? 'ruina' : 'monte',
-    'monte',
-    sorteio(3) < 0.27 ? 'conteiner' : 'carcaca',
-    raro < 0.048 ? (sorteio(4) < 0.5 ? 'grama' : 'broto')
-      : raro < 0.13 ? 'agua' : raro < 0.29 ? 'substrato' : 'sucata',
-    ...Array.from({ length: 4 }, (_, i) => tipos[Math.floor(sorteio(i + 5) * tipos.length)]),
-  ]
+  const seed = Math.floor(draw(s, 'regiao', tx, ty) * 2 ** 32)
+  const sorteio = (i) => noise(i, ty, seed)
+  const hub = Math.round(tx / 3) * 3
+  if (ty % 3 === 0 && Math.max(Math.abs(hub), Math.abs(ty)) >= 6 && draw(s, 'abrigo', hub, ty) < 0.55) {
+    if (hub === tx) object(s, 'conteiner', tx * TILE + TILE / 2, ty * TILE + TILE / 2)
+    return
+  }
+  const region = tx + ',' + ty
+  if (candidate(s, tx, ty)) {
+    const design = s.root.designs?.[region] ?? blueprint(s, tx, ty)
+    const points = design.nodes.map((_, i) => ({
+      x: tx * TILE + 20 + i % 3 * 24, y: ty * TILE + 30 + Math.floor(i / 3) * 28,
+    }))
+    if (points.every((p) => cabeNoSolo(s, { ...p, type: 'maquina', radius: 10 }))) install(s, design, points)
+    if (s.root.designs) delete s.root.designs[region]
+  }
+  const raro = deposit(s, tx, ty)
+  const densidade = geology(s, tx, ty).industry
+  const plano = raro ? [raro] : []
+  if (sorteio(2) < densidade * 0.8) plano.push('ruina')
+  const fixos = plano.length
+  const locais = []
+  const fluxo = draw(s, 'fluxo', tx, ty)
+  const quantidade = Math.floor(densidade * 5 + sorteio(5) * 2 + 19 * fluxo ** 5 * densidade)
+  for (let i = 0; i < quantidade; i++)
+    plano.push(partAt(s, tx, ty, i).type)
   for (let i = 0; i < plano.length; i++) {
     const type = plano[i]
+    // A dispersão diminui em bolsões de baixa energia. Deposições sucessivas
+    // podem ficar próximas de uma peça anterior ou permanecer isoladas.
+    const agrupar = locais.length && sorteio(1170 + i) < fluxo * densidade ** 0.25
+    const origem = agrupar && locais[Math.floor(sorteio(1190 + i) ** 2 * locais.length)]
     for (let tentativa = 0; tentativa < 7; tentativa++) {
-      const k = 10 + 14 * i + tentativa * 2
-      const x = tx * TILE + 5 + Math.floor((TILE - 10) * sorteio(k))
-      const y = ty * TILE + 5 + Math.floor((TILE - 10) * sorteio(k + 1))
+      const k = 20 + 14 * i + tentativa * 2
+      const x = origem ? origem.x + Math.round(21 * (sorteio(k) - 0.5)) : tx * TILE + 5 + Math.floor((TILE - 10) * sorteio(k))
+      const y = origem ? origem.y + Math.round(21 * (sorteio(k + 1) - 0.5)) : ty * TILE + 5 + Math.floor((TILE - 10) * sorteio(k + 1))
       const o = caracterizar(s, { type, x, y }, true)
       const r = radius(o)
       if (Math.min(x - tx * TILE, y - ty * TILE, (tx + 1) * TILE - x, (ty + 1) * TILE - y) < r + 2) continue
-      if (dist(o, { x: 160, y: 171 }) < 75 + r || !cabeNoSolo(s, o, 4)) continue
-      object(s, type, x, y, true)
+      if (dist(o, { x: 160, y: 171 }) < 22 + r || !cabeNoSolo(s, o, origem ? 0.05 : 3)) continue
+      const item = object(s, type, x, y, true, i >= fixos ? partAt(s, tx, ty, i - fixos).variant : undefined)
+      if (item.especie) {
+        const niche = geology(s, tx, ty)
+        item.ecotype = { growth: 0.7 + 0.6 * niche.basin, water: 0.75 + 0.5 * niche.basalt }
+      }
+      if (i >= fixos) locais.push(item)
       break
     }
   }
+  compact(s, locais)
 }
 
-export function expand(s, inicial = false, emit) {
+export function expand(s, inicial = false, emit, origin = s.body) {
+  s.root?.preload?.(origin)
   const primeiro = s.items.length
-  const lista = [], cx = Math.floor(s.body.x / TILE), cy = Math.floor(s.body.y / TILE)
-  const alcance = inicial ? 2 : 1
+  const lista = [], cx = Math.floor(origin.x / TILE), cy = Math.floor(origin.y / TILE)
+  const alcance = 2
   for (let ty = cy - alcance; ty <= cy + alcance; ty++)
     for (let tx = cx - alcance; tx <= cx + alcance; tx++) {
-      const chave = `${tx},${ty}`
-      if (s.tiles[chave] || Math.max(Math.abs(tx), Math.abs(ty)) > EDGE) continue
+      const chave = tile((tx + 0.5) * TILE, (ty + 0.5) * TILE)
+      if (s.tiles[chave] || s.loadTile?.(chave)) continue
       lista.push(chave)
       s.tiles[chave] = true
     }
@@ -117,9 +140,7 @@ export function expand(s, inicial = false, emit) {
   }
   for (const chave of lista) povoar(s, ...chave.split(',').map(Number))
   prepareGround(s, lista)
-  const objetos = s.items.slice(primeiro)
-  if (!inicial && emit && objetos.length)
-    s.frontiers.push({ regions: lista, ids: objetos.map((o) => o.id), weather: s.weather, at: s.t })
+  const objetos = s.items.slice(primeiro).map(exterior)
   emit?.('expansao', { regioes: lista, objetos })
   return lista
 }

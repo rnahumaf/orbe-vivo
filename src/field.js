@@ -1,4 +1,7 @@
-import { aoAlcance, blocked, cell, clamp, dist, label, noise, position, radius, visible, vivo } from '../public/land.js'
+import { layer, uncover } from './piles.js'
+import { survey } from './survey.js'
+import { draw } from './resources.js'
+import { aoAlcance, blocked, cell, clamp, dist, label, position, radius, visible, vivo } from '../public/land.js'
 import { centro, moisture } from '../public/soil.js'
 import { UMIDADE_PLANTIO } from '../public/nature.js'
 import { bearings, direction, offset } from './navigation.js'
@@ -16,8 +19,9 @@ export function workSite(s, rumo, alcance = 10) {
 function deposito(s, p) {
   const chave = cell(p.x, p.y)
   if (s.dug[chave]) return null
-  const n = noise(p.x, p.y, s.seed + 610)
-  if (n < 0.008) return 'agua'
+  const n = draw(s, 'subsolo', p.x, p.y)
+  if (n < 0.000002) return 'platina'
+  if (n < 0.00002) return 'agua'
   if (n < 0.045) return 'substrato'
   if (n < 0.08) return 'peca'
   if (n < 0.18) return 'sucata'
@@ -50,9 +54,9 @@ export function escavar(s, plano, emit) {
   if (monte) {
     if (monte.type !== 'monte' || !aoAlcance(s.body, monte) || !visible(s, s.body, monte.x, monte.y))
       return 'O morro saiu do alcance.'
-    const n = noise(monte.x + monte.camadas * 37, monte.y, s.seed + 842)
-    tipo = n < 0.012 ? 'broto' : n < 0.05 ? 'agua' : n < 0.15 ? 'substrato' :
-      n < 0.27 ? 'pilha' : n < 0.41 ? 'peca' : n < 0.59 ? 'circuito' : 'sucata'
+    if (!survey(s).detail.includes(monte)) return 'Preciso examinar a pilha primeiro.'
+    tipo = layer(monte)?.type
+    if (!tipo) return 'Pilha esgotada.'
   } else {
     if (plano.alvo || !p || !locaisDeTrabalho(s).escavar.includes(plano.direcao))
       return 'Solo ocupado ou já escavado.'
@@ -60,9 +64,9 @@ export function escavar(s, plano, emit) {
   }
   const local = tipo && locaisParaSoltar(s, monte ?? p, [tipo])?.[0]
   if (tipo && !local) return 'Preciso liberar espaço para os achados antes de cavar.'
+  let achado
   if (monte) {
-    monte.camadas--
-    if (!monte.camadas) s.items.splice(s.items.indexOf(monte), 1)
+    achado = uncover(s, monte, local)
     emit('escavacao', { monte: monte.id, camadas: monte.camadas })
   } else {
     const chave = cell(p.x, p.y)
@@ -72,7 +76,7 @@ export function escavar(s, plano, emit) {
     emit('solo', { celula: chave, tipo: 'terra', posicao: p })
   }
   if (!tipo) return 'Terra exposta. Preciso de água e substrato para preparar o canteiro.'
-  const achado = object(s, tipo, local.x, local.y, true)
+  achado ??= object(s, tipo, local.x, local.y, true)
   const texto = `Encontrei ${label[tipo].toLowerCase()} ao cavar.`
   emit('achado', { objeto: achado, texto })
   return texto

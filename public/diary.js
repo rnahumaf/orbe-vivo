@@ -1,10 +1,12 @@
 const labels = {
   falar: 'Orbe',
   voz: 'Você',
-  carinho: 'Carinho',
-  cocegas: 'Cócegas',
-  pilha: 'Pilha',
-  recarga: 'Recarga',
+  piloto: 'Piloto automático',
+  explorador: 'Rádio de exploração',
+  alerta: 'Alerta meteorológico',
+  aviso: 'Planejamento',
+  tunel: 'Subsolo',
+  sinal: 'Sinal da equipe',
   reparo: 'Reparo',
   descoberta: 'Espécie descoberta',
   achado: 'Escavação',
@@ -17,11 +19,10 @@ const labels = {
   descendente: 'Proliferação',
   orbita: 'Estação Aurora',
   transmitir: 'Orbe → Aurora',
-  brincadeira: 'Brincadeira',
   percepcao: 'Percepção',
   refletir: 'Reflexão',
   planejar: 'Plano',
-  decisao: 'Jev',
+  decisao: 'Controle',
   vida: 'Missão',
   pausa: 'Pausa',
   fim: 'Encerramento',
@@ -35,8 +36,8 @@ const labels = {
   receita_aprendida: 'Descoberta',
 }
 const empty = {
-  conversa: 'Aqui você acompanha as falas do Orbe e as transmissões da estação.',
-  decisoes: 'As escolhas do Jev aparecerão aqui.',
+  conversa: 'Mensagens, planos e sinais da equipe aparecerão aqui.',
+  decisoes: 'As decisões locais aparecerão aqui.',
   percepcoes: 'Nenhuma percepção registrada.',
 }
 function line(title, text, type = '') {
@@ -56,6 +57,13 @@ export function readouts(o) {
   return [
     ['Som', o.som],
     ['Atmosfera', `O₂ ${o.oxigenioPercentual.toLocaleString('pt-BR')}% · Vento ${o.ventoKmH} km/h`],
+    ['Pressão', o.instrumentos.pressure + ' hPa · Umidade ' + o.instrumentos.humidity + '%'],
+    ['Rajadas', o.instrumentos.gust + ' km/h · Poeira no ar ' + Math.round(o.instrumentos.dust * 100) + '%'],
+    ['Painel', o.corpo.potenciaSolarW + ' W · Poeira acumulada ' + o.corpo.poeiraPercentual + '%'],
+    ['Rodas', o.corpo.esquerdaRPM + ' rpm à esquerda · ' + o.corpo.direitaRPM + ' rpm à direita'],
+    ['Relevo', o.corpo.altitudeM.toLocaleString('pt-BR') + ' m · Inclinação ' + o.corpo.inclinacaoGraus.toLocaleString('pt-BR') + '°'],
+    ...(o.sonda ? [['Sonda', 'Profundidade 1,5 m · ' + o.sonda.trajeto.join(' → ')]] : []),
+    ...(o.visao.sinaisDifusos ? [['Leitura ' + o.visao.leitura, o.visao.sinaisDifusos]] : []),
     ['Tato', o.tato.join(' · ')],
     ['Chassi', o.corpo.temperaturaC.toFixed(1).replace('.', ',') + ' °C · ' + o.luz],
     ['Motor', `${o.corpo.motorRPM} rpm · Ventoinha ${o.corpo.ventoinhaRPM} rpm`],
@@ -72,6 +80,7 @@ export function readouts(o) {
       [
         distance(item),
         item.aspecto,
+        item.estimativa,
         item.hipotese && `Hipótese: ${item.hipotese}`,
         item.alcance ? 'ao alcance' : 'distante',
         item.portatil ? 'portátil' : null,
@@ -193,7 +202,15 @@ export function diary(load, changed) {
     const fragment = document.createDocumentFragment()
     for (const row of page.rows) {
       if (!older && row.n <= item.top) continue
-      fragment.append(line(row.tempo + ' · ' + (labels[row.tipo] ?? row.tipo), row.texto, row.tipo))
+      const entry = line(row.tempo + ' · ' + (labels[row.tipo] ?? row.tipo), row.texto, row.tipo)
+      if (row.foto?.startsWith('data:image/png;base64,')) {
+        const img = document.createElement('img')
+        img.src = row.foto
+        img.alt = 'Câmera do ' + row.texto
+        entry.classList.add('photo')
+        entry.append(img)
+      }
+      fragment.append(entry)
       item.top = Math.max(item.top, row.n)
     }
     if (!item.loaded || older) {

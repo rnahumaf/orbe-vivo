@@ -1,9 +1,13 @@
+import { oficina } from './src/demonstracao.js'
+import { Station, radioOps, C, DISTANCE } from './src/station.js'
+import { streams } from './src/stream.js'
 import { createServer } from 'node:http'
-import { timingSafeEqual, randomBytes } from 'node:crypto'
+import { createHash, timingSafeEqual, randomBytes } from 'node:crypto'
 import { readFileSync, createReadStream } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { homedir } from 'node:os'
+import { isIPv4 } from 'node:net'
 import { once } from 'node:events'
 import { Archive, fileName } from './src/archive.js'
 import { Life } from './src/life.js'
@@ -14,10 +18,18 @@ const assets = new Map(
     'index.html',
     'orbe.svg',
     'app.js',
+    'link.js',
+    'delta.js',
+    'observatory.js',
+    'expedicao.mp3',
     'diary.js',
     'camera.js',
     'land.js',
+    'planet.js',
+    'parts3d.js',
+    'console.js',
     'soil.js',
+    'relief.js',
     'landscape.js',
     'view.js',
     'pixels.js',
@@ -28,7 +40,10 @@ const assets = new Map(
     ...groundMaterials.map(({ file }) => file),
     'shaders.js',
     'mesh3d.js',
+    'machine3d.js',
+    'mesh-worker.js',
     'geometria.js',
+    'gravel.js',
     'rocks3d.js',
     'robo3d.js',
     'realistic.js',
@@ -41,18 +56,25 @@ const mime = {
   js: 'text/javascript; charset=utf-8',
   html: 'text/html; charset=utf-8',
   jpg: 'image/jpeg',
+  mp3: 'audio/mpeg',
   svg: 'image/svg+xml',
 }
 function matches(a, b) {
   return Buffer.byteLength(a) === Buffer.byteLength(b) && timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 const folder = join(process.env.LOCALAPPDATA || join(homedir(), '.local', 'share'), 'OrbeVivo')
-export async function serve({ port = 48576, directory = folder, provider, key } = {}) {
+export async function serve({ port = 48576, directory = folder, provider, key, lan, distanceKm = DISTANCE, demonstration = false } = {}) {
+  if (demonstration) directory = ':memory:'
+  if (lan && !isIPv4(lan)) throw new Error('Informe o IPv4 da interface de rede.')
+  const hash = (value) => createHash('sha256').update(value).digest('hex')
+  const stream = streams()
+  let station
+  const archived = (row) => row?.end && Date.now() - Date.parse(row.end) >= (row.distanceKm ?? distanceKm) * 1000 / C
+  let invitation, sharedOrigin
   const token = randomBytes(32).toString('hex')
   let app,
     archive,
     origin,
-    lastRequest = Date.now(),
     fatal = false
   const server = createServer(async (req, res) => {
     const send = (code, data) => {
@@ -67,9 +89,11 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
-    if ('http://' + req.headers.host !== origin) return send(403, { error: 'Origem inválida.' })
+    const source = 'http://' + req.headers.host
+    const local = req.socket.remoteAddress === '127.0.0.1' && source === origin
+    if (!local && source !== sharedOrigin) return send(403, { error: 'Origem inválida.' })
     try {
-      const url = new URL(req.url, origin)
+      const url = new URL(req.url, source)
       const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1)
       if (req.method === 'GET' && assets.has(name)) {
         const file = readFileSync(assets.get(name))
@@ -78,40 +102,49 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
       }
       if (
         !matches(req.headers['x-orbe'] ?? '', token) ||
-        (req.headers.origin && req.headers.origin !== origin)
+        (req.headers.origin && req.headers.origin !== source)
       )
         return send(403, { error: 'Abra novamente a página local.' })
       if (fatal)
         return send(500, {
           error: 'Falha de armazenamento. Reinicie o servidor para recuperar o último registro.',
         })
+      const credential = req.headers['x-player']
+      const member = credential && app.s?.team.find((o) => matches(o.identity, hash(credential)))
+      const owner = local && !credential
+      if (!owner && !member && name !== 'command') return send(403, { error: 'Convite necessário.' })
       const id = Number(url.searchParams.get('id'))
       if (req.method === 'GET') {
-        if (name === 'state') {
-          lastRequest = Date.now()
-          return send(200, app.view(url.searchParams.has('percepcoes')))
+        if (name === 'state' || name === 'scene') {
+          const orb = member ?? app.s
+          const data = name === 'scene' ?
+            (orb ? station.scene(orb, url.searchParams.get('mode'), url.searchParams.get('at')) : app.scene()) :
+            (orb ? station.view(orb) : app.view())
+          return send(200, stream(name, member?.player ?? 1, url.searchParams.get('since'), data))
         }
-        if (name === 'scene') return send(200, app.scene())
-        if (name === 'budget') return send(200, archive.budget())
-        if (name === 'runs') return send(200, archive.list())
-        if (name === 'diary' && Number.isSafeInteger(id))
-          return send(
-            200,
-            app.journal(
-              id,
-              Number(url.searchParams.get('before')) || undefined,
-              url.searchParams.get('channel') || true,
-              Number(url.searchParams.get('after')) || 0,
-            ),
-          )
+        const orb = member ?? app.s
+        if (name === 'records') return send(200, orb ? station.records(orb, Number(url.searchParams.get('since') ?? -1)) : [])
+        if (name === 'budget') return send(200, station.budget(orb))
+        if (!owner && (name !== 'diary' || id !== app.s.id)) return send(403, { error: 'Acesso restrito.' })
+        if (name === 'runs') return send(200, archive.list().map((row) => archived(row) ? row :
+          { id: row.id, start: row.start, locked: true }))
+        if (name === 'diary' && Number.isSafeInteger(id)) {
+          const before = Number(url.searchParams.get('before')) || undefined
+          const channel = url.searchParams.get('channel') || true
+          const after = Number(url.searchParams.get('after')) || 0
+          if (orb && id === orb.id) return send(200, station.journal(orb, before, channel, after))
+          if (!archived(archive.list().find((r) => r.id === id))) return send(200, { rows: [] })
+          return send(200, app.journal(id, before, channel, after))
+        }
         if (name === 'export' && id > 0 && Number.isSafeInteger(id)) {
           const row = archive.list().find((r) => r.id === id)
           if (!row) return send(404, { error: 'Missão não encontrada.' })
+          if (!archived(row)) return send(409, { error: 'Relatório disponível após o encerramento e a transmissão final.' })
           res.writeHead(200, {
             'Content-Type': 'application/json; charset=utf-8',
             'Content-Disposition': 'attachment; filename="' + fileName(id) + '"',
           })
-          if (row.end)
+          if (row.end && directory !== ':memory:')
             return createReadStream(archive.path(id))
               .on('error', () => res.destroy())
               .pipe(res)
@@ -121,7 +154,7 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
         }
       }
       if (req.method !== 'POST' || name !== 'command') return send(404, { error: 'Rota inexistente.' })
-      if (req.headers.origin !== origin || req.headers['content-type'] !== 'application/json')
+      if (req.headers.origin !== source || req.headers['content-type'] !== 'application/json')
         return send(403, { error: 'Acesso local necessário.' })
       let json = ''
       req.setEncoding('utf8')
@@ -129,77 +162,101 @@ export async function serve({ port = 48576, directory = folder, provider, key } 
         json += part
         if (json.length > 4500) return send(413, { error: 'Entrada muito longa.' })
       }
-      const { op, run, args = {} } = JSON.parse(json)
-      if (op === 'connect') await app.connect(args.key)
-      else if (op === 'settings') app.config(args.limit, args.model)
+      const { op, run, args = {}, serial } = JSON.parse(json)
+      if (op === 'join') {
+        if (!invitation || invitation.until < Date.now() || invitation.run !== app.s?.id ||
+          typeof args.ticket !== 'string' || !matches(invitation.ticket, args.ticket))
+          return send(403, { error: 'Convite inválido, vencido ou já usado.' })
+        const secret = randomBytes(32).toString('hex')
+        app.join(hash(secret))
+        invitation = null
+        return send(200, { secret })
+      }
+      if (!owner && (!member || !['connect', 'voice', 'auto', 'brake', 'pulse', 'tool'].includes(op)))
+        return send(403, { error: 'Acesso restrito.' })
+      if (op === 'invite') {
+        app.require(run)
+        invitation = { run, until: Date.now() + 300000, ticket: randomBytes(24).toString('hex') }
+        return send(200, { link: (sharedOrigin ?? origin) + '/#convite=' + invitation.ticket })
+      }
+      if (radioOps.has(op)) {
+        const root = app.require(run)
+        if (member && !root.team.includes(member)) throw new Error('Missão alterada.')
+        station.send(member ?? root, op, args, serial)
+      } else if (op === 'connect') await app.connect(args.key, member)
+      else if (op === 'settings') app.config(args.limit, args.model, args.autonomous, args.generation)
       else if (op === 'start') app.start()
-      else app.action(run, op, args)
-      return send(200, app.view())
+      else app.action(run, op, args, member)
+      return send(200, app.s ? station.view(member ?? app.s) : app.view())
     } catch (error) {
       if (res.headersSent) return res.destroy()
       const bad = error.code || error instanceof SyntaxError || error instanceof TypeError
       send(400, { error: bad ? 'Não foi possível processar a operação.' : error.message })
     }
   })
-  server.listen(port, '127.0.0.1')
+  server.listen(port, lan ? '0.0.0.0' : '127.0.0.1')
   await once(server, 'listening')
   origin = 'http://127.0.0.1:' + server.address().port
+  if (lan) sharedOrigin = 'http://' + lan + ':' + server.address().port
   try {
     archive = new Archive(directory)
-    app = new Life(archive, provider, key)
+    app = new Life(archive, provider, key, demonstration)
+    if (demonstration === 'oficina') app.create = oficina
+    station = app.station = new Station(app, distanceKm)
+    archive.background(() => {
+      fatal = true
+      console.error('Gravação interrompida. Servidor em modo de recuperação.')
+    })
+    if (app.s) for (const orb of [app.s, ...app.s.team])
+      for (const p of [orb.body, ...orb.scouts]) app.s.preload(p)
   } catch (error) {
     server.close()
     throw error
   }
-  let last = performance.now()
+  let last = performance.now(), lag = 0
+  const fixed = 50
   const timer = setInterval(() => {
     if (fatal) return
     const now = performance.now()
     const gap = now - last
     last = now
     try {
-      if (app.s && !app.s.pause && (Date.now() - lastRequest > 15000 || gap > 10000)) {
-        app.halt('Pausa local por ausência da janela ativa.')
+      if (!app.s || app.s.pause) {
+        lag = 0
+        if (app.busy()) app.tick(0)
+        return
       }
-      if (!app.s || (app.s.pause && !app.flight && !app.worldFlight)) return
-      let elapsed = Math.round(gap / 10) / 100
-      while (elapsed > 0.001) {
-        const dt = Math.min(0.05, elapsed)
-        app.tick(dt)
-        elapsed -= dt
+      lag += gap
+      // Passo fixo de 50 ms. Divida uma fila longa entre passagens do
+      // servidor para deixar tempo de receber novos comandos.
+      for (let i = 0; i < 6 && lag >= fixed; i++) {
+        app.tick(fixed / 1000)
+        lag -= fixed
       }
     } catch (error) {
       fatal = true
       console.error('Processamento suspenso por falha interna.', error.code || error.name)
     }
-  }, 50)
+  }, 10)
   async function close() {
     clearInterval(timer)
-    if (app.worldFlight) {
-      app.worldFlight.controller.abort()
-      await app.worldFlight.promise
-      app.finishGeneration()
-    }
-    if (app.flight) {
-      app.flight.controller.abort()
-      await app.flight.promise
-      app.applyResult()
-    }
+    await app.disconnect()
     if (app.s) {
       app.s.pause = true
       app.flush()
     }
     server.close()
     server.closeAllConnections()
-    archive.close()
+    await archive.close()
   }
   return { origin, app, close }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const service = await serve()
+    const demonstration = process.argv.includes('--estacao') ? 'oficina' : process.argv.includes('--demonstracao')
+    const service = await serve({ lan: process.env.ORBE_LAN, demonstration })
     console.log('Orbe Vivo em ' + service.origin)
-    console.log('Missões e histórico em ' + folder)
+    console.log(demonstration ? 'Encosta temporária em memória.' : 'Missões e histórico em ' + folder)
     for (const name of ['SIGINT', 'SIGTERM'])
       process.once(name, () => service.close().then(() => process.exit()))
   } catch (e) {

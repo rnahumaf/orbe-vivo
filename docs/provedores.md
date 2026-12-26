@@ -1,40 +1,32 @@
 # Modelos, custos e privacidade
 
-O servidor local usa o OpenRouter. A prévia e os testes automatizados dispensam chamadas externas. Iniciar ou retomar uma missão exige uma chave verificada.
+A missão começa e continua sem chave. O piloto, a geração regional, as manobras das rodas, os alertas e os minirrobôs rodam no servidor local. A configuração inicial mantém ambas as autorizações autônomas desativadas. **Conversa** pede uma resposta sem controlar o piloto. **Planejamento** pode propor uma estratégia. O Worker da sala de dois jogadores mantém os modelos externos desativados. A descrição a seguir se aplica ao servidor Node.
 
-| Função | Modelo | Contexto |
+A hipótese do JEV vale por até 120 segundos para o mesmo orbe e a mesma leitura. O pedido de linguagem pode incluir até 14 episódios, oito trocas de mensagens e 24 medições. Só uma interpretação que cite episódios disponíveis naquele pedido pode atualizar o perfil narrativo. O servidor distingue falas, hipóteses e medições. Os sensores desligados e o solo externo sob vedação ficam fora do contexto instrumental. Erros de autorização, saldo, frequência ou custo não confirmado interrompem a sequência de consultas e preservam o piloto.
+
+## O que o servidor envia
+
+| Etapa | Quando ocorre | Dados |
 | --- | --- | --- |
-| Decisão | [Jev 1.16](https://openrouter.ai/typesafe/jev-1.16) | Sensores, carga, objetivos, lembranças, voz da pessoa, rádio e imagem sensorial |
-| Linguagem | [GPT-6 Luna](https://openrouter.ai/openai/gpt-6-luna) ou [DeepSeek V4.1 Flash](https://openrouter.ai/deepseek/deepseek-v4.1-flash) | Escolha do Jev e percepções daquele turno para falar, refletir, planejar ou transmitir |
-| Descrições industriais | Modelo de linguagem selecionado | Clima, identificadores de regiões novas e contagem de vestígios por tipo |
+| [Decisions](https://openrouter.ai/docs/guides/features/decisions) com `typesafe/jev-1.16` | Ambiguidade observada, pedido de avaliação do planejador, três tentativas frustradas, três falhas do piloto ou integridade abaixo de 15% | Perguntas condicionais, leitura sensorial ou percurso observado. A resposta serve de sugestão ao planejador. |
+| [Responses](https://openrouter.ai/docs/api_reference/responses/overview) com `openai/gpt-6-luna` ou `deepseek/deepseek-v4.1-flash` | Mensagem que chega ao orbe ou consulta autônoma autorizada | Texto da mensagem, instrumentos, sinais de equipe, observações, lembranças e eventual sugestão. O pedido usa `store: false`, esforço `low` e até 600 tokens de saída. |
 
-## Decisões e transmissões
+O contexto do orbe inclui no máximo dez alvos detalhados por leitura, os sinais difusos, a carga e os depósitos ao alcance. A câmera livre, os componentes ocultos de uma pilha, o arquivo SQLite, as chaves, as instruções dos outros jogadores e as regiões inexploradas ficam fora da solicitação. O quadro de 160 × 144 é ampliado para 320 × 288 por duplicação de pixels. A imagem de percurso de 256 × 240 recebe margens opacas até 280 × 280.
 
-A [API Decisions](https://openrouter.ai/docs/guides/features/decisions) recebe opções de ação e perguntas condicionais. O motor aproveita as respostas do ramo escolhido. Se o piloto decidir alcançar um objeto distante e interagir no mesmo turno, o robô verifica novamente a identidade, a visibilidade e o alcance na chegada. Uma interrupção ou um desvio cancela a continuação.
+O modelo recebe episódios vividos, as últimas trocas de mensagens, uma amostra das medições e uma eventual hipótese do JEV. Pode pedir uma nova leitura. O motor restringe os planos a cinco ações oferecidas pelos sensores e verifica as condições de execução no momento de agir. A resposta em conversa não altera parâmetros ou objetivos.
 
-Para respeitar as [dimensões de entrada do Jev](https://docs.typesafe.ai/images#limits), o app amplia a leitura de 160 × 144 para 320 × 288 duplicando pixels. O percurso de 256 × 240 recebe margens opacas até 280 × 280. O processo preserva o campo conhecido. Ao consultar uma memória, o app pode anexar o registro sensorial anterior.
-
-A [API Responses](https://openrouter.ai/docs/api_reference/responses/overview) recebe texto, com `store: false`, esforço `low` e até 600 tokens de saída. O modelo não recebe ferramentas de terminal, arquivos ou navegação. A transmissão do Orbe usa uma chamada de linguagem. O motor local produz as mensagens de Aurora e calcula as sugestões.
-
-## Expansão
-
-O motor pode reunir até 12 regiões de mesmo clima por chamada. A resposta, limitada a 800 tokens, propõe forma e material de sucata, carcaças, chapas, fios e circuitos. `src/expansion.js` valida os textos antes de aplicá-los. Posições, massa, energia, raridade, componentes e crescimento vegetal são definidos localmente.
-
-Áreas iniciais e revisitas dispensam geração. Sem vestígios elegíveis, o diário registra `expansao_vazia`. Uma falha registra `expansao_incompleta` e a exploração continua com as descrições locais. O app evita repetir uma chamada já cobrada.
+O planejador devolve um texto de até 600 caracteres e a opção de manter, ajustar ou restaurar o perfil. Cada ajuste passa pelos limites de `src/pilot.js`. Restaurar limpa também o rumo acumulado, as falhas do piloto e o alarme. O modelo não tem acesso aos atuadores nem a ferramentas de sistema. Um formato inválido, falta de saldo ou falha de conexão gera um aviso. O relógio e o piloto continuam independentes.
 
 ## Orçamento
 
-A meta inicial é **US$ 5 por mês UTC**, compartilhada pelas missões do banco local. O painel mostra gasto por dia, projeção, reservas e chamadas agrupadas por modelo e motivo.
+A meta inicial de US$ 5 por mês UTC é compartilhada por todas as missões e chaves do mesmo banco. O aplicativo reserva US$ 0,006 para uma decisão e US$ 0,004 para um planejamento. Com `usage.cost`, substitui a reserva pelo custo informado. Sem confirmação, a reserva permanece pendente. Uma solicitação já enviada pode gerar cobrança mesmo durante uma pausa ou após uma desconexão.
 
-- O app reserva US$ 0,006 por decisão e US$ 0,004 por chamada de linguagem ou expansão. A expansão aguarda se faltar margem para uma decisão.
-- Se o ritmo de gasto ultrapassar a meta projetada, o Jev pode avaliar reconhecimento e risco em conjunto para sinais semelhantes. As ações, os alvos e as posições permanecem individuais.
-- Ao receber `usage.cost`, o app substitui a reserva pelo [custo informado pelo provedor](https://openrouter.ai/docs/cookbook/administration/usage-accounting). Um custo desconhecido mantém a reserva pendente. Confira a fatura do OpenRouter.
-- Falta de margem para decidir ou falar, falhas de rede nessas chamadas e respostas incompatíveis pausam a missão. Uma chamada em andamento pode terminar após a pausa.
+Quando autorizado, cada orbe pode avaliar uma situação nova a cada cinco minutos, com checagens locais sem custo entre avaliações. O gerador regional é independente e tem autorização separada. Há uma reserva de US$ 0,01 por pedido regional, com intervalo mínimo de dez minutos. As duas opções dependem de chave verificada, saldo e configuração explícita. Um pedido pode resultar em mais de uma consulta, por exemplo se o modelo solicitar outra observação.
 
-As reservas são estimativas. Preços, outros usos da chave e chamadas mais caras podem fazer a fatura ultrapassar a meta. Para limitar os gastos no provedor, configure também o [limite da chave](https://openrouter.ai/settings/keys).
+A meta é uma estimativa. Confira os gastos e o limite da chave no [OpenRouter](https://openrouter.ai/settings/keys). Os testes usam respostas simuladas. Os identificadores listados acima refletem a configuração do projeto.
 
-## Credenciais e dados
+## Credenciais e arquivos
 
-O servidor lê `OPENROUTER_API_KEY_bichinho_virtual` e, se ela estiver ausente ou vazia, `OPENROUTER_API_KEY`. Uma chave digitada em **Orçamento** vale para a sessão. A credencial segue no cabeçalho de autenticação e fica fora do diário.
+O servidor procura primeiro `OPENROUTER_API_KEY_bichinho_virtual` e depois `OPENROUTER_API_KEY` para o anfitrião. Cada convidado conecta sua própria chave se quiser planejar. O processo mantém a chave em memória e a envia por cabeçalho ao OpenRouter. O anfitrião define o modelo e a meta. Em rede, a chave de um convidado passa pelo servidor do anfitrião via HTTP. Use a exploração local sem chave em redes que não sejam de confiança.
 
-O OpenRouter e os provedores recebem as mensagens e percepções selecionadas. O banco e os JSONs locais incluem os contextos enviados, imagens sensoriais, conversas, escolhas e custos. Evite dados privados na conversa e mantenha esses arquivos fora do Git.
+O diário de cada jogador mostra suas leituras e os sinais públicos da equipe. O anfitrião administra o banco e os relatórios de toda a missão. Esses arquivos incluem conversas, fotografias, pedidos enviados aos modelos e custos, em texto aberto. Mantenha-os fora do Git e evite informações privadas em mensagens.

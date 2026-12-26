@@ -23,6 +23,14 @@ export function sky(s) {
     y: 0.025 * clima.vento * s.t,
   }
 }
+// A irregularidade da frente se desloca junto com a cobertura de nuvens.
+// A chuva, as rajadas, a deposição e os sensores amostram o mesmo campo.
+export function intensity(ceu, x, y) {
+  const u = (x - ceu.x) / 192, v = (y - ceu.y) / 192
+  const i = Math.floor(u), j = Math.floor(v)
+  const row = (k) => noise(i, k, ceu.seed + 101) * (1 - u + i) + noise(i + 1, k, ceu.seed + 101) * (u - i)
+  return 1.16 - 0.32 * (row(j) * (1 - v + j) + row(j + 1) * (v - j))
+}
 export function shade(ceu, x, y) {
   const u = (x - ceu.x) / 170, v = (y - ceu.y) / 128
   const i = Math.floor(u), j = Math.floor(v)

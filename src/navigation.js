@@ -1,9 +1,10 @@
-import { cell, dist, radius, round, SIGHT, solid, UNIT, visible } from '../public/land.js'
+import { around } from './spatial.js'
+import { cell, clearance, dist, round, SIGHT, solid, UNIT, visible } from '../public/land.js'
 
 const angles = { N: -2, NE: -1, L: 0, SE: 1, S: 2, SO: 3, O: 4, NO: 5 }
 export const bearings = Object.keys(angles)
 export function direction(key) {
-  const a = ((angles[key] ?? 0) * Math.PI) / 4
+  const a = Number.isFinite(key) ? key : ((angles[key] ?? 0) * Math.PI) / 4
   return { x: Math.cos(a), y: Math.sin(a) }
 }
 export const offset = (p, v, length) => ({ x: p.x + v.x * length, y: p.y + v.y * length })
@@ -12,12 +13,13 @@ export const offset = (p, v, length) => ({ x: p.x + v.x * length, y: p.y + v.y *
 // visíveis, sem consultar o terreno atrás das ruínas nem prever uma expansão.
 function visibleFloor(s) {
   const p = s.body
-  const nearby = s.items.filter((o) => solid(o) && dist(o, p) <= SIGHT)
+  const nearby = around(s).filter((o) => solid(o) && clearance(p, o) <= SIGHT)
   const view = { tiles: s.tiles, occluders: nearby, weather: s.weather }
   const obstacles = nearby.filter((o) => visible(view, p, o.x, o.y))
   return (pt) =>
     visible(view, p, pt.x, pt.y) &&
-    !obstacles.some((o) => (pt.x - o.x) ** 2 + (pt.y - o.y) ** 2 < (radius(o) + 5) ** 2)
+    !s.others?.some((o) => !o.inside && dist(o, pt) < 10) &&
+    !obstacles.some((o) => clearance(pt, o) < 5)
 }
 
 // Distância livre por direção em metros. O tato ainda verifica cada passo.
@@ -49,6 +51,18 @@ export function passage(s, heading, remaining) {
   const start = s.body
   const limit = UNIT * 3
   const open = visibleFloor(s)
+  // Preserve qualquer azimute livre. A busca discreta fica para passagens estreitas.
+  if (heading) {
+    const length = Math.min(UNIT, remaining)
+    const base = Math.atan2(heading.y, heading.x)
+    for (let i = 0; i <= 12; i++) {
+      const a = base + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.19
+      const v = direction(a)
+      let d = 0
+      while (d < length && open(offset(start, v, Math.min(d + 1, length)))) d = Math.min(d + 1, length)
+      if (d === length) return [offset(start, v, length)]
+    }
+  }
   const tracks = s.route.slice(-80).filter((pt) => dist(pt, start) < limit + UNIT)
   const root = { x: start.x, y: start.y, steps: 0 }
   const stride = 2 * limit + 1

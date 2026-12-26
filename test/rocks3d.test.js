@@ -59,7 +59,7 @@ test('Cada tipo do catálogo tem malha finita e pode ultrapassar a capacidade in
   }
 
   const s = create(42)
-  const { lote, piso, itens } = buildWorldMeshes(s, { x: 65, y: 60, width: 220, height: 210 })
+  const { lote, piso, itens } = buildWorldMeshes(s, { x: 65, y: -35, width: 220, height: 305 })
   assert.ok(piso > 0 && lote.count > piso + 2000)
   assert.ok(itens.some((o) => o.type === 'ruina'))
   assert.ok(itens.some((o) => o.type === 'monte'))

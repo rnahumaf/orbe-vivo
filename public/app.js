@@ -1,9 +1,13 @@
+import { connectStation } from './link.js'
+import { applyDelta } from './delta.js'
+import { observeHistory } from './observatory.js'
+import { controls } from './console.js'
 import { groups, sensory } from './pixels.js'
 import { diary, reconcile } from './diary.js'
 import { especies, protecaoRestante } from './nature.js'
 import { guiaCultivo, receitas } from './receitas.js'
 import { camera } from './camera.js'
-import { bagLoad, HAND_MAX_ITEMS, ofertas, stamp, label, LIMITE_DEPOSITO, clamp, dist, UNIT } from './land.js'
+import { bagLoad, HAND_MAX_ITEMS, stamp, label, LIMITE_DEPOSITO, clamp, dist, UNIT } from './land.js'
 import { createSoundscape } from './audio.js'
 import {
   DEFAULT_PITCH,
@@ -27,6 +31,7 @@ const cash = (n, precision = 2) =>
 const num = (n) => n.toLocaleString('pt-BR')
 let state,
   scene,
+  lastMap,
   budget,
   tab = 'global',
   scale = 1,
@@ -34,7 +39,6 @@ let state,
   pitch = DEFAULT_PITCH,
   center,
   gesture,
-  move = false,
   peekMode = false,
   peek = null,
   showDay = false,
@@ -59,7 +63,63 @@ function node(tag, content, cls) {
   if (cls) el.className = cls
   return el
 }
-for (const tipo of ofertas) $('place').add(new Option(label[tipo], tipo))
+const network = token === 'LOCAL_SESSION' ? connectStation(() => sync(), connection) : null
+document.body.classList.toggle('cloud', !!network)
+let credential = network ? null : sessionStorage.getItem('orbe-player')
+let range
+const compact = matchMedia('(max-width: 780px)')
+function showControls(open) {
+  $('controls').open = open
+  document.body.classList.toggle('driving', open)
+  $('show-controls').classList.toggle('primary', open)
+  $('show-radio').classList.toggle('primary', !open)
+}
+$('show-controls').onclick = () => showControls(true)
+$('show-radio').onclick = () => showControls(false)
+compact.onchange = () => showControls(compact.matches)
+showControls(compact.matches)
+function connection(text) {
+  $('signal').textContent = text
+  notify(text)
+  if (text) sound.silence()
+}
+function signal(now) {
+  document.body.classList.toggle('waiting', !!now.waiting)
+  $('waiting').hidden = !now.waiting
+  $('controls').hidden = !now.id || now.waiting
+  $('observatory').disabled = !now.link || !!now.waiting
+  $('signal').textContent = now.link ? now.link.signal +
+    (now.link.age == null ? '' : ' · imagem há ' + Math.floor(now.link.age) + ' s') : ''
+  $('range-info').textContent = now.link ? num(now.link.distance / 1e6) + ' milhões de km · ' +
+    Math.round(now.link.seconds) + ' s por trecho' : ''
+  $('model-state').textContent = now.ready ? range ? 'Intervalo selecionado' : '' : 'Sem modelo conectado'
+  receipt(now.link)
+  if (!now.waiting) return
+  $('welcome').textContent = ''
+  $('cover').hidden = true
+  $('status').textContent = now.paused ? 'Pausado' : 'Aguardando sinal'
+  $('time').textContent = 'Orbe ' + String(now.player).padStart(2, '0')
+  $('pause').disabled = false
+  $('pause').hidden = !!network || now.player !== 1
+  $('pause').textContent = now.paused ? 'Retomar' : 'Pausar'
+  $('crew').hidden = true
+  $('cmd').hidden = true
+  sound.silence()
+}
+function receipt(link) {
+  const recent = link?.receipts.at(-1)
+  const labels = { pulse: 'Pulso', brake: 'Freio', auto: 'Piloto', voice: 'Mensagem', tool: 'Pinças' }
+  const format = (r) => labels[r.op] + ' ' + r.id + ' · ' + r.status + (r.error ? ' · ' + r.error : '')
+  $('receipt').textContent = recent ? format(recent) : ''
+  $('receipt').title = link?.receipts.map(format).join('\n') || ''
+}
+observeHistory(api, (selection) => {
+  range = selection
+  if (compact.matches) showControls(false)
+  $('voice').focus()
+  $('voice').placeholder = 'Pergunte sobre o intervalo'
+})
+const renderControls = controls(command, api, lock, modal)
 function estadoBroto(o) {
   const segundos = Math.ceil(protecaoRestante(o, state.t))
   return `${Math.round(o.vigor)}% de vigor · ${segundos ? 'cápsula por ' + segundos + ' s' : 'raízes expostas'}`
@@ -69,7 +129,9 @@ function listaCarga(itens) {
   for (const o of itens) {
     const nome = o.type === 'broto' ? `Broto de ${especies[o.especie]} (${estadoBroto(o)})`
       : o.type === 'pilha' ? `Pilha (${Math.round(o.carga)}%)` : label[o.type]
-    quantidades.set(nome, (quantidades.get(nome) ?? 0) + 1)
+    const chave = (o.name ?? nome) + (o.pinca ? ' · Pinça ' + o.pinca : '') +
+      (o.volts ? ' · ' + num(o.wh) + ' Wh' : '')
+    quantidades.set(chave, (quantidades.get(chave) ?? 0) + 1)
   }
   return Array.from(quantidades, ([nome, n]) => n > 1 ? `${n}× ${nome}` : nome).join(', ')
 }
@@ -93,22 +155,33 @@ $('bag').onclick = () => {
   modal('carga')
 }
 async function api(path, body) {
+  if (network) return network.request(path, body)
   const response = await fetch('/' + path, {
     method: body ? 'POST' : 'GET',
-    headers: { 'X-Orbe': token, 'Content-Type': 'application/json' },
+    headers: { 'X-Orbe': token, 'Content-Type': 'application/json', ...(credential ? { 'X-Player': credential } : {}) },
     body: body ? JSON.stringify(body) : null,
     cache: 'no-store',
   })
-  if (response.status === 403) throw new Error('A sessão mudou. Recarregue a página.')
   const result = await response.json()
   if (!response.ok) throw new Error(result.error)
   return result
 }
+const streams = new Map()
+async function updateStream(name, query = '') {
+  const last = streams.get(name)
+  const response = await api(name + '?since=' + (last?.version ?? 0) + query)
+  const snapshot = applyDelta(last?.snapshot, response)
+  if ((streams.get(name)?.version ?? 0) < response.version) streams.set(name, { snapshot, version: response.version })
+  return snapshot
+}
 function notify(text = '') {
   lastError = text
   const dialog = document.querySelector('dialog[open]')
-  if (dialog) dialog.querySelector('.error').textContent = text
-  $('notice').textContent = text || state?.reason || ''
+  if (dialog && dialog.id !== 'entry') dialog.querySelector('.error').textContent = text
+  const meteo = state?.meteo
+  const warning = meteo?.alert ? meteo.alert + (meteo.eta ? ' em cerca de ' + meteo.eta + ' s' : '') +
+    (state.inside ? ' · Sob cobertura' : state.body.desligado ? ' · Sem potência solar' : ' · ' + state.status) : ''
+  $('notice').textContent = text || warning || state?.reason || ''
   $('notice').hidden = !$('notice').textContent
 }
 function failure(error) {
@@ -118,14 +191,35 @@ function failure(error) {
       : error.message,
   )
 }
-async function command(op, args = {}, refresh = true) {
-  const response = await api('command', { op, args, run: state?.id })
+async function command(op, args = {}, redraw = true) {
+  const serial = (state?.link?.cursor ?? 0) + 1
+  const transmitted = ['pulse', 'tool', 'voice', 'brake', 'auto'].includes(op)
+  if (transmitted) $('receipt').textContent = 'Enviando à estação…'
+  let response
+  try {
+    response = await api('command', { op, args, run: state?.id, serial,
+      nonce: network ? crypto.randomUUID() : undefined })
+  } catch (error) {
+    if (transmitted) receipt(state?.link)
+    throw error
+  }
+  if (network || transmitted) {
+    if (response.link) {
+      state = { ...state, link: response.link }
+      if (network) network.state = { ...network.state, link: response.link }
+      receipt(state.link)
+    }
+    notify()
+    return state
+  }
   epoch++
   state = response
   notify()
-  if (refresh) {
+  if (redraw) {
+    signal(response)
+    if (!response.waiting && scene && response.sceneId === scene.id) refresh()
     lastScene = ''
-    await sync(true)
+    await sync(true, op === 'pulse' ? response.t : undefined)
   }
   return response
 }
@@ -161,6 +255,8 @@ async function openBudget() {
   budget = await api('budget')
   $('limit').value = budget.limit
   $('model').value = budget.model
+  $('autonomous').checked = !!budget.autonomous
+  $('generation').checked = !!budget.generation
   keyInfo()
   drawBudget()
   modal('settings')
@@ -198,7 +294,8 @@ $('access').onsubmit = (e) => {
 $('prefs').onsubmit = (e) => {
   e.preventDefault()
   lock(async () => {
-    await command('settings', { limit: $('limit').valueAsNumber, model: $('model').value })
+    await command('settings', { limit: $('limit').valueAsNumber, model: $('model').value,
+      autonomous: $('autonomous').checked, generation: $('generation').checked })
     notify('Preferências salvas.')
   })
 }
@@ -268,6 +365,10 @@ $('runs').onclick = () =>
     history.replaceChildren()
     if (!rows.length) history.append(node('p', 'Nenhuma missão iniciada.'))
     for (const r of rows) {
+      if (r.locked) {
+        history.append(node('p', 'Missão ' + r.id + ' · Relatório após a transmissão final.'))
+        continue
+      }
       const line = node('div', undefined, 'life-row'),
         info = node('div')
       info.append(
@@ -290,27 +391,12 @@ $('runs').onclick = () =>
     }
     modal('archive')
   })
-async function ensureKey() {
-  if (state.ready) return
-  if (!state.hasKey) {
-    await openBudget()
-    throw new Error('Conecte uma chave para começar.')
-  }
-  try {
-    await command('connect')
-  } catch (e) {
-    await openBudget()
-    throw e
-  }
-}
 async function start() {
-  await ensureKey()
   await command('start')
 }
 $('start').onclick = () => lock(start)
 $('pause').onclick = () =>
   lock(async () => {
-    if (state.paused) await ensureKey()
     await command(state.paused ? 'resume' : 'pause')
   })
 let resetId
@@ -318,7 +404,6 @@ $('reset').onclick = () =>
   lock(async () => {
     $('archive').close()
     if (!state.id) return start()
-    await ensureKey()
     resetId = state.id
     $('warning').textContent =
       'A missão ' +
@@ -338,7 +423,9 @@ $('chat').onsubmit = (e) => {
   lock(async () => {
     const text = $('voice').value
     if (!text.trim()) return
-    await command('voice', { text })
+    await command('voice', { text, mode: $('intent').value, range })
+    range = null
+    $('voice').placeholder = 'Mensagem'
     if ($('voice').value === text) $('voice').value = ''
     if (tab === 'path') selectTab('global')
     log.select('conversa')
@@ -355,12 +442,16 @@ const log = diary(
 
 function selectTab(mode) {
   tab = mode
+  if (network) {
+    network.mode = mode
+    network.request('mode?mode=' + mode).catch(failure)
+  }
   $('mode').value = mode
-  log.select(sensory(mode) ? 'percepcoes' : undefined, mode === 'path')
+  log.select(sensory(mode) ? 'percepcoes' : 'conversa', mode === 'path')
   $('details').hidden = mode !== 'path'
   $('side-title').hidden = mode !== 'path'
   $('world').classList.toggle('sensor', sensory(mode))
-  $('zoom').hidden = sensory(mode)
+  $('zoom').hidden = sensory(mode) || mode === 'visor'
   const showRealHud = mode === 'global' || mode === 'known'
   $('atmo-hud').hidden = !showRealHud
   $('scale-hud').hidden = !showRealHud
@@ -370,8 +461,6 @@ function selectTab(mode) {
     peek = null
     peekMode = false
   }
-  move = false
-  $('place').value = ''
   center = null
   lastPanel = ''
   lastScene = ''
@@ -382,7 +471,7 @@ $('mode').onchange = () => {
   sync(true)
 }
 function side() {
-  if (!scene) return
+  if (!scene || !state?.body) return
   if (tab !== 'path') {
     if (state.percepcoes) log.observe(state.percepcoes)
     return
@@ -400,15 +489,15 @@ function side() {
 // Clima e escala da superfície.
 viewport.setOverlay({
   onFrame(info, ponto) {
-    if (!info || !scene || !state) return
+    if (!info || !scene || !state?.body) return
     const now = performance.now()
     if (now - lastHudTick < 140 && ponto?.x === ultimoPonto?.x && ponto?.y === ultimoPonto?.y) return
     ultimoPonto = ponto
     lastHudTick = now
 
-    const showHud = tab === 'global' || tab === 'known'
+    const showHud = tab === 'global' || tab === 'known' || tab === 'visor'
     $('atmo-hud').hidden = !showHud
-    $('scale-hud').hidden = !showHud
+    $('scale-hud').hidden = !showHud || tab === 'visor'
     if (!showHud) {
       $('inspect-hud').hidden = true
       return
@@ -427,7 +516,7 @@ viewport.setOverlay({
     $('scale-label').textContent = meters < 1 ? meters * 100 + ' cm' : meters + ' m'
 
     // Inspeção sob o ponteiro, separada dos sensores do Orbe.
-    const picked = ponto ? viewport.pick(ponto.x, ponto.y) : null
+    const picked = ponto && tab !== 'visor' ? viewport.pick(ponto.x, ponto.y) : null
     if (picked) {
       $('inspect-title').textContent = picked.title
       $('inspect-detail').textContent = picked.detail
@@ -452,13 +541,13 @@ function indicador(id, titulo, valor, alerta) {
   el.classList.toggle('alerta', alerta)
 }
 function refresh() {
-  if (!state || !scene) return
+  if (!state?.body || !scene) return
   const alive = Boolean(state.id),
     p = state.body
   const local = tab === 'global'
   document.body.classList.toggle('previa', !alive)
-  $('time').textContent =
-    (state.sceneId ? 'Missão ' + state.sceneId : 'Prévia') +
+  $('time').textContent = network && compact.matches ? 'Orbe ' + String(state.player).padStart(2, '0') :
+    (state.sceneId ? 'Orbe ' + String(state.player).padStart(2, '0') : 'Prévia') +
     ' · Dia ' +
     state.day +
     ' ' +
@@ -470,15 +559,9 @@ function refresh() {
   $('pause').textContent = state.paused && alive ? 'Retomar' : 'Pausar'
   $('cover').hidden = alive
   $('progresso').hidden = !state.sceneId
-  const radio = state.radio
-  const chaveRadio = `${radio.proximo}:${radio.relatorios}`
-  if (chaveRadio !== ultimoRadio) {
-    if (ultimoRadio !== null && alive) sound.radio()
-    ultimoRadio = chaveRadio
-    $('sinal').textContent = radio.mensagem
-    $('estado-radio').textContent = !state.sceneId ? '' : radio.pendente ? 'No aguardo'
-      : `${radio.relatorios} ${radio.relatorios === 1 ? 'relato' : 'relatos'}`
-  }
+  renderControls(state)
+  if (state.meteo.alert && !ultimoRadio) sound.radio()
+  ultimoRadio = state.meteo.alert
   $('especies').textContent = state.missao.descobertas.length
   $('especies').title = state.missao.descobertas.map((k) => especies[k]).join(', ')
   $('plantios').textContent = state.missao.plantios
@@ -496,13 +579,14 @@ function refresh() {
     : 'Vida entre as ruínas'
   $('help').textContent = state.ended
     ? 'A missão terminou por ' + state.ended + '. Consulte o histórico para rever o diário.'
-    : 'Quase toda a água desapareceu. O Orbe pilota um robô em busca de brotos. Acompanhe suas decisões e ajude a recuperar o solo.'
+    : 'Explore o planeta com um orbe solar. Procure água, platina e sinais de vida. Convide outros jogadores pela opção Equipe.'
   $('start').textContent = 'Iniciar missão ' + next
 
-  indicador('bateria', 'Bateria', p.bateria, p.bateria < 25)
+  indicador('solar', 'Solar', p.solar / 36 * 100, p.solar < 2)
+  $('solar').textContent = 'Solar ' + num(p.solar) + ' W'
+  $('solar').title = 'Demanda ' + num(p.demanda) + ' W · Poeira ' + Math.round(p.dust * 100) + '%'
   indicador('integridade', 'Integridade', p.integridade, p.integridade < 60)
   indicador('oxidacao', 'Oxidação', p.oxidacao, p.oxidacao > 15)
-  indicador('alegria', 'Alegria', state.joy * 100, false)
   $('oxidacao').title = `Umidade do chassi: ${Math.round(p.umidade)}%`
   const tempEl = $('temperatura')
   tempEl.textContent = 'Chassi ' + p.temperatura.toFixed(1).replace('.', ',') + ' °C'
@@ -518,16 +602,12 @@ function refresh() {
   if ($('carga').open) atualizarCarga()
   if (budget) $('spend').textContent = 'OpenRouter · ' + cash(budget.used, 4) + ' de ' + cash(budget.limit)
   for (const el of all('#chat input,#chat button')) el.disabled = !alive
-  $('place').disabled = !local || !alive || state.inFlight
+  $('voice').disabled = !alive
+  $('chat').querySelector('button').disabled = $('voice').disabled
   if (p.inside) {
-    move = peekMode = false
+    peekMode = false
     peek = null
   }
-  $('move').disabled = $('place').disabled || Boolean(p.inside)
-  $('pilha').disabled = !alive || state.inFlight || Boolean(p.inside && !p.desligado)
-  $('pilha').textContent = p.desligado ? 'Reiniciar com pilha' : 'Enviar pilha'
-  $('pet-orbe').disabled = $('tickle-orbe').disabled = !alive
-  $('move').setAttribute('aria-pressed', String(move))
   $('peek-toggle').setAttribute('aria-pressed', String(peekMode || Boolean(peek)))
   $('peek-toggle').disabled = !local || Boolean(p.inside)
   const alvo = state.inside ?? peek
@@ -536,29 +616,25 @@ function refresh() {
     const conteiner = scene.items.find((o) => o.id === alvo.id)
     const estoque = conteiner?.estoque ?? []
     $('deposito').textContent = (state.inside ? 'Abrigado' : 'Contêiner') +
-      ` · v${alvo.id} · ${estoque.length}/${LIMITE_DEPOSITO} · ${listaCarga(estoque) || 'Depósito vazio'}`
+      (conteiner?.estoque ? ` · v${alvo.id} · ${estoque.length}/${LIMITE_DEPOSITO} · ${listaCarga(estoque) || 'Depósito vazio'}` : ' · Aproxime-se da porta para ler o estoque.')
     $('fechar-deposito').hidden = Boolean(state.inside)
     if (!conteiner && peek) peek = null
   }
-  $('world').classList.toggle('action', move || peekMode || !!$('place').value)
+  $('world').classList.toggle('action', peekMode)
   $('scale').textContent = Math.round(scale * 100) + '%'
   updateRotationUi()
-  $('hint').hidden = alive && local && !move && !peekMode && !$('place').value
+  $('hint').hidden = tab === 'visor' || alive && local && !peekMode
   $('hint').textContent = sensory(tab)
       ? hint[tab]
       : tab === 'path'
         ? 'Traçado percorrido e observações por local'
         : tab === 'known'
           ? 'Último registro de cada lugar · áreas escuras sem registro'
-          : move
-            ? 'Clique no destino ou arraste o robô.'
-            : peekMode
-              ? 'Clique em um contêiner para ver os itens guardados.'
-              : $('place').value
-                ? 'Clique no local para colocar o objeto.'
-                : 'Arraste para explorar · Role para ampliar · Gire e incline com o botão direito'
+          : peekMode
+            ? 'Clique em um contêiner para ver os itens guardados.'
+            : 'Arraste para explorar · Role para ampliar · Gire e incline com o botão direito'
   canvas.title = $('hint').hidden ? $('hint').textContent : ''
-  viewport.setOverlay({ place: $('place').value, move, peek: local ? peek : null })
+  viewport.setOverlay({ peek: local ? peek : null })
   if (!lastError) notify()
   sound.update(state, focus())
   side()
@@ -568,7 +644,7 @@ function focus() {
   return center || viewport.center || state.body
 }
 function paint() {
-  if (!scene || !state) return
+  if (!scene || !state?.body) return
   viewport.update(scene, state, tab, scale, center, rotation, pitch)
 }
 function updateRotationUi() {
@@ -595,24 +671,13 @@ function rotateBy(delta) {
 window.addEventListener('keydown', (e) => {
   if (e.target?.tagName === 'INPUT' || e.target?.tagName === 'TEXTAREA' || document.querySelector('dialog[open]'))
     return
-  if (sensory(tab)) return
+  if (sensory(tab) || tab === 'visor') return
   if (e.key === 'q' || e.key === 'Q') rotateBy(0.12)
   else if (e.key === 'e' || e.key === 'E') rotateBy(-0.12)
   else if (e.key === 'r' || e.key === 'R') setOrbit(rotation, pitch - 0.08)
   else if (e.key === 'f' || e.key === 'F') setOrbit(rotation, pitch + 0.08)
 })
 new ResizeObserver(paint).observe(canvas)
-$('move').onclick = () => {
-  move = !move
-  peekMode = false
-  $('place').value = ''
-  refresh()
-}
-$('place').onchange = () => {
-  move = false
-  peekMode = false
-  refresh()
-}
 $('peek-toggle').onclick = () => {
   if (peekMode || peek) {
     peek = null
@@ -625,8 +690,6 @@ $('peek-toggle').onclick = () => {
       .sort((a, b) => dist(a, p) - dist(b, p))[0]
     if (near && dist(near, p) < 160) peek = { id: near.id }
   }
-  move = false
-  $('place').value = ''
   refresh()
 }
 $('fechar-deposito').onclick = () => {
@@ -634,25 +697,13 @@ $('fechar-deposito').onclick = () => {
   peekMode = false
   refresh()
 }
-function triggerCare(btn, kind) {
-  lock(async () => {
-    btn.classList.add('care-pop')
-    setTimeout(() => btn.classList.remove('care-pop'), 220)
-    viewport.setOverlay({ carePulse: { kind, at: performance.now() } })
-    sound.playCare(kind)
-    await command('care', { kind })
-  })
-}
-$('pilha').onclick = () => triggerCare($('pilha'), 'pilha')
-$('pet-orbe').onclick = () => triggerCare($('pet-orbe'), 'carinho')
-$('tickle-orbe').onclick = () => triggerCare($('tickle-orbe'), 'cocegas')
 $('center').onclick = () => {
   center = null
   viewport.locate()
   paint()
 }
 function zoom(factor) {
-  if (sensory(tab)) return
+  if (sensory(tab) || tab === 'visor') return
   scale = clamp(scale * factor, 0.45, 5.5)
   refresh()
 }
@@ -670,8 +721,24 @@ canvas.onpointerleave = () => {
   viewport.setOverlay({ ponteiro: null })
   $('inspect-hud').hidden = true
 }
+const fingers = new Map()
+function pair() {
+  const [a, b] = fingers.values()
+  const dx = b.clientX - a.clientX, dy = b.clientY - a.clientY
+  return { span: Math.max(8, Math.hypot(dx, dy)), angle: Math.atan2(dy, dx) }
+}
 canvas.onpointerdown = (e) => {
-  if (!state || !scene || sensory(tab) || gesture) return
+  if (!state?.body || !scene || sensory(tab) || tab === 'visor') return
+  if (e.pointerType === 'touch') {
+    if (fingers.size === 2) return
+    canvas.setPointerCapture(e.pointerId)
+    fingers.set(e.pointerId, e)
+    if (fingers.size === 2) {
+      gesture = { kind: 'pinch', scale, rotation, ...pair() }
+      return
+    }
+  }
+  if (gesture) return
   const rotating = e.button === 2 || (e.button === 0 && e.shiftKey)
   if (rotating) {
     canvas.setPointerCapture(e.pointerId)
@@ -680,41 +747,18 @@ canvas.onpointerdown = (e) => {
     return
   }
   if (e.button !== 0) return
-  const point = viewport.pontoNoMapa(e)
-  const carry =
-    state.id &&
-    tab === 'global' &&
-    !state.inside &&
-    !peekMode &&
-    !state.inFlight &&
-    !$('place').value &&
-    (move || dist(point, state.body) < 10)
-  const place = $('place').value
   canvas.setPointerCapture(e.pointerId)
-  gesture = {
-    kind: 'map',
-    x: e.clientX,
-    y: e.clientY,
-    center: { ...focus() },
-    rotation,
-    pitch,
-    wasFollowing: !center,
-    origin: { x: state.body.x, y: state.body.y, cancel: true },
-    carry,
-    place,
-    point,
-    run: state.id,
-  }
-  if (carry) {
-    gesture.hold = command('hold', {}, false).catch((error) => {
-      failure(error)
-      return null
-    })
-    center = { ...focus() }
-  }
+  gesture = { kind: 'map', x: e.clientX, y: e.clientY, center: { ...focus() }, rotation, pitch }
 }
 canvas.onpointermove = (e) => {
-  if (state && scene && !sensory(tab))
+  if (fingers.has(e.pointerId)) fingers.set(e.pointerId, e)
+  if (gesture?.kind === 'pinch') {
+    const { span, angle } = pair()
+    scale = clamp(gesture.scale * span / gesture.span, 0.45, 5.5)
+    setOrbit(gesture.rotation + angle - gesture.angle)
+    return
+  }
+  if (state?.body && scene && !sensory(tab) && tab !== 'visor')
     viewport.setOverlay({ ponteiro: { clientX: e.clientX, clientY: e.clientY } })
   if (gesture?.kind === 'rotate') {
     const turnYaw = ((e.clientX - gesture.x) / Math.max(1, canvas.clientWidth)) * Math.PI * 2.2
@@ -722,24 +766,26 @@ canvas.onpointermove = (e) => {
     setOrbit(gesture.rotation - turnYaw, gesture.pitch + turnPitch)
     return
   }
-  if (!gesture || gesture.place) return
-  if (gesture.carry) {
-    gesture.point = viewport.pontoNoMapa(e)
-    state = { ...state, body: { ...state.body, held: true, ...gesture.point } }
-    paint()
-  } else {
+  if (!gesture) return
+  {
     const dx = ((e.clientX - gesture.x) * viewport.width) / canvas.clientWidth
     const dy = ((e.clientY - gesture.y) * viewport.height) / canvas.clientHeight / (tab === 'path' ? 1 : Math.sin(gesture.pitch))
     const shift = rotateToWorld(-dx, -dy, gesture.rotation)
     center = {
-      x: clamp(gesture.center.x + shift.x, -1340, 1440),
-      y: clamp(gesture.center.y + shift.y, -1340, 1440),
+      x: clamp(gesture.center.x + shift.x, state.body.x - 520, state.body.x + 520),
+      y: clamp(gesture.center.y + shift.y, state.body.y - 520, state.body.y + 520),
     }
     paint()
   }
 }
 async function finishDrag(e, cancel) {
+  fingers.delete(e.pointerId)
   if (!gesture) return
+  if (gesture.kind === 'pinch') {
+    gesture = null
+    refresh()
+    return
+  }
   if (gesture.kind === 'rotate') {
     canvas.style.cursor = ''
     gesture = null
@@ -749,49 +795,42 @@ async function finishDrag(e, cancel) {
   const action = gesture
   const point = viewport.pontoNoMapa(e)
   gesture = null
-  try {
-    if (action.carry) {
-      if (!(await action.hold) || state.id !== action.run || !state.body.held) return
-      try {
-        await command('drop', cancel ? action.origin : point)
-      } catch (err) {
-        if (state.id === action.run) await command('drop', action.origin)
-        throw err
-      }
-      move = false
-    } else if (action.place && !cancel) {
-      await command('place', { ...point, item: action.place })
-      sound.playPlace(action.place)
-    } else if (!cancel && tab === 'global' && Math.hypot(e.clientX - action.x, e.clientY - action.y) < 6) {
-      const hit = viewport.pick(point.x, point.y)
-      if (hit?.enterable && (peekMode || peek)) {
-        peek = peek?.id === hit.id ? null : { id: hit.id }
-      } else if (peekMode && !hit?.enterable) {
-        peek = null
-      }
-    }
-  } catch (err) {
-    failure(err)
-  } finally {
-    if (action.carry && action.wasFollowing) center = null
-    refresh()
+  if (!cancel && tab === 'global' && Math.hypot(e.clientX - action.x, e.clientY - action.y) < 6) {
+    const hit = viewport.pick(point.x, point.y)
+    if (hit?.enterable && (peekMode || peek)) peek = peek?.id === hit.id ? null : { id: hit.id }
+    else if (peekMode) peek = null
   }
+  refresh()
 }
 canvas.onpointerup = (e) => finishDrag(e, false)
 canvas.onpointercancel = (e) => finishDrag(e, true)
 
 let previousId = -1
-async function sync(force = false) {
+async function sync(force = false, after) {
   if (syncing && !force) return
   syncing = true
   if (force) epoch++
   const run = epoch
   try {
     const lerSensores = tab !== 'path' && log.key === 'percepcoes'
-    const now = await api(lerSensores ? 'state?percepcoes' : 'state')
+    const confirmed = after == null ? '' : '&after=' + after
+    const now = network ? network.state : await updateStream('state', confirmed + (lerSensores ? '&percepcoes' : ''))
     if (run !== epoch) return
-    if (gesture?.carry) return
+    if (!now) return
     state = now
+    signal(now)
+    if (now.waiting) {
+      if (previousId !== now.sceneId) {
+        log.reset(now.sceneId)
+        streams.delete('scene')
+        scene = lastMap = null
+      }
+      return
+    }
+    if (after != null && scene?.id === now.sceneId) {
+      renderControls(now)
+      paint()
+    }
     const changed = previousId !== state.sceneId
     if (changed) {
       previousId = state.sceneId
@@ -807,7 +846,6 @@ async function sync(force = false) {
     }
     const key = [
       state.sceneId,
-      state.generating,
       state.ambienteEm,
       state.inside?.id,
       state.body.desligado,
@@ -822,17 +860,20 @@ async function sync(force = false) {
     const channel = log.key
     const diaryKey = [state.sceneId, channel, state.sequence].join(':')
     const usageKey = state.usageRevision + ':' + new Date().toISOString().slice(0, 10)
-    const newScene = key !== lastScene || force
+    const newScene = key !== lastScene || force || (network && network.scene !== lastMap)
     if (newScene || lastDiary !== diaryKey || lastUsage !== usageKey) {
       const [map, page, usage, rows] = await Promise.all([
-        newScene ? api('scene') : scene,
+        newScene ? network ? network.scene : updateStream('scene', '&mode=' + encodeURIComponent(tab) + (state.link ? '&at=' + state.t : '')) : scene,
         state.sceneId && lastDiary !== diaryKey ? pageOf(state.sceneId, channel, 0, log.newest) : null,
-        lastUsage !== usageKey ? api('budget') : null,
+        !network && lastUsage !== usageKey ? api('budget') : null,
         !state.id && newScene ? api('runs') : null,
       ])
       if (run !== epoch) return
-      if (map.id !== state.sceneId) return
-      scene = map
+      if (map?.id !== state.sceneId) return
+      if (newScene && lastMap !== map) {
+        scene = { known: {}, seen: {}, route: [], ...map, seed: state.seed }
+        lastMap = map
+      }
       if (rows) next = (rows[0]?.id ?? 0) + 1
       if (page) {
         const hadHistory = Boolean(log.newest)
@@ -863,6 +904,20 @@ async function sync(force = false) {
 }
 async function poll() {
   await sync()
-  setTimeout(poll, state?.paused ? 1200 : 85)
+  const moving = ['pulso', 'deslocamento', 'passagem'].includes(state?.plan?.kind)
+  setTimeout(poll, state?.paused ? 1200 : moving ? 95 : 155)
 }
-poll()
+const invite = new URLSearchParams(location.hash.slice(1)).get('convite')
+if (network) network.start()
+else document.body.classList.remove('opening')
+if (!network && invite) {
+  history.replaceState(null, '', location.pathname)
+  try {
+    const joined = await api('command', { op: 'join', args: { ticket: invite } })
+    credential = joined.secret
+    sessionStorage.setItem('orbe-player', credential)
+    poll()
+  } catch (error) {
+    failure(error)
+  }
+} else if (!network) poll()

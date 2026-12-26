@@ -1,0 +1,26 @@
+{
+  "name": "orbe-vivo",
+  "main": "cloud/worker.js",
+  "compatibility_date": "2026-06-15",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*", "/materials/*", "/expedicao.mp3"]
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "PLANET", "class_name": "Planet" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Planet"] }],
+  "d1_databases": [{
+    "binding": "ACCOUNTS",
+    "database_name": "orbe-contas",
+    "database_id": "5e520da5-2ab9-470f-b7a9-db3e4562a6e0"
+  }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "orbe-midia" }],
+  "ratelimits": [{
+    "name": "ENTRIES",
+    "namespace_id": "1001",
+    "simple": { "limit": 12, "period": 60 }
+  }]
+}

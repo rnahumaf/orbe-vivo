@@ -1,15 +1,15 @@
-import { blocked, dist, radius, solid, UNIT } from '../public/land.js'
+import { blocked, clearance, dist, radius, solid, UNIT } from '../public/land.js'
 import { passage } from './navigation.js'
 
 // Se já existe sobreposição, só aceite passos que reduzam a penetração
 // em cada obstáculo. A regra de entrada em solo bloqueado não muda.
 export function resistance(s, from, to) {
   const reason = blocked(s, to)
-  if (!reason || reason === 'limite') return reason
+  if (reason !== 'contato com superfície firme') return reason
   for (const o of s.items) {
     if (!solid(o)) continue
-    const after = dist(o, to)
-    if (after < radius(o) + 5 && after <= dist(o, from)) return reason
+    const after = clearance(to, o)
+    if (after < 5 && after <= clearance(from, o)) return reason
   }
   return null
 }
@@ -19,7 +19,7 @@ export function resistance(s, from, to) {
 export function deflect(s, aim, side = 1) {
   const p = s.body
   const heading = Math.atan2(aim.y - p.y, aim.x - p.x)
-  const nearby = { ...s, items: s.items.filter((o) => solid(o) && dist(o, p) < radius(o) + 10) }
+  const nearby = { ...s, tiles: s.tiles, others: s.others, weather: s.weather, soil: s.soil, items: s.items.filter((o) => solid(o) && dist(o, p) < radius(o) + 10) }
   let best = null
   for (let step = 2; step <= 8; step++) {
     for (const sign of [side, -side]) {
@@ -67,6 +67,6 @@ export function turnAside(s, aim, contact) {
     ...(exit.length ? exit : [{ x: p.x + v.x * remaining, y: p.y + v.y * remaining }]),
   ]
   plan.cursor = 1
-  plan.speed = Math.max(4, Math.min(plan.speed, 7))
+  plan.speed = Math.max(10, Math.min(plan.speed, 18))
   return true
 }
