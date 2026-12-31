@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#171726">
+  <title>Lago Espelhado · Nival</title>
+  <link rel="icon" href="/orbe.svg">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">{"imports":{"three":"./three.module.js","three/addons/":"./"}}</script>
+  <script type="module" src="local.js"></script>
+</head>
+<body>
+  <main>
+    <canvas aria-label="Expedição do orbe em Nival" aria-describedby="guide"></canvas>
+    <i id="sight" aria-hidden="true" hidden></i>
+    <header>
+      <h1><button id="worlds" aria-haspopup="dialog" aria-controls="world-menu" aria-label="Menu de mundos de Nival" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+        <span>Nival</span>
+      </button></h1>
+      <button class="pill" id="camera" aria-keyshortcuts="C" title="Visão do orbe (C)" disabled>
+        <svg viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z" fill="currentColor" stroke="none"/><circle cx="12" cy="10" r="3.2" fill="#233046" stroke="none"/></svg>
+        <span>Lago Espelhado</span>
+      </button>
+      <nav aria-label="Controles">
+        <button class="pill" id="balance" aria-controls="wallet" aria-haspopup="dialog" hidden></button>
+        <button id="sound" title="Ligar som (S)" aria-label="Som" aria-pressed="false" aria-keyshortcuts="S" disabled>
+          <svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/><path class="on" d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
+        </button>
+        <button id="expand" title="Tela cheia (F)" aria-label="Tela cheia" aria-pressed="false" aria-keyshortcuts="F">
+          <svg viewBox="0 0 24 24"><path class="off" d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/><path class="on" d="M4 9h5V4m6 0v5h5m0 6h-5v5m-6 0v-5H4"/></svg>
+        </button>
+      </nav>
+    </header>
+    <output id="stats" aria-live="off" hidden></output>
+    <div id="thought" hidden><b>Orbe</b><span></span></div>
+    <p role="alert" id="storage-error" hidden>Não foi possível salvar esta visita. Confira se Nival está aberto em outra aba.</p>
+    <footer>
+      <p id="speech" aria-live="polite" hidden></p>
+      <div class="pill" id="reading" hidden>
+        <svg class="antenna" aria-hidden="true" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="2" fill="currentColor"/>
+          <path d="M7.8 7.8a6 6 0 0 0 0 8.4m8.4 0a6 6 0 0 0 0-8.4M5 5a10 10 0 0 0 0 14m14 0a10 10 0 0 0 0-14"/>
+        </svg>
+        <span aria-live="polite"></span>
+        <button id="retry" hidden>Reconectar</button>
+      </div>
+      <button class="pill" id="action" disabled>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 22 12 12 22 2 12Z"/></svg>
+        <span aria-live="polite">Preparando o vale…</span>
+      </button>
+      <section id="explore" aria-labelledby="explore-title" hidden>
+        <div class="panel-head">
+          <h2 id="explore-title"></h2>
+          <button id="close-panel" aria-label="Fechar painel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+        </div>
+        <div id="map" hidden>
+          <canvas id="survey" width="720" height="432" role="img" aria-label="Lago, cápsula, trajeto do Orbe e construções"></canvas>
+          <p id="map-info"></p>
+          <p id="climate"></p>
+          <p id="flow" hidden></p>
+        </div>
+        <div id="diary" hidden>
+          <p id="plan"></p>
+          <ol id="memories" aria-label="Registros recentes" tabindex="0"></ol>
+        </div>
+        <div id="inventory" tabindex="0" hidden></div>
+        <div id="chat" hidden>
+          <div id="messages" role="log" aria-label="Conversa com o orbe" tabindex="0">
+            <p id="empty-chat">Você pode escrever enquanto o Orbe vive o dia dele.</p>
+          </div>
+          <p id="mode"></p>
+          <p id="chat-status" role="status"></p>
+          <form class="pill" id="radio" aria-label="Rádio do orbe" autocomplete="off" hidden>
+            <input type="text" aria-label="Falar com o orbe" placeholder="Mensagem para o orbe…" enterkeyhint="send" required>
+            <button aria-label="Enviar mensagem" title="Enviar mensagem" type="submit" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2.4 3.3a.85.85 0 0 1 1.12-1.08L22 11.29a.8.8 0 0 1 0 1.42L3.52 21.78a.85.85 0 0 1-1.12-1.08L5.65 13 15 12l-9.35-1Z" fill="currentColor" stroke="none"/>
+              </svg>
+            </button>
+          </form>
+        </div>
+      </section>
+      <nav id="shortcuts" aria-label="Explorar Nival" hidden>
+        <button aria-controls="diary" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 3 5v14q5-2 9 1 4-3 9-1V5q-5-2-9 1Zm0 0v14"/></svg>Diário
+        </button>
+        <button aria-controls="map" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2z M9 3v16 M15 5v16"/></svg>Mapa
+        </button>
+        <button aria-controls="inventory" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V9a7 7 0 0114 0v11H5z M8 20v-7h8v7M10 8h4"/></svg>Inventário
+        </button>
+        <button aria-controls="chat" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17a9 9 0 1113 2q-4 3-10 1l-5 1z M8 10h8 M8 14h5"/></svg>Chat
+        </button>
+      </nav>
+    </footer>
+    <p id="guide" hidden><b>C</b> câmera &nbsp; <b>P</b> desempenho</p>
+  </main>
+  <dialog id="wallet" aria-labelledby="credit-title">
+    <div class="panel-head"><h2 id="credit-title">Créditos de IA</h2>
+      <button aria-label="Fechar créditos"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    Saldo disponível<strong id="available"></strong>
+    <span id="rate"></span>
+    <p id="cost"></p>
+    <form>
+      <fieldset><legend>Adicionar crédito</legend></fieldset>
+      <button type="submit">Continuar no Mercado Pago</button>
+      <p role="status"></p>
+    </form>
+    <div id="last-credit"></div>
+  </dialog>
+  <dialog id="world-menu" aria-labelledby="world-title">
+    <div class="world-head">
+      <h2 id="world-title" tabindex="-1">Mundos</h2>
+      <button id="close-worlds" aria-label="Fechar menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg></button>
+    </div>
+    <section id="world-list">
+      <p class="world-caption"><strong></strong> · <span></span></p>
+      <button class="primary" id="save-world">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4q0-1 1-1h10q1 0 1 1v17l-6-4-6 4Z"/></svg>
+        Salvar progresso
+      </button>
+      <h3>Checkpoints</h3>
+      <ul aria-label="Checkpoints salvos"></ul>
+      <p class="world-empty">Você ainda não salvou nenhum checkpoint.</p>
+      <button class="secondary" id="new-world">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+        Iniciar um novo mundo
+      </button>
+    </section>
+    <form id="world-confirm" autocomplete="off" hidden>
+      <p id="world-question"></p>
+      <label>Nome do checkpoint
+        <input type="text" name="checkpoint" required enterkeyhint="done">
+      </label>
+      <div class="world-actions">
+        <button type="button" class="secondary">Cancelar</button>
+        <button type="submit" class="primary"></button>
+      </div>
+    </form>
+    <p id="world-result" role="status"></p>
+    <template id="checkpoint">
+      <li>
+        <div><b dir="auto"></b><small></small></div>
+        <button class="load">Carregar</button>
+        <button class="trash"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M9 5V3h6v2M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button>
+      </li>
+    </template>
+  </dialog>
+</body>
+</html>

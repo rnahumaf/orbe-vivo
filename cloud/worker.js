@@ -1,6 +1,9 @@
 import { groundMaterials } from '../public/materials.js'
 import { accountInfo, enter, failure, identify, leave, planetRoom, radioBinding, respond } from './auth.js'
 import { measure } from './benchmark.js'
+import { campaign } from './campaign.js'
+import { orbe } from './orbe.js'
+import { checkout, payment } from './payments.js'
 export { Planet } from './planet.js'
 
 const media = new Set([...groundMaterials.map((m) => m.file), 'expedicao.mp3'])
@@ -28,7 +31,8 @@ async function asset(req, env, path) {
 }
 
 async function api(req, env, pathname, origin) {
-  if (req.headers.get('Origin') !== origin && !(pathname === '/api/session' &&
+  if (pathname === '/api/payment') return payment(req, env)
+  if (req.headers.get('Origin') !== origin && !((pathname === '/api/session' || pathname === '/api/nival3d') &&
       req.method === 'GET' && !req.headers.has('Origin'))) return failure('Origem inválida.', 403)
   if (req.method === 'POST' && ['/api/login', '/api/register'].includes(pathname))
     return enter(req, env, pathname === '/api/register')
@@ -37,6 +41,9 @@ async function api(req, env, pathname, origin) {
   if (req.method === 'GET' && pathname === '/api/session')
     return respond(accountInfo(session), 200, session?.timing ? { 'Server-Timing': session.timing } : {})
   if (!session) return failure('Entre na estação.', 401)
+  if (pathname === '/api/credit') return checkout(req, env, session, origin)
+  if (pathname === '/api/nival3d') return campaign(req, env, session)
+  if (pathname === '/api/nival3d/agent') return orbe(req, env, session)
   if (req.method === 'POST' && pathname === '/api/password') return enter(req, env, false, session)
   if (req.method === 'POST' && pathname === '/api/measure') return measure(req, env, session)
   if (pathname !== '/api/radio' || req.method !== 'GET' || req.headers.get('Upgrade')?.toLowerCase() !== 'websocket')

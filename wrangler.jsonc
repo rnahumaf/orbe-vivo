@@ -3,6 +3,10 @@
   "main": "cloud/worker.js",
   "compatibility_date": "2026-06-15",
   "compatibility_flags": ["nodejs_compat"],
+  "build": {
+    "command": "node cloud/build-nival.js",
+    "watch_dir": ["nival3d", "public/cues.js", "public/vida/companion.js", "cloud/build-nival.js"]
+  },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",

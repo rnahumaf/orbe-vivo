@@ -110,6 +110,8 @@ export function connectStation(refresh, status) {
   }
   function connect() {
     clearTimeout(reconnect)
+    // O lago usa a sessão da estação, sem abrir o rádio do planeta.
+    if (target === 'nival3d') return location.replace('/nival3d/')
     generation++
     atlas = null
     // Base de transporte privada. A tela e os comandos só leem a

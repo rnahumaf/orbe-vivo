@@ -93,6 +93,51 @@ Clique em **Iniciar missão**. O orbe sai do módulo com o firmware de fábrica.
 
 Ao recuperar uma missão salva com o freio manual acionado, o jogo retoma o firmware que já estava instalado. A atualização conserva o inventário, os programas e o histórico. O rádio recusa ordens manuais pendentes e mantém as transmissões de firmware.
 
+## Explorar o Lago Espelhado em 3D
+
+**[Jogar online com minha conta de Nival](https://orbe-vivo.rnahumaf.workers.dev/?mundo=nival3d)**. Entre com o nome e a senha da estação. O lago é uma expedição individual. A conta conserva as escavações, os materiais, os objetos e as construções entre aparelhos. A missão compartilhada continua no endereço principal. As duas partidas têm progressos independentes.
+
+Você acompanha a vida do Orbe. Ele decide quando sair, o que explorar e quando voltar. Uma mensagem pode mudar seus planos se ele quiser. O Orbe cresce, envelhece e troca as rodas gastas na cápsula. Os dias de vida avançam com a partida aberta e visível.
+
+**Créditos de IA online.** Toque no saldo no alto da tela para conferir o valor exato e adicionar R$ 10, R$ 20 ou R$ 50 pelo Mercado Pago quando a recarga estiver habilitada. Toda conta com saldo suficiente pode usar IA. Ao abrir o lago, o Orbe inicia decisões pagas automaticamente. A conversão é de R$ 7 por US$ 1. Cada consulta reserva R$ 0,035 e libera a diferença quando chega o recibo. Sem recibo, a reserva fica pendente. Não há teto diário por conta no lago online. Todos os mundos usam a mesma carteira.
+
+Na raiz do projeto, instale as dependências com `npm install` e execute `node nival3d/serve.mjs`. Abra o [Lago Espelhado](http://127.0.0.1:48577/) em um navegador com WebGL 2 e armazenamento local habilitado. O protótipo usa Three.js e funciona sem chave de IA. Feche o servidor com `Ctrl+C`.
+
+**Mundos e checkpoints.** Toque em **☰ Nival**, no canto superior esquerdo. O orbe pausa e não inicia consultas enquanto o menu está aberto. Uma consulta já enviada pode terminar.
+
+- **Salvar progresso** cria um checkpoint com o nome escolhido, a posição do orbe, o terreno, o inventário, as construções e as lembranças. Cada salvamento cria um ponto independente.
+- **Carregar** retoma aquele ponto. O orbe observa o entorno de novo antes de agir. A lixeira exclui apenas o checkpoint escolhido, após confirmação.
+- **Iniciar um novo mundo** começa outra história na mesma região, com o terreno intacto. Salve antes de trocar de mundo ou carregar um ponto antigo se quiser voltar à partida atual. As ações confirmadas são gravadas automaticamente na partida ativa, mas só os checkpoints sobrevivem à troca.
+
+**IA com chave própria no servidor local.** Com `OPENROUTER_API_KEY` disponível no servidor, `node nival3d/serve.mjs --ia` habilita consultas pagas automáticas ao abrir o vale. O orçamento local é de US$ 0,10 por dia UTC, compartilhado entre mundos. O modelo recebe imagens do visor do jogo, leituras, lembranças e mensagens do rádio. Evite dados pessoais. O caderno e o terreno continuam no navegador. As lembranças do piloto ficam em `data/nival-orbe.sqlite`, compartilhadas pelos navegadores dessa instalação local.
+
+**Exploração.** Os atalhos na base abrem painéis enquanto o orbe continua andando. Toque outra vez no atalho ou use **Esc** para fechar.
+
+- **Diário** mostra o plano atual, os pensamentos e os lugares visitados. Os registros da visita ficam neste navegador, separados por conta e mundo. Um checkpoint guardado aqui também conserva a conversa e os vínculos daquela vida.
+- **Mapa** mostra o trajeto do Orbe, a cápsula e os lugares onde ele deixou uma construção. Um dia de Nival dura 20 minutos reais.
+- **Inventário** tem duas abas. Em **Matérias-primas** você vê o que o Orbe tem e para que serve. **Objetos** guarda as peças prontas para usar. Abra **Sobre o Orbe** para ver o vínculo, as rodas e as visitas.
+- **Chat** permite reler mensagens anteriores e enviar recados de até 320 caracteres. Com IA, o Orbe recebe também lembranças e um trecho da conversa recente. Ele pode aceitar ou recusar até um pedido possível. O chat mostra o andamento dos compromissos aceitos. Evite enviar dados pessoais.
+
+**Canais e túneis.** Experimente pedir no chat “Abra um canal entre o lago e o cânion e me avise quando a água chegar”. Se aceitar, o orbe procura um posto com apoio e rota seca de volta à cápsula. No mapa, a água aparece em azul e a seta indica para onde ela corre. O pedido de ligação só é concluído quando a água chega ao cânion. O fluxo diminui à medida que os níveis se aproximam.
+
+Você também pode propor uma vala ou um túnel em outra direção. Cada trecho pode ter até 6,5 m. A região comporta até 256 cortes livres por mundo. Os cortes ficam no terreno e o jogo considera o tempo decorrido ao reabrir a partida. Para voltar à paisagem anterior, salve um checkpoint antes da obra.
+
+O orbe pode escolher até quatro destinos por viagem. Se chegar uma mensagem pelo rádio, ele termina a ação em andamento antes de decidir se quer mudar de rumo. Ao passar por uma área nova, ele pode recolher material sem interromper o passeio. A chance é maior perto dos veios minerais. Voltar pelo mesmo chão não rende outra coleta. Escavar pode revelar uma camada nova.
+
+O Orbe reconhece minerais pelo visor. Para descobrir o que tem consigo e o que pode construir, ele abre o próprio inventário. A pinça serve para fazer peças e instalá-las no vale. Dois tijolos e uma porção de barro viram uma mureta. Experimente perguntar “O que você gostaria de fazer com o que encontrou?”
+
+Se houver uma interrupção, toque em **Reconectar**. O jogo também tenta uma vez por conta própria em falhas de rede ou da IA. Ocultar a aba, abrir a carteira ou abrir o menu de mundos suspende novas consultas. Se o saldo acabar, você pode recarregar ou **Continuar sem IA**.
+
+**Campanha sem IA.** O Orbe passeia até a margem, observa o lago, volta para descansar e faz suas próprias expedições. Também faz peças e deixa lembranças pelo caminho. O chat registra seus recados. As respostas locais reagem à sua presença, à visita e ao que ele está fazendo. A interpretação de texto livre depende da IA.
+
+Na versão local, o progresso fica no IndexedDB do mesmo navegador e perfil, separado do modo Vida. Limpar os dados locais remove essa partida. A versão online começa com uma partida própria e precisa de conexão para confirmar cada ação. Se abrir a mesma expedição em duas abas, recarregue a aba desatualizada para retomar o último registro da conta.
+
+- **C** ou um clique no nome do local alterna o visor e a câmera externa. Em espaços apertados, o visor pode entrar automaticamente. Arraste para girar, use a roda do mouse para aproximar ou afastar e dê dois cliques para restaurar o ângulo. Esses ajustes não mudam o que a câmera do orbe detecta.
+- **S** liga ou desliga o som. **F** alterna a tela cheia.
+- **P** mostra o [painel de desempenho](http://127.0.0.1:48577/?medir=1). Ele informa a resolução interna, a GPU, os intervalos entre desenhos, o tempo de JavaScript e, quando disponível, uma amostra do tempo da GPU. O p95 indica o valor que abrange 95% das medições. A janela cobre até 600 intervalos e reinicia quando a resolução, a visibilidade ou o repouso muda.
+
+A cena busca 60 quadros por segundo e ajusta a resolução à carga. Com o orbe parado e sem interação por 20 segundos, o limite passa a 30. Mova o mouse ou use os controles para retomar. Uma aba oculta suspende o percurso e o som.
+
 ## Experimentar a encosta
 
 Com a porta livre, execute `node server.js --demonstracao` e abra o [aplicativo local](http://127.0.0.1:48576/). Essa missão usa uma amostra fixa em memória. Fechar o servidor descarta o ensaio e mantém intactas as missões do disco.
@@ -167,3 +212,5 @@ Os sons de campo estão em `public/expedicao.mp3`. As gravações de motores, su
 Código sob licença [MIT](LICENSE) © 2026 Rodrigo Nahum. Texturas [Brown Mud Rocks 01](https://polyhaven.com/a/brown_mud_rocks_01) e [Aerial Asphalt 01](https://polyhaven.com/a/aerial_asphalt_01), de Rob Tuytel, sob [CC0 no Poly Haven](https://polyhaven.com/license).
 
 A superfície e as estruturas também usam os materiais [Sandy Gravel](https://polyhaven.com/a/sandy_gravel), de Charlotte Baglioni, e [Rusty Metal Sheet](https://polyhaven.com/a/rusty_metal_sheet), de Amal Kumar. A malha de cascalho deriva de [Rock 07](https://polyhaven.com/a/rock_07), de Jenelle van Heerden, com redução de vértices para instanciamento. Esses três assets têm [licença CC0](https://polyhaven.com/license).
+
+O Lago Espelhado usa [Rock Face 03](https://polyhaven.com/a/rock_face_03), de Dario Barresi e Rico Cilliers, sob [CC0](https://polyhaven.com/license). A lua de Nival usa o mapa de cor do [CGI Moon Kit](https://science.nasa.gov/svs/cgi-moon-kit/), de Ernie Wright, NASA Scientific Visualization Studio, com dados LROC.

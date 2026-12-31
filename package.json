@@ -16,7 +16,11 @@
     "check:cloud": "wrangler deploy --dry-run --outdir .wrangler/bundle"
   },
   "devDependencies": {
+    "esbuild": "0.28.1",
     "miniflare": "4.20260710.0",
     "wrangler": "4.111.0"
+  },
+  "dependencies": {
+    "three": "0.188.0"
   }
 }
