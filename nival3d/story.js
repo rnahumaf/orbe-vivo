@@ -1,35 +1,55 @@
-import { companion, visit, profile, company, connect, grow } from '../public/vida/companion.js'
+import { companion, visit, profile, company, connect, grow, receiveLetter } from '../public/vida/companion.js'
 import { locationOf } from './checkpoints.js'
 import { landmark } from './inventory.js'
+import { initialSilence, quietInterval } from './protocol.js'
 import { dayMinutes } from './planet.js'
 
 export function newLife() {
   return { bond: companion(), diary: [], log: [], trail: [], plan: '', thought: '', outings: 0, place: '' }
 }
 
-export function experience(life, save) {
+export function experience(life, save, clock = Date.now) {
   const { bond, diary, log } = life
-  visit(bond, Date.now())
-  let distance = 0, elapsed = 0
+  visit(bond, clock())
+  life.thought = ''
+  life.nextExpression ??= clock() + initialSilence
+  let distance = 0, elapsed = 0, thoughtUntil = 0
   function remember(kind, text) {
     const last = diary.at(-1)
     if (!text || (last?.kind === kind && last.text === text)) return
     diary.push({ day: profile(bond).day, kind, text })
   }
-  function desire(plan, thought) {
-    if (plan && plan !== life.plan) {
-      life.plan = plan
-      if (!thought) life.thought = ''
-      remember('Plano', plan)
-    }
-    if (thought && life.thought !== thought) {
-      life.thought = thought
-      remember('Pensamento', thought)
-    }
+  function intend(plan) {
+    if (!plan || plan === life.plan) return
+    life.plan = plan
+    remember('Plano', plan)
   }
-  if (bond.reunion && bond.trust > 0) remember('Reencontro', 'Você voltou a Nival. Que bom ter companhia.')
+  function listen() {
+    life.thought = ''
+    life.nextExpression = clock() + quietInterval
+  }
+  function think(text) {
+    if (!text || diary.findLast(row => row.kind === 'Pensamento')?.text === text) return
+    life.thought = text
+    thoughtUntil = clock() + 7000
+    life.nextExpression = clock() + quietInterval
+    remember('Pensamento', text)
+  }
+  if (bond.reunion && bond.trust > 0 && bond.away >= 10) remember('Reencontro', 'Você voltou!')
   return {
-    life, desire, remember, save,
+    life, remember, save, listen,
+    desire(plan, thought) {
+      intend(plan)
+      if (thought && clock() >= life.nextExpression) think(thought)
+    },
+    letter() {
+      const first = receiveLetter(bond)
+      listen()
+      if (!first) return ''
+      if (bond.exchanges === 1) return 'Meu primeiro recado! Vou guardar.'
+      if (bond.away < 10) return ''
+      return bond.trust >= 3 ? 'Tava com saudade.' : 'Ah, você voltou!'
+    },
     context() {
       const facts = company(bond)
       const recent = log.slice(-12).filter(row => row.state !== 'pendente' && row.state !== 'interrompido')
@@ -39,12 +59,15 @@ export function experience(life, save) {
       return snapshot
     },
     reflect({ plan, thought, delta, memory }, messages) {
-      desire(plan, thought)
+      intend(plan)
+      if (messages) listen()
+      else think(thought)
       if (messages && [-1, 0, 1].includes(delta)) connect(bond, delta, memory)
       bond.reunion = false
       save()
     },
     advance(pose, dt) {
+      if (life.thought && clock() >= thoughtUntil) life.thought = ''
       const { x, y, z } = pose.center
       const place = landmark([x, y, z])
       if (place !== life.place) {

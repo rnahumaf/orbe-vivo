@@ -155,7 +155,7 @@ test('um bloco que não cabe permanece onde foi visto e uma decisão inválida n
         {
           type: 'function_call',
           name: 'movimento',
-          arguments: JSON.stringify({ modo: 'avancar', valor: 80, memoria: '', desejo: '', fala: '' }),
+          arguments: JSON.stringify({ modo: 'avancar', valor: 80, memoria: '', desejo: '' }),
         },
       ],
     })

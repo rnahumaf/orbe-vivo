@@ -331,10 +331,14 @@ test('a IA de Nival só transmite a fala e a ordem validadas para a conta com sa
         request.tools.some(t => t.name === 'sonda') || !request.tools.some(t => t.name === 'percorrer'))
       return new Response(null, { status: 400 })
     turns++
-    if (turns === 4) return Response.json({ status: 'completed', model: request.model,
-      usage: { cost: 0.00025, total_tokens: 1080, output_tokens: 100 },
-      output: [{ type: 'function_call', name: 'inventario',
-        arguments: JSON.stringify({ fala: '', memoria: '', desejo: '' }) }] })
+    if (turns === 4) {
+      const silent = request.tools.every(t => !['fala', 'pensamento', 'voz', 'frase', 'desejo']
+        .some(key => key in t.parameters.properties))
+      if (!silent) return new Response(null, { status: 400 })
+      return Response.json({ status: 'completed', model: request.model,
+        usage: { cost: 0.00025, total_tokens: 1080, output_tokens: 100 },
+        output: [{ type: 'function_call', name: 'inventario', arguments: JSON.stringify({ memoria: '' }) }] })
+    }
     if (turns === 5) return Response.json({ status: 'completed', model: request.model,
       usage: { cost: 0.00025, total_tokens: 1100, output_tokens: 105 },
       output: [{ type: 'function_call', name: 'pinca',
@@ -476,10 +480,13 @@ test('a IA de Nival só transmite a fala e a ordem validadas para a conta com sa
     assert.deepEqual(usage, { held: 35000, cost_usd: 250, rate: 7 })
     const active = { ...book, generation: (await load.json()).generation }
     await db.prepare("UPDATE nival3d_orbe SET ready=0 WHERE player='observador'").run()
-    const opened = await post(endpoint, { ...frame, ...active })
+    const opened = await post(endpoint, { ...frame, ...active, radio: [], ids: [], company: {} })
     assert.equal(opened.status, 200)
     const inspected = await opened.json()
     assert.deepEqual(inspected.call, { name: 'inventario', args: {} })
+    assert.equal(inspected.speech, '')
+    assert.deepEqual(inspected.personal, { plan: 'Rever a margem.' })
+    assert.equal(inspected.credit.available, 10000000 - 3 * 1750)
     await db.prepare("UPDATE nival3d_orbe SET ready=0 WHERE player='observador'").run()
     const build = await post(endpoint, { ...frame, ...active, previous: inspected.turn,
       result: { ok: true, inventario: { materiais: savedWork.lab.stock, objetos: {} } } })

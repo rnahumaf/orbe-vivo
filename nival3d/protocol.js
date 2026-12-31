@@ -4,6 +4,8 @@ import { earthwork } from './earthworks.js'
 import { friendship, letterLimit } from '../public/vida/companion.js'
 
 export const interval = 4200
+export const initialSilence = 45000
+export const quietInterval = 120000
 export const radioLimit = letterLimit
 export const inboxSize = 4
 const string = (maxLength, description) => ({ type: 'string', maxLength, description })
@@ -65,41 +67,16 @@ const instruments = {
     },
   ],
   esperar: [
-    'Faça uma pausa breve quando precisar. Pode falar durante qualquer ação.',
+    'Faça uma pausa breve quando precisar.',
     { segundos: integer(2, 5) },
   ],
 }
-const journal = {
-  fala: string(180, 'Única transmissão pública. Use "" para ficar em silêncio.'),
-  memoria: string(
-    200,
-    'Fato já observado que vale lembrar. Não inclua raciocínio nem transcreva o rádio. Vazio se não houver.',
-  ),
-  desejo: string(120, 'Plano público em primeira pessoa ou "" para manter.'),
-}
-
-export const tools = Object.entries(instruments).map(([name, [description, params]]) => {
-  const properties = { ...params, ...journal }
-  return {
-    type: 'function',
-    name,
-    description,
-    strict: true,
-    parameters: {
-      type: 'object',
-      properties,
-      required: Object.keys(properties),
-      additionalProperties: false,
-    },
-  }
-})
-
 // Uma resposta por posição no lote. Os identificadores ficam fora do
 // modelo. A fala espontânea nunca serve como recibo de uma mensagem.
 const reply = {
   tipo: option('pergunta', 'ordem', 'sugestao', 'comentario'),
   estado: option('respondido', 'aceito', 'recusado', 'esclarecer', 'anotado'),
-  texto: string(240, 'Resposta pessoal. Pode recusar também por preferência ou por ter outros planos.'),
+  texto: string(160, 'Responda como numa conversa, em poucas palavras. Pode deixar vazio ao anotar.'),
   objetivo: option('nenhum', 'chegar', 'escavar', 'fabricar', 'instalar', 'inventario',
     'visao', 'temperatura', 'movimento', 'esperar', 'percorrer', 'cavar', 'conectar'),
   ...point,
@@ -111,26 +88,33 @@ const answers = count => ({
   items: { type: 'object', properties: reply, required: Object.keys(reply), additionalProperties: false },
 })
 
-export function turnTools(count, report = false, companion = false) {
-  if (!count && !report && !companion) return tools
-  const personal = companion ? {
-    pensamento: string(130, 'Impressão pública no diário, em primeira pessoa. Vazio se nada mudou.'),
-    ...(count && friendship),
-  } : {}
-  return tools.map(tool => {
-    const schema = tool.parameters
-    return { ...tool, parameters: {
-      ...schema, required: [...schema.required, ...Object.keys(personal), ...(count ? ['respostas'] : [])],
-      properties: {
-        ...schema.properties,
-        ...personal,
-        ...(report && { fala: { type: 'string', minLength: 1, maxLength: 180,
-          description: 'Informe o desfecho ao observador. Conte o que descobriu ou o que ainda impede a ação.' } }),
-        ...(count && { respostas: answers(count) }),
-      },
-    } }
+// O formulário comum só registra a ação e, se for útil, um fato privado.
+// Mesmo quando há espaço para falar, existe uma única frase para os dois canais.
+export function turnTools(count, { companion, report, spontaneous, legacyRadio, review = true } = {}) {
+  const fields = {
+    memoria: string(160, 'Fato novo para lembrar em particular. Normalmente vazio. Sem raciocínio ou recados.'),
+    ...(review && { desejo: string(90, 'Plano para o diário. Só mude de rumo se quiser. Vazio para manter.') }),
+    ...(count && companion && friendship),
+    ...(count && { respostas: answers(count) }),
+  }
+  if (report) {
+    fields.fala = { ...string(140, 'Conte só o resultado pedido ou o que impediu você.'), minLength: 1 }
+  } else if (legacyRadio) {
+    fields.fala = string(160, 'Resposta curta ao recado, se precisar.')
+  } else if (!count && spontaneous) {
+    fields.voz = companion ? option('silencio', 'pensamento', 'fala') : option('silencio', 'fala')
+    fields.frase = string(84, 'Em geral, deixe vazio e escolha silencio. No máximo uma frase curta.')
+  }
+  return Object.entries(instruments).map(([name, [description, params]]) => {
+    const properties = { ...params, ...fields }
+    return {
+      type: 'function', name, description, strict: true,
+      parameters: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false },
+    }
   })
 }
+
+export const tools = turnTools(0)
 
 function consistent({ tipo, estado, texto, objetivo, alvo }) {
   if (estado === 'anotado' && !['comentario', 'sugestao'].includes(tipo)) return false
@@ -201,13 +185,15 @@ export function parseDecision(output, count = 0, available = tools) {
   if (!data || typeof data !== 'object') return
   const tool = available.find(t => t.name === calls[0].name)
   if (!tool || !valid(tool.parameters.properties, data)) return
-  const { fala, memoria, desejo, respostas, pensamento, afeto, lembranca, ...args } = data
-  const personal = pensamento === undefined ? {} : { personal: {
-    thought: pensamento.trim(), ...(count && { delta: afeto, memory: lembranca.trim() }),
-  } }
+  const { fala = '', memoria, desejo = '', respostas, voz, frase = '', afeto, lembranca, ...args } = data
   if (count ? !matches(answers(count), respostas) || !respostas.every(consistent) : respostas !== undefined) return
-  if (tool.parameters.properties.fala.minLength && (typeof fala !== 'string' || !fala.trim())) return
+  if (tool.parameters.properties.fala?.minLength && !fala.trim()) return
   const call = { name: tool.name, args }
-  if (!valid(journal, { fala, memoria, desejo }) || !validCall(call)) return
-  return { call, speech: fala.trim(), memory: memoria.trim(), wish: desejo.trim(), replies: respostas, ...personal }
+  if (!validCall(call)) return
+  const speech = (voz === 'fala' ? frase : fala).trim()
+  const personal = {
+    ...(voz === 'pensamento' && { thought: frase.trim() }),
+    ...(afeto !== undefined && { delta: afeto, memory: lembranca.trim() }),
+  }
+  return { call, speech, memory: memoria.trim(), wish: desejo.trim(), replies: respostas, personal }
 }

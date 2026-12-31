@@ -84,7 +84,7 @@ export function exploration({ soil, work, land, pose, story }) {
     update(current, now) {
       pose = current
       map.trace(pose.center)
-      const line = life.thought || life.plan
+      const line = life.thought
       if (thought.lastElementChild.textContent !== line) {
         thought.hidden = !line
         thought.lastElementChild.textContent = line

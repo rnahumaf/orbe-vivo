@@ -613,18 +613,14 @@ test('o checkpoint aguarda a gravação e o chassi só aceita um apoio válido',
   await assert.rejects(book.apply({ op: 'delete', id: 'a' }), /sem confirmação/)
 })
 
-const call = {
-  type: 'function_call',
-  name: 'visao',
-  arguments: JSON.stringify({
-    pan: 0,
-    inclinacao: -35,
-    memoria: 'O chão é escuro.',
-    desejo: 'Rever a margem.',
-    fala: '',
-  }),
-}
+const look = (extra = {}) => ({
+  type: 'function_call', name: 'visao',
+  arguments: JSON.stringify({ pan: 0, inclinacao: -35, memoria: 'O chão é escuro.', ...extra }),
+})
+const call = look({ desejo: 'Rever a margem.' })
+const legacyAnswer = look({ desejo: 'Rever a margem.', fala: '' })
 test('rejeita chamadas paralelas, nomes estranhos, parâmetros extras e ordens fora dos limites', () => {
+  assert.equal(parseDecision([call]).call.name, 'visao')
   assert.ok(!parseDecision([call, call]))
   assert.ok(!parseDecision([{ ...call, name: 'constructor' }]))
   for (const extras of [{ temperatura: 300 }, { pan: 200 }, { fala: 'a'.repeat(181) }, { inclinacao: NaN }]) {
@@ -683,7 +679,7 @@ test('a janela de 32k mantém eventos inteiros, prioriza o presente e aproveita 
         status: 'completed',
         model: 'deepseek/deepseek-v4.1-flash-1214',
         usage: { cost: 0.0036, total_tokens: total, output_tokens: outputLimit },
-        output: [call],
+        output: [legacyAnswer],
       }),
     )
   const legacy = await ask(4000, { memories, voices })
@@ -727,7 +723,7 @@ test('a reserva isola turnos e preserva o limite sem recibo, sem guardar o racio
       output: [
         { type: 'reasoning', summary: [{ text: 'interno' }] },
         { type: 'message', content: [{ text: 'interno' }] },
-        call,
+        frame.radio.length ? legacyAnswer : look(),
       ],
     })
   }
@@ -816,7 +812,7 @@ test('os pedidos têm respostas independentes e só a chegada confirma a visita'
   for (const phrase of [...frame.radio, ...replies.map(r => r.texto)])
     assert.ok(!JSON.stringify(mind).includes(phrase))
   const resume = { ...frame, ids: [], radio: [] }
-  const retry = await ask(resume, mind, call)
+  const retry = await ask(resume, mind, look())
   assert.equal(retry.public.updates.length, 0)
   assert.deepEqual(retry.public.call, answer.call)
   const result = await perform(h, 'navegar', answer.call.args)
@@ -831,7 +827,7 @@ test('um pedido viável pode ser recusado sem assumir a meta nem publicar notas 
   const story = experience(newLife(), () => {})
   const frame = { ...await h.observe(() => ''), previous: null, result: null, radio: ['Vamos pra casa?'],
     ids: [crypto.randomUUID()], company: story.context() }
-  const data = { ...JSON.parse(call.arguments), pensamento: 'O céu ficou cor de mel.', afeto: 1,
+  const data = { ...JSON.parse(call.arguments), afeto: 1,
     lembranca: 'Dividimos uma tarde no lago.', respostas: [{ tipo: 'ordem', estado: 'recusado',
       texto: 'Quero ver o pôr do sol.', objetivo: 'nenhum', x: 0, z: 0, alvo: '' }] }
   const ask = args => reflect('teste', frame, { turn: 1, mind: {} }, async () =>
@@ -839,6 +835,7 @@ test('um pedido viável pode ser recusado sem assumir a meta nem publicar notas 
       usage: { cost: 0.001, total_tokens: 4500, output_tokens: 200 },
       output: [{ ...call, arguments: JSON.stringify(args) }] }))
   await assert.rejects(ask({ ...data, afeto: 100 }), /fora dos limites/)
+  await assert.rejects(ask({ ...data, pensamento: 'O céu ficou cor de mel.' }), /fora dos limites/)
   const { mind, public: answer } = await ask(data)
   assert.deepEqual(answer.goals, [])
   assert.equal(answer.replies[0].state, 'recusado')
@@ -846,9 +843,127 @@ test('um pedido viável pode ser recusado sem assumir a meta nem publicar notas 
   assert.ok(!JSON.stringify(answer).includes(data.memoria))
   assert.ok(!JSON.stringify(mind).includes(frame.radio[0]))
   story.reflect(answer.personal, 1)
-  assert.equal(story.life.thought, data.pensamento)
+  assert.equal(answer.speech, '')
+  assert.equal(answer.replies[0].text, data.respostas[0].texto)
+  assert.equal(story.life.thought, '')
+  assert.ok(!story.life.diary.some(row => row.kind === 'Pensamento'))
   assert.equal(story.context().lembranças.at(-1), data.lembranca)
   assert.equal(story.context().laço, 'Companheiro')
+})
+
+function respondAt(now, frame, mind, output, inspect = () => {}) {
+  const ticket = { turn: (frame.previous ?? 0) + 1, mind, clock: () => now }
+  return reflect('ficticia', frame, ticket, async (url, init) => {
+    const request = JSON.parse(init.body)
+    inspect(request)
+    return Response.json({ status: 'completed', model: request.model,
+      usage: { cost: 0.0001, total_tokens: 1500, output_tokens: 45 }, output: [output] })
+  })
+}
+
+test('o Orbe age em silêncio e só pode dividir uma frase por vez, mesmo depois de reconectar', async () => {
+  const story = experience(newLife(), () => {})
+  const frame = { ...await body().observe(() => ''), previous: null, result: null, radio: [], ids: [],
+    company: story.context() }
+  const first = await respondAt(0, frame, {}, call)
+  assert.equal(first.public.speech, '')
+  assert.deepEqual(first.public.personal, { plan: 'Rever a margem.' })
+  const again = { ...frame, previous: 1, result: { ok: true } }
+  const quiet = await respondAt(44999, again, first.mind, look(), request => {
+    for (const tool of request.tools) {
+      const { properties, required } = tool.parameters
+      assert.deepEqual(required, Object.keys(properties))
+      for (const key of ['desejo', 'pensamento', 'fala', 'voz', 'frase']) assert.ok(!(key in properties))
+    }
+    assert.deepEqual(JSON.parse(request.input[0].arguments), { pan: 0, inclinacao: -35 })
+  })
+  assert.deepEqual(quiet.public.personal, {})
+  assert.equal(quiet.public.call.name, 'visao')
+  const line = (voz, frase) => look({ desejo: '', voz, frase })
+  const thought = 'Será que a montanha inteira cabe no reflexo?'
+  await assert.rejects(respondAt(44999, frame, quiet.mind, line('pensamento', thought)), /fora dos limites/)
+  const moment = await respondAt(45000, again, quiet.mind, line('pensamento', thought))
+  assert.equal(moment.public.speech, '')
+  assert.deepEqual(moment.public.personal, { thought })
+  story.reflect(moment.public.personal, 0)
+  assert.equal(story.life.thought, thought)
+  assert.equal(story.life.diary.at(-1).text, thought)
+  assert.ok(!JSON.stringify(moment.mind).includes(thought))
+  const reconnected = await respondAt(164999, frame, moment.mind, look())
+  assert.equal(reconnected.public.personal.plan, 'Rever a margem.')
+  assert.equal(reconnected.public.speech, '')
+  const silence = await respondAt(165000, again, reconnected.mind, line('silencio', 'Descartar.'))
+  assert.equal(silence.public.speech, '')
+  assert.ok(!JSON.stringify(silence).includes('Descartar.'))
+  const waiting = await respondAt(284999, again, silence.mind, look())
+  await assert.rejects(respondAt(285000, again, waiting.mind, line('fala', 'x'.repeat(85))), /fora dos limites/)
+  const phrase = 'Olha o tamanho dessa sombra!'
+  const spoken = await respondAt(285000, again, waiting.mind, line('fala', phrase))
+  assert.equal(spoken.public.speech, phrase)
+  assert.deepEqual(spoken.public.personal, {})
+  assert.equal(spoken.mind.history.at(-1).fala, phrase)
+  assert.deepEqual(spoken.mind.last, spoken.public.call)
+  assert.equal(spoken.mind.nextExpression, 405000)
+})
+
+test('o chat e o resultado do inventário chegam durante a pausa sem pensamento extra', async () => {
+  const id = crypto.randomUUID()
+  const frame = { ...await body().observe(() => ''), previous: null, result: null, company: {},
+    ids: [id], radio: ['Tem barro aí?'] }
+  const answer = { tipo: 'pergunta', estado: 'aceito', texto: 'Deixa eu dar uma olhada.',
+    objetivo: 'inventario', x: 0, z: 0, alvo: '' }
+  const reply = texto => look({ desejo: '', afeto: 0, lembranca: '', respostas: [{ ...answer, texto }] })
+  const pending = { nextExpression: 120000 }
+  await assert.rejects(respondAt(5000, frame, pending, reply('x'.repeat(161))), /fora dos limites/)
+  const check = await respondAt(5000, frame, pending, reply(answer.texto))
+  assert.equal(check.public.call.name, 'inventario')
+  assert.equal(check.public.speech, '')
+  assert.equal(check.public.replies[0].text, answer.texto)
+  const result = { ok: true, inventario: { materiais: { barro: 2 } } }
+  const next = { ...frame, previous: 1, result, ids: [], radio: [] }
+  await assert.rejects(respondAt(10000, next, check.mind, look({ desejo: '', fala: ' ' })), /fora dos limites/)
+  const report = await respondAt(10000, next, check.mind, look({ desejo: '', fala: 'Tenho um pouco, sim.' }))
+  assert.equal(report.public.updates[0].id, id)
+  assert.equal(report.public.speech, 'Tenho um pouco, sim.')
+  assert.ok(!report.public.personal.thought)
+  assert.equal(report.mind.nextExpression, 130000)
+  const waiting = { nextExpression: 130000, goals: [{ id, objetivo: 'temperatura', turnos: 0, tentativas: 0 }],
+    last: { name: 'temperatura', args: { passo: 0.5 } } }
+  const reading = await respondAt(15000, { ...next, result: { ok: true, soloC: 18 } },
+    waiting, look({ desejo: '', fala: 'Aqui tá fazendo 18 graus.' }))
+  assert.equal(reading.public.speech, 'Aqui tá fazendo 18 graus.')
+  assert.equal(reading.public.updates[0].estado, 'concluido')
+})
+
+test('o balão local expira, preserva o diário e dá espaço para os recados', () => {
+  let now = 0
+  const life = newLife()
+  const story = experience(life, () => {}, () => now)
+  const pose = body().pose
+  story.desire('Quero ver o lago.', 'Ainda é cedo.')
+  assert.equal(life.thought, '')
+  now = 45000
+  story.desire('', 'O céu ficou cor de mel.')
+  assert.equal(life.thought, 'O céu ficou cor de mel.')
+  assert.equal(experience(structuredClone(life), () => {}, () => now).life.thought, '')
+  now += 7000
+  story.advance(pose, 0)
+  assert.equal(life.thought, '')
+  assert.equal(life.plan, 'Quero ver o lago.')
+  story.desire('', 'Outro pensamento.')
+  assert.equal(life.thought, '')
+  now = 165000
+  story.desire('', 'O céu ficou cor de mel.')
+  assert.equal(life.thought, '')
+  story.desire('', 'Será que vai chover?')
+  assert.equal(life.thought, 'Será que vai chover?')
+  assert.ok(story.letter())
+  assert.equal(life.thought, '')
+  assert.equal(story.letter(), '')
+  assert.equal(life.bond.trust, 1)
+  assert.equal(life.bond.exchanges, 2)
+  assert.deepEqual(life.diary.filter(row => row.kind === 'Pensamento').map(row => row.text),
+    ['O céu ficou cor de mel.', 'Será que vai chover?'])
 })
 
 test('o passeio local chega à margem, contempla e volta sem nenhuma ação do espectador', async () => {

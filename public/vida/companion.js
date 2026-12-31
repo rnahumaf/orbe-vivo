@@ -82,15 +82,21 @@ export function validFeeling(data) {
   return [-1, 0, 1].includes(data?.afeto) && typeof data.lembranca === 'string' && data.lembranca.length <= 96
 }
 
-// Cartas autorais para a experiência sem modelo. Elas reagem à presença e
-// ao que o corpo faz. Não tentam deduzir o significado de texto livre.
-export function postcard(life, plan) {
-  const { day, wear } = profile(life)
+// O vínculo muda no primeiro recado da visita, mesmo quando não há resposta.
+export function receiveLetter(life) {
   const again = life.lastLetterVisit !== life.visits
   if (again) {
     connect(life, 1)
     life.lastLetterVisit = life.visits
   } else life.exchanges++
+  return again
+}
+
+// Cartas autorais para a experiência sem modelo. Elas reagem à presença e
+// ao que o corpo faz. Não tentam deduzir o significado de texto livre.
+export function postcard(life, plan) {
+  const { day, wear } = profile(life)
+  const again = receiveLetter(life)
   const first = life.exchanges === 1
   if (first) return 'Meu primeiro recado! Vou guardar aqui comigo.'
   if (again && life.trust >= 3 && life.away >= 10) return 'Senti saudade. Gosto de ter sua companhia aqui.'

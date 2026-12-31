@@ -1,5 +1,4 @@
 import { radioLimit } from './protocol.js'
-import { postcard } from '../public/vida/companion.js'
 
 const stops = {
   limite: 'Limite diário atingido. Volta às 0h UTC.',
@@ -103,6 +102,7 @@ export function observer(radio, explore, story) {
 
   function speak(line, replyTo) {
     if (!line) return
+    story.listen()
     message(line, null, replyTo)
     explore.newSpeech()
     clearTimeout(clearSpeech)
@@ -174,10 +174,12 @@ export function observer(radio, explore, story) {
       notice.textContent = 'A fila está cheia. Sua mensagem continua no campo.'
       return
     }
+    story.listen()
     message(input.value.trim(), id)
     if (!radio) {
+      const reply = story.letter()
       update(id, 'anotado')
-      speak(postcard(life.bond, life.plan), id)
+      speak(reply, id)
     }
     notice.textContent = stopped ? 'Aguardando reconexão para enviar.' : ''
     input.value = ''
